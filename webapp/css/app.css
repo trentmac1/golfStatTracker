@@ -123,6 +123,8 @@ body[data-view="full"] .tabbar { display: none; }
 
 .map-wrap { position: relative; height: 42dvh; min-height: 260px; background: #2b3a2f; }
 .map-wrap.tall { height: 56dvh; }
+.add-course .map-wrap.tall { height: 40dvh; margin-top: 14px; }
+.add-course p.field { margin-bottom: 6px; }
 .map { position: absolute; inset: 0; }
 .map-off { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; color: #fff; padding: 16px 24px; text-align: center; font-size: 15px; }
 .yardage {

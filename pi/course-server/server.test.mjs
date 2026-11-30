@@ -31,6 +31,14 @@ test('course server: create, find, edit, CORS, history', async () => {
     assert.equal((await r.json()).course.key, 'ashgrove');
     r = await fetch(`${base}/courses?lat=-27.41&lon=152.95&km=3`, { headers: { Origin: O.Origin } });
     assert.deepEqual((await r.json()).courses.map((c) => c.key), ['keperra']);
+    // A name search returns the list for the app to match (old servers ignore q).
+    r = await fetch(`${base}/courses?q=keperra&lat=-27.41&lon=152.95&km=200`, { headers: { Origin: O.Origin } });
+    assert.deepEqual((await r.json()).courses.map((c) => c.key).sort(), ['ashgrove', 'keperra']);
+    // "Golf & Range" and "Golf Course" are the same course when close together.
+    r = await post('/courses', { name: 'Minnippi Golf Course', centre: { lat: -27.4705, lon: 153.1025 } });
+    const minnippi = (await r.json()).course.key;
+    r = await post('/courses', { name: 'Minnippi Golf & Range', centre: { lat: -27.471, lon: 153.103 } });
+    assert.equal((await r.json()).course.key, minnippi);
     r = await fetch(`${base}/courses/keperra`, { method: 'OPTIONS', headers: { Origin: O.Origin } });
     assert.equal(r.status, 204);
     r = await fetch(`${base}/courses`, { headers: { Origin: 'https://evil.example' } });

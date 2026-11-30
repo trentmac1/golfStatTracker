@@ -8,7 +8,7 @@ import * as gps from '../gps.js';
 import { $, esc, toast, confirmSheet } from '../ui.js';
 import { downloadGreens } from './green.js';
 import { holePreview } from './holeart.js';
-import { searchCourses, nearbyCourses, loadCourseOsm, holesFromOsm } from '../greens.js';
+import { searchCourses, nearbyCourses, loadCourseOsm, holesFromOsm, mergeCourseResults, nameScore, osmEditUrl } from '../greens.js';
 import { searchScorecards, getScorecard, applyScorecard } from '../scorecards.js';
 import { sheet } from '../ui.js';
 import { markEdited } from '../coursemerge.js';
@@ -35,6 +35,24 @@ function previewGrid(course, courseId) {
           ${course.holes.some((h) => h.shape || h.features) ? '' : ' Tap Get hole maps above for fairways and green outlines.'}</p>`;
 }
 
+const SOURCE_LABEL = { osm: 'OpenStreetMap', shared: 'Added by players', gca: 'GolfCourseAPI · not on the map yet' };
+
+// Where to centre a search: you, or the middle of your other courses.
+function searchCentre(courses) {
+  const fix = gps.latest();
+  if (fix) return { lat: fix.lat, lon: fix.lon };
+  const centres = courses.map((c) => c.centre).filter(Boolean);
+  return centres.length ? { lat: centres.reduce((a, c) => a + c.lat, 0) / centres.length, lon: centres.reduce((a, c) => a + c.lon, 0) / centres.length } : null;
+}
+
+// GolfCourseAPI search, keeping results whose name matches (or all of them
+// if none does: its own search already matched something).
+async function searchGca(q, key, near) {
+  const list = (await searchScorecards(q, { key, near })).map((r) => ({ ...r, source: 'gca', gca: r }));
+  const named = list.filter((r) => nameScore(q, r.name) > 0 || nameScore(q, r.club ?? '') > 0);
+  return named.length ? named : list;
+}
+
 export async function coursesView(root) {
   const courses = (await db.all('courses')).sort((a, b) => a.name.localeCompare(b.name));
   root.innerHTML = `
@@ -51,49 +69,69 @@ export async function coursesView(root) {
       </form>
       <button class="btn ghost wide" data-a="near">Courses near me</button>
       <ul class="course-list find-results" id="found"></ul>
-      <p class="note" id="findMsg">Courses come from OpenStreetMap with their holes, pars, tees and green outlines filled in where the map has them.</p>
-      <button class="btn ghost wide" data-a="new">Add a blank course instead</button>
+      <p class="note" id="findMsg">Searches OpenStreetMap (holes, pars, tees and green outlines filled in where it has them), courses other players have added, then GolfCourseAPI if you've set a key.</p>
+      <div id="findMore"></div>
+      <a class="btn ghost wide" id="addOwn" href="#/courses/add">Not listed? Add it yourself</a>
     </section>`;
 
-  let results = [];
+  let results = [], lastQ = '', lastNear = null;
   const showResults = (list, empty) => {
     results = list;
     $('#found', root).innerHTML = list.map((r, i) => `
-      <li><button data-pick="${i}"><span>${esc(r.name)}<small>${esc([r.where, r.km != null ? `${r.km.toFixed(1)} km away` : ''].filter(Boolean).join(' · '))}</small></span><i>Add</i></button></li>`).join('');
+      <li><button data-pick="${i}"><span>${esc(r.name)}<small>${esc([SOURCE_LABEL[r.source], r.where && r.where !== SOURCE_LABEL[r.source] ? r.where : '', r.km != null ? `${r.km.toFixed(1)} km away` : ''].filter(Boolean).join(' · '))}</small></span><i>Add</i></button></li>`).join('');
     $('#findMsg', root).textContent = list.length ? 'Tap a course to add it.' : empty;
   };
   const busy = (msg) => { $('#findMsg', root).textContent = msg; };
+  // Offer GolfCourseAPI when it wasn't searched (it costs one daily lookup).
+  const offerGca = (show) => {
+    $('#findMore', root).innerHTML = show ? '<button class="btn ghost wide" data-a="gca">Not here? Search GolfCourseAPI too (1 lookup)</button>' : '';
+  };
 
   $('#findForm', root).addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = $('#findQ', root).value.trim();
+    $('#addOwn', root).href = `#/courses/add?q=${encodeURIComponent(q)}`;
     if (q.length < 3) { busy('Type at least 3 letters of the course name.'); return; }
     busy('Searching…');
-    // Search around where you are, or around your other courses.
-    const fix = gps.latest();
-    const centres = courses.map((c) => c.centre).filter(Boolean);
-    const near = fix ? { lat: fix.lat, lon: fix.lon }
-      : centres.length ? { lat: centres.reduce((a, c) => a + c.lat, 0) / centres.length, lon: centres.reduce((a, c) => a + c.lon, 0) / centres.length } : null;
-    try { showResults(await searchCourses(q, { near }), `No golf course matching "${q}" on the map. Try part of the club's name, Courses near me, or a blank course.`); }
-    catch (err) { busy(err.message); }
+    offerGca(false);
+    lastQ = q; lastNear = searchCentre(courses);
+    const near = lastNear;
+    // OpenStreetMap and the course server together; GolfCourseAPI only if
+    // neither has it.
+    const [osm, shared] = await Promise.allSettled([searchCourses(q, { near }), share.searchShared(q, { near })]);
+    let list = mergeCourseResults([osm.value, shared.value]);
+    const key = await db.getSetting('gcaKey', '');
+    let gcaSearched = false, gcaErr = '';
+    if (!list.length && key) {
+      busy('Not on the map. Trying GolfCourseAPI…');
+      try { list = await searchGca(q, key, near); gcaSearched = true; }
+      catch (err) { if (osm.status === 'rejected') { busy(err.message); return; } gcaErr = ` (${err.message})`; }
+    }
+    if (!list.length && osm.status === 'rejected' && !gcaSearched) { busy(osm.reason.message); return; }
+    showResults(list, `No course matching "${q}" on OpenStreetMap${key ? ', from other players or in GolfCourseAPI' : ' or from other players'}. Check the spelling, or add it yourself below so other players can find it too.${gcaErr}`);
+    offerGca(!!key && !gcaSearched && list.length > 0);
   });
 
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.a === 'new') {
-      const c = newCourse(db.uid(), 'New course');
-      c.holes.forEach((h) => { h.parEstimated = true; });   // guesses until set
-      const fix = gps.latest();
-      if (fix) c.centre = { lat: fix.lat, lon: fix.lon };
-      await db.put('courses', c);
-      location.hash = `#/course/${c.id}`;
+    if (b.dataset.a === 'gca') {
+      const key = await db.getSetting('gcaKey', '');
+      offerGca(false);
+      busy('Searching GolfCourseAPI…');
+      try {
+        const more = await searchGca(lastQ, key, lastNear);
+        showResults(mergeCourseResults([results, more]), 'GolfCourseAPI has nothing matching either.');
+      } catch (err) { busy(err.message); }
     } else if (b.dataset.a === 'near') {
       busy('Finding where you are…');
+      offerGca(false);
       try {
         const pos = await gps.sample({ maxMs: 6000, want: 1, goodAcc: 100 });
         busy('Looking for courses nearby…');
-        showResults(await nearbyCourses(pos), 'No golf courses mapped within 25 km.');
+        const [osm, shared] = await Promise.allSettled([nearbyCourses(pos), share.nearbyShared(pos)]);
+        if (osm.status === 'rejected' && !shared.value?.length) throw osm.reason;
+        showResults(mergeCourseResults([osm.value, shared.value]).sort((x, y) => (x.km ?? 1e9) - (y.km ?? 1e9)), 'No golf courses mapped within 25 km. Add yours with Not listed? below.');
       } catch (err) { busy(err.message); }
     } else if (b.dataset.pick) {
       const place = results[Number(b.dataset.pick)];
@@ -102,12 +140,141 @@ export async function coursesView(root) {
         location.hash = `#/course/${existing.id}`; return;
       }
       root.querySelectorAll('[data-pick]').forEach((x) => { x.disabled = true; });
-      const course = await addCourseFromMap(place, busy);
-      if (course) location.hash = `#/course/${course.id}`;
-      else root.querySelectorAll('[data-pick]').forEach((x) => { x.disabled = false; });
+      const done = (course) => {
+        if (course) location.hash = `#/course/${course.id}`;
+        else root.querySelectorAll('[data-pick]').forEach((x) => { x.disabled = false; });
+      };
+      if (place.source === 'shared') done(await addCourseFromShared(place, busy));
+      else if (place.source === 'gca') await addCourseFromGca(place, busy, done);
+      else done(await addCourseFromMap(place, busy));
     }
   });
   return {};
+}
+
+// A course other players added (not on OpenStreetMap, or not found there):
+// its name, place, holes and everything they've shared on it.
+export async function addCourseFromShared(place, say = () => {}) {
+  try {
+    say(`Getting ${place.name} from other players…`);
+    const course = newCourse(db.uid(), place.name, Array(place.holeCount || 18).fill(4), place.centre);
+    course.holes.forEach((h) => { h.parEstimated = true; });
+    course.source = 'shared';
+    const r = await share.pullByKey(course, place.sharedKey);
+    await db.put('courses', course);
+    toast(`${course.name} added${r.text ? `, with ${r.text} from other players` : ''}. Tap Get hole maps on its screen in case OpenStreetMap has its greens.`);
+    return course;
+  } catch (err) {
+    say(err.message); toast(err.message, 'warn');
+    return null;
+  }
+}
+
+// A course from GolfCourseAPI: its name, place and hole count, then pick the
+// tees to fill in the card. The card and the place stay on this phone (its
+// terms), so the course is only shared once a player places a green or tee.
+export async function addCourseFromGca(place, say, done) {
+  try {
+    const key = await db.getSetting('gcaKey', '');
+    let picked = place.gca;
+    if (!picked.tees.length && picked.teeCount) {
+      say('Getting the scorecard…');
+      picked = { ...picked, ...(await getScorecard(picked.id, { key })) };
+    }
+    const holeCount = Math.max(0, ...picked.tees.map((t) => t.holes.length)) || 18;
+    const course = newCourse(db.uid(), picked.name, Array(holeCount).fill(4), picked.centre);
+    course.holes.forEach((h) => { h.parEstimated = true; });
+    course.source = 'gca';
+    if (picked.centre) course.centreFrom = 'GolfCourseAPI';
+    // Someone may have shared greens for it under another name.
+    if (picked.centre) {
+      const twin = (await share.searchShared(picked.course || picked.club || picked.name, { near: picked.centre })).find((c) => c.km < 2.5);
+      if (twin) { try { await share.pullByKey(course, twin.sharedKey); } catch { /* fine */ } }
+    }
+    await db.put('courses', course);
+    if (!picked.tees.length) {
+      toast(`${course.name} added. GolfCourseAPI has no hole-by-hole card for it, so set the pars yourself.`, 'warn');
+      done(course); return;
+    }
+    say('Pick the tees you play.');
+    lookupSheet(course, key, null, { place: picked, onClose: () => done(course) });
+  } catch (err) {
+    say(err.message); toast(err.message, 'warn');
+    done(null);
+  }
+}
+
+// "Not listed? Add it yourself": name it, put the cross on the course and
+// add it. The name and spot go to the course server so other players'
+// searches find it; greens come later (map editor or On green).
+export async function addCourseView(root, { q = '' } = {}) {
+  const courses = await db.all('courses');
+  const start = searchCentre(courses) ?? DEFAULT_CENTRE;
+  let holeCount = 18;
+  root.innerHTML = `
+    <section class="page add-course">
+      <header class="page-head"><a class="back" href="#/courses">‹ Courses</a><h1>Add a course</h1></header>
+      <label class="field">Course name<input id="acName" value="${esc(q)}" placeholder="e.g. Minnippi Golf & Range" autocomplete="off" autocapitalize="words"></label>
+      <p class="field">Holes</p>
+      <div class="seg small holes-count" role="group" aria-label="Number of holes">
+        ${[9, 18, 27, 36].map((v) => `<button data-count="${v}" class="${v === holeCount ? 'on' : ''}">${v}</button>`).join('')}
+      </div>
+      <div class="map-wrap tall"><div id="map" class="map"></div><div class="crosshair" aria-hidden="true"></div></div>
+      <p class="hint">Move the map until the cross sits on the course (the clubhouse is fine).</p>
+      <div class="drop-grid">
+        <button class="btn ghost" data-a="here">Where I am</button>
+        <button class="btn primary" data-a="add">Add it here</button>
+      </div>
+      <p class="note">The name and spot are shared with other players, so their searches find it too. Pars start as guesses: fill them in from the card or with Look up scorecard.</p>
+      <p class="note">Hole maps and green outlines come from OpenStreetMap. If the course isn't there, you can <a id="acOsm" href="${osmEditUrl(start, 16)}" target="_blank" rel="noopener">draw it in OpenStreetMap</a>: its boundary tagged <code>leisure=golf_course</code> with the name, then greens and fairways when you have time.</p>
+    </section>`;
+
+  let map = null;
+  const spot = () => (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : gps.latest() && { lat: gps.latest().lat, lon: gps.latest().lon });
+  if (hasMap()) {
+    map = createMap($('#map', root), start, gps.latest() ? 16 : 13);
+    map.on('moveend', () => { const a = $('#acOsm', root); if (a) a.href = osmEditUrl(spot(), 16); });
+  } else {
+    $('#map', root).innerHTML = '<p class="map-off">The map needs signal. You can still add the course where you\'re standing.</p>';
+    $('[data-a="add"]', root).textContent = 'Add course where I am';
+  }
+
+  root.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.count) {
+      holeCount = Number(b.dataset.count);
+      root.querySelectorAll('[data-count]').forEach((x) => x.classList.toggle('on', x === b));
+    } else if (b.dataset.a === 'here') {
+      b.disabled = true;
+      try {
+        const f = await gps.sample({ maxMs: 6000, want: 1, goodAcc: 100 });
+        if (map) map.setView(ll(f), 16);
+      } catch (err) { toast(err.message, 'warn'); }
+      finally { b.disabled = false; }
+    } else if (b.dataset.a === 'add') {
+      const name = $('#acName', root).value.trim().replace(/\s+/g, ' ');
+      if (name.length < 3) { toast('Give the course a name first.', 'warn'); $('#acName', root).focus(); return; }
+      let centre = spot();
+      if (!centre) {
+        try { const f = await gps.sample({ maxMs: 6000, want: 1, goodAcc: 100 }); centre = { lat: f.lat, lon: f.lon }; }
+        catch (err) { toast(err.message, 'warn'); return; }
+      }
+      b.disabled = true;
+      const course = newCourse(db.uid(), name, Array(holeCount).fill(4), centre);
+      course.holes.forEach((h) => { h.parEstimated = true; });
+      course.source = 'manual';
+      await db.put('courses', course);
+      // Share it now; if someone already added it, bring in what they've set.
+      let from = '';
+      if (await share.publishNew(course)) {
+        try { const r = await share.pullCourse(course); if (r.text) from = `, with ${r.text} from other players`; } catch { /* fine */ }
+      }
+      toast(`${course.name} added${from}. Place greens on the map, or tap On green as you play.`);
+      location.hash = `#/course/${course.id}`;
+    }
+  });
+  return { destroy() { map?.remove(); } };
 }
 
 // Build a course from OpenStreetMap: holes, pars, tees, greens, slopes.
@@ -173,6 +340,8 @@ export async function courseEditView(root, { courseId }) {
         <a class="btn primary wide" href="#/course/${courseId}/map/1">Place greens on the map</a>
         <button class="btn ghost wide" data-a="share">Update greens, tees and card</button>
         <p class="note" id="sprog">${course.sharedAt ? `Last updated from other players ${new Date(course.sharedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.` : 'Brings in the greens, tees, pars, stroke indexes, rating and slope other players have uploaded.'}</p>
+        ${course.source && course.source !== 'osm' && !course.holes.some((h) => h.shape || h.features) && (course.centre ?? course.holes.find((h) => h.green)?.green)
+          ? `<div class="note warn-note">Not on OpenStreetMap yet, so there are no hole maps or green outlines. <a href="${osmEditUrl(course.centre ?? course.holes.find((h) => h.green).green, 16)}" target="_blank" rel="noopener">Draw it in OpenStreetMap</a> (the boundary tagged <code>leisure=golf_course</code>, then greens and fairways), then tap Get hole maps below.</div>` : ''}
         <button class="btn ghost wide" data-a="greens">${course.holes.some((h) => h.shape || h.features) ? 'Refresh' : 'Get'} hole maps and green slopes</button>
         <p class="note" id="gprog">${course.holes.filter((h) => h.shape).length ? `${course.holes.filter((h) => h.shape).length} of ${course.holes.length} greens have shape and slope data, ${course.holes.filter((h) => h.features?.fairways?.length).length} holes have fairways.` : 'Greens, fairways, tees, bunkers and water from OpenStreetMap, and LiDAR heights for Queensland courses. Needs signal once.'}</p>
         ${previewGrid(course, courseId)}
@@ -391,8 +560,9 @@ export async function courseMapView(root, { courseId, hole }) {
   return { destroy() { map.remove(); } };
 }
 
-// Search GolfCourseAPI, pick the course and tee, apply the card.
-function lookupSheet(course, key, onDone) {
+// Search GolfCourseAPI, pick the course and tee, apply the card. With
+// `place` (a course already picked), it opens at the tees.
+function lookupSheet(course, key, onDone, { place = null, onClose = null } = {}) {
   const near = course.centre ?? course.holes.find((h) => h.green)?.green ?? null;
   let results = [], picked = null;
   sheet(`
@@ -419,6 +589,8 @@ function lookupSheet(course, key, onDone) {
           <li><button data-tee="${i}"><span>${esc(t.name)} <small>${t.gender === 'female' ? 'women' : 'men'} · ${t.holes.length} holes · par ${t.par}${t.metres ? ` · ${t.metres.toLocaleString()} m` : ''}${t.rating ? ` · rating ${t.rating}` : ''}${t.slope ? ` / slope ${t.slope}` : ''}</small></span><i>Use</i></button></li>`).join('')}</ul>
         ${starts.length > 1 ? `<p class="sheet-label">Fill from hole</p><div class="seg small" id="lkFrom">${starts.map((s, i) => `<button data-from="${s}" class="${i === 0 ? 'on' : ''}">${s}</button>`).join('')}</div>` : ''}`;
     };
+    if (onClose) el.addEventListener('close', () => onClose());
+    if (place) { picked = place; showTees(); }
     el.querySelector('#lkForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const q = el.querySelector('#lkQ').value.trim();

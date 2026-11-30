@@ -117,3 +117,31 @@ test('pars estimated from hole length when the map has none', async () => {
   assert.deepEqual(h.map((x) => x.par), [3, 5, 5]);
   assert.deepEqual(h.map((x) => x.parEstimated), [true, false, true]);
 });
+
+test('course names: "golf & range" style names and extra words', async () => {
+  const { nameScore } = await import('../js/greens.js');
+  // What's typed often isn't what the map calls it.
+  assert.ok(nameScore('Minnippi Golf and Range', 'Minnippi Golf Course') > 0);
+  assert.ok(nameScore('minnippi golf & range', 'Minnippi Public Golf Course') > 0);
+  // A suburb typed after the name is forgiven, but costs a little.
+  assert.ok(nameScore('minnippi cannon hill', 'Minnippi Golf Course') > 0);
+  assert.ok(nameScore('minnippi cannon hill', 'Minnippi Golf Course') < nameScore('minnippi', 'Minnippi Golf Course'));
+  // ...but only when the name's own first word matched.
+  assert.equal(nameScore('north lakes', 'Rowville Lakes Public Golf Course'), 0);
+  assert.equal(nameScore('golf range', 'Minnippi Golf Course'), 0);
+});
+
+test('course search results from several sources are merged without repeats', async () => {
+  const { mergeCourseResults, osmEditUrl } = await import('../js/greens.js');
+  const osm = [{ name: 'Minnippi Golf Course', centre: { lat: -27.4705, lon: 153.1025 }, source: 'osm' }];
+  const shared = [
+    { name: 'Minnippi Golf & Range', centre: { lat: -27.4712, lon: 153.1031 }, source: 'shared' },   // same course, ~100 m off
+    { name: 'Wynnum Golf Club', centre: { lat: -27.44, lon: 153.17 }, source: 'shared' },
+  ];
+  const gca = [{ name: 'Somewhere', centre: null, source: 'gca' }];
+  const out = mergeCourseResults([osm, shared, gca]);
+  assert.deepEqual(out.map((c) => c.source), ['osm', 'shared', 'gca']);
+  assert.equal(out[0].name, 'Minnippi Golf Course');
+  assert.equal(mergeCourseResults([undefined, shared]).length, 2);
+  assert.equal(osmEditUrl({ lat: -27.47051234, lon: 153.10251234 }, 16), 'https://www.openstreetmap.org/edit?editor=id#map=16/-27.47051/153.10251');
+});

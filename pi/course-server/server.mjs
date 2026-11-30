@@ -13,6 +13,7 @@
 // API (JSON):
 //   GET  /api/health
 //   GET  /api/courses?lat=&lon=&km=      shared courses near a point
+//   GET  /api/courses?q=name&lat&lon&km  same, longer list for the app's name search
 //   GET  /api/courses/:key               one course
 //   POST /api/courses                    find-or-create: { name, centre, holeCount } -> course
 //   POST /api/courses/:key/edits         { name?, centre?, holeCount?, holes: [{ n, fields: { green: { v, ts } } }] }
@@ -74,7 +75,8 @@ function metres(a, b) {
   const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
 }
-const COMMON = new Set(['golf', 'club', 'course', 'country', 'links', 'the', 'and', 'resort', 'inc']);
+const COMMON = new Set(['golf', 'club', 'course', 'country', 'links', 'the', 'and', 'resort', 'inc',
+  'range', 'driving', 'public', 'centre', 'center', 'complex', 'ltd', 'association', 'assoc']);
 const words = (t) => String(t).toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w));
 function similarName(a, b) {
   const wa = words(a), wb = new Set(words(b));
@@ -183,7 +185,8 @@ async function handle(req, res) {
       if (Number.isFinite(lat) && Number.isFinite(lon) && url.searchParams.has('lat')) {
         list = list.map((c) => ({ c, d: metres(c.centre, { lat, lon }) })).filter((x) => x.d <= km * 1000).sort((a, b) => a.d - b.d).map((x) => x.c);
       }
-      return send(res, 200, { courses: list.slice(0, 100).map(summary) }, origin);
+      // A name search (?q=) gets a longer list; the app matches the name.
+      return send(res, 200, { courses: list.slice(0, url.searchParams.has('q') ? 500 : 100).map(summary) }, origin);
     }
     if (req.method === 'POST') {
       if (!allowWrite(clientIp(req))) return send(res, 429, { error: 'Too many updates from here. Try again in an hour.' }, origin);

@@ -370,6 +370,7 @@ const placeFromNominatim = (r) => ({
   centre: { lat: Number(r.lat), lon: Number(r.lon) },
   // Nominatim: [south, north, west, east] -> [south, west, north, east]
   bbox: [Number(r.boundingbox[0]), Number(r.boundingbox[2]), Number(r.boundingbox[1]), Number(r.boundingbox[3])],
+  source: 'osm',
 });
 const isCourse = (r) => r.category === 'leisure' && r.type === 'golf_course';
 
@@ -385,6 +386,7 @@ const overpassCourse = (pt) => (e) => ({
   centre: { lat: e.center.lat, lon: e.center.lon },
   bbox: [e.bounds.minlat, e.bounds.minlon, e.bounds.maxlat, e.bounds.maxlon],
   km: distance(pt, { lat: e.center.lat, lon: e.center.lon }) / 1000,
+  source: 'osm',
 });
 
 // Every mapped golf course within `km` of `pt`, nearest first.
@@ -431,26 +433,35 @@ export function editDistance(a, b) {
   }
   return d[a.length][b.length];
 }
-const COMMON = new Set(['golf', 'club', 'course', 'country', 'links', 'the', 'and', 'resort']);
-const words = (t) => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w));
+// Words that say what kind of place it is, not which one ("Minnippi Golf &
+// Range" is "Minnippi Golf Course" on the map).
+const COMMON = new Set(['golf', 'club', 'course', 'country', 'links', 'the', 'and', 'resort',
+  'range', 'driving', 'public', 'centre', 'center', 'complex', 'inc', 'ltd', 'association', 'assoc']);
+const words = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !COMMON.has(w));
 
 // How well a course name matches what was typed: 0 = not at all.
+// Every typed word should match, but an extra word (a suburb, "brisbane")
+// is forgiven when the name's first word matched, at a cost of 1 each.
 export function nameScore(query, name) {
   const qs = words(query), ns = words(name);
-  if (!qs.length) return 0;
-  let score = 0;
+  if (!qs.length || !ns.length) return 0;
+  let score = 0, missed = 0, leadHit = false;
   for (const q of qs) {
-    let best = 0;
+    let best = 0, hit = null;
     for (const n of ns) {
-      if (n === q) best = Math.max(best, 3);
-      else if (n.startsWith(q) || q.startsWith(n) && n.length >= 4) best = Math.max(best, 2);
-      else if (q.length >= 4 && editDistance(q, n.slice(0, q.length + 1)) <= (q.length >= 7 ? 2 : 1)) best = Math.max(best, 1.5);
-      else if (q.length >= 4 && editDistance(q, n) <= (q.length >= 7 ? 2 : 1)) best = Math.max(best, 1.5);
+      let s = 0;
+      if (n === q) s = 3;
+      else if (n.startsWith(q) || q.startsWith(n) && n.length >= 4) s = 2;
+      else if (q.length >= 4 && editDistance(q, n.slice(0, q.length + 1)) <= (q.length >= 7 ? 2 : 1)) s = 1.5;
+      else if (q.length >= 4 && editDistance(q, n) <= (q.length >= 7 ? 2 : 1)) s = 1.5;
+      if (s > best) { best = s; hit = n; }
     }
-    if (!best) return 0; // every typed word must match something
+    if (!best) { missed++; continue; }
     score += best;
+    if (hit === ns[0]) leadHit = true;
   }
-  return score;
+  if (!score || (missed && !leadHit)) return 0;
+  return Math.max(0.5, score - missed);
 }
 
 // Search by name: OpenStreetMap's place search with the name as typed (and
@@ -484,6 +495,23 @@ export async function searchCourses(q, { near, fetchFn = fetch } = {}) {
   if (!found.length && failed) throw failed;
   return found;
 }
+
+// One list from several sources, best source first: a course found again
+// within `metres` of one already listed is the same course and is dropped.
+// Results without a centre are kept (nothing to compare).
+export function mergeCourseResults(lists, { metres = 1200 } = {}) {
+  const out = [];
+  for (const list of lists) {
+    for (const c of list ?? []) {
+      if (c.centre && out.some((o) => o.centre && distance(o.centre, c.centre) < metres)) continue;
+      out.push(c);
+    }
+  }
+  return out;
+}
+
+// Where to draw a missing course in OpenStreetMap's editor.
+export const osmEditUrl = (pt, zoom = 17) => `https://www.openstreetmap.org/edit?editor=id#map=${zoom}/${pt.lat.toFixed(5)}/${pt.lon.toFixed(5)}`;
 
 // Golf courses near a point.
 export async function nearbyCourses(pt, { fetchFn = fetch } = {}) {

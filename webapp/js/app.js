@@ -13,7 +13,7 @@ import * as share from './share.js';
 import { COURSE_SERVER } from './config.js';
 import { statsView } from './views/stats.js';
 import { conditionParts } from './conditions.js';
-import { coursesView, courseEditView, courseMapView } from './views/courses.js';
+import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
 import { $, esc, signed, fmtDate, toast, saveFile, pickFile, confirmSheet, sheet } from './ui.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
@@ -315,6 +315,7 @@ const routes = [
   [/^#\/rounds\/add$/, pastRoundView, () => ({}), 'rounds'],
   [/^#\/stats$/, statsView, () => ({}), 'stats'],
   [/^#\/courses$/, coursesView, () => ({}), 'courses'],
+  [/^#\/courses\/add(?:\?q=(.*))?$/, addCourseView, (m) => { try { return { q: decodeURIComponent(m[1] ?? '') }; } catch { return { q: '' }; } }, 'courses'],
   [/^#\/course\/([^/]+)$/, courseEditView, (m) => ({ courseId: m[1] }), 'courses'],
   [/^#\/course\/([^/]+)\/map\/(\d+)$/, courseMapView, (m) => ({ courseId: m[1], hole: Number(m[2]) }), null],
   [/^#\/settings$/, settingsView, () => ({}), 'settings'],

@@ -7,15 +7,16 @@ import fs from 'node:fs';
 import { osmQuery, treesQuery, osmExtent } from '../../webapp/js/greens.js';
 
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const UA = { 'User-Agent': 'golfStatTracker (github.com/trentmac1/golfStatTracker)', 'Content-Type': 'application/x-www-form-urlencoded' };
+const UA = { 'User-Agent': 'golfStatTracker (github.com/trentmac1/golfStatTracker)' };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function overpass(q, label) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     for (const srv of SERVERS) {
       const t0 = Date.now();
       try {
-        const res = await fetch(srv, { method: 'POST', headers: UA, body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(150000) });
+        // GET, as the phone sends it (no CORS preflight there).
+        const res = await fetch(`${srv}?${new URLSearchParams({ data: q })}`, { headers: { 'User-Agent': UA['User-Agent'] }, signal: AbortSignal.timeout(150000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
         console.log(`${label}: ${srv} answered in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${(text.length / 1024).toFixed(0)} KB`);
@@ -24,7 +25,7 @@ async function overpass(q, label) {
         console.log(`${label}: ${srv} failed after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${err.message}`);
       }
     }
-    await pause(20000);
+    await pause(60000);
   }
   throw new Error(`${label}: all servers failed`);
 }

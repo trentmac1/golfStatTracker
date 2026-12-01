@@ -34,7 +34,7 @@ q = (f'[out:json][timeout:120];('
      f'nwr["natural"~"^(wood|tree_row|tree|scrub)$"]({bbox});'
      f'nwr["landuse"="forest"]({bbox});'
      f'nwr["leisure"="golf_course"]({bbox});'
-     f');out tags geom;')
+     f');out geom;')
 d = overpass(q)
 d["query"] = q
 d["course"] = c["elements"]

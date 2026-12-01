@@ -1,0 +1,25 @@
+course: https://overpass-api.de/api/interpreter failed after 0.6 s: HTTP 502
+course: https://overpass.private.coffee/api/interpreter failed after 150.0 s: The operation was aborted due to timeout
+course: https://overpass.kumi.systems/api/interpreter failed after 150.0 s: The operation was aborted due to timeout
+course: https://overpass-api.de/api/interpreter answered in 32.9 s, 1 KB
+course way 38459377 Keperra Golf Course {"minlat":-27.4118429,"minlon":152.9397907,"maxlat":-27.4012909,"maxlon":152.9578784}
+golf: https://overpass-api.de/api/interpreter failed after 0.1 s: HTTP 502
+golf: https://overpass.private.coffee/api/interpreter failed after 150.0 s: The operation was aborted due to timeout
+golf: https://overpass.kumi.systems/api/interpreter failed after 150.0 s: The operation was aborted due to timeout
+golf: https://overpass-api.de/api/interpreter answered in 29.0 s, 86 KB
+trees: https://overpass-api.de/api/interpreter answered in 35.6 s, 112 KB
+outline: https://overpass-api.de/api/interpreter failed after 0.1 s: HTTP 502
+outline: https://overpass.private.coffee/api/interpreter answered in 3.3 s, 7 KB
+{
+  'node tee': 11,
+  'way bunker': 15,
+  'way water_hazard': 3,
+  'way green': 8,
+  'way hole': 27,
+  'way tee': 20,
+  'way fairway': 8,
+  'node tree': 54,
+  'way wood': 7,
+  'relation wood': 1
+}
+relation 8534563 {"natural":"wood","source":"Esri World Imagery","type":"multipolygon"} members 14 with geometry 4 nulls 1752

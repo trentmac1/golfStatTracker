@@ -48,10 +48,11 @@ export function holePreview(courseHole) {
   const S = (p) => { const q = toLocal(O, p); return [q.x * cos - q.y * sin, -(q.x * sin + q.y * cos)]; };
   const lp = line.map(S);
   const { under, green, estimated } = holeLayers(courseHole, S);
-  // Frame the line of play and the green, plus a margin for the fairway.
-  const pts = [...lp, ...(courseHole.shape?.polygon ? previewRing(courseHole.shape.polygon).map(S) : [])];
+  // Frame the line of play, the green and the tee boxes, plus a margin for the fairway.
+  const pts = [...lp, ...(courseHole.shape?.polygon ? previewRing(courseHole.shape.polygon).map(S) : []),
+    ...(courseHole.features?.tees ?? []).flatMap((r) => previewRing(r).map(S))];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  let x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 30, y0 = Math.min(...ys) - 18, y1 = Math.max(...ys) + 18;
+  let x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 30, y0 = Math.min(...ys) - 18, y1 = Math.max(...ys) + 30; // room for the par label under the tees
   const w = x1 - x0, h = y1 - y0;
   if (w / h > 0.75) { const nh = w / 0.75; y0 -= (nh - h) / 2; y1 = y0 + nh; } else { const nw = h * 0.75; x0 -= (nw - w) / 2; x1 = x0 + nw; }
   const r = greenRadius(courseHole);

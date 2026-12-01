@@ -12,10 +12,20 @@ Decision (Trent): outlines are traced in OpenStreetMap, not in the app. Trent tr
 
 ## Matching features to holes
 
-`matchFeatures` in `webapp/js/holemap.js`:
-- Line of play: the OSM `golf=hole` line (drawn tee to green) whose end is nearest the hole's green, within 50 m. The line's number only breaks ties (it counts as 10 m closer), because mappers sometimes number holes differently from the card. Holes with no green yet use the line with the same number. Without a hole line, tee to green.
+Updated 1 Dec 2026 (app 0.9.6, after Keperra; see below). `holeLinesFromOsm` and `matchFeatures` in `webapp/js/holemap.js`, `matchGreens` in `greens.js`:
+- Reading the data (`readOsm`): areas as closed ways or multipolygon relations (outer members joined end to end; inner rings kept as clearings for woods), greens and tees also as single points, hole lines as ways.
+- Hole lines run tee to green. A line that starts on a green and ends 30 m or more from any is turned round (and reported).
+- Line of play (`assignHoleLines`): a hole whose green the player placed (or another player shared) takes the line ending nearest that green, within 50 m, the number breaking ties (10 m), because mappers sometimes number holes differently from the card. Every other hole takes the line with its number: a green estimated from a hole line or the first ball on the green, or saved from an earlier map download, no longer stops it (it used to, when it was more than 50 m from every line end). Lines with no number go to holes still without a line whose green is within 50 m of the line's end. Without a hole line, tee to green.
+- Green: the outline nearest the end of the hole's line (or the placed green), within 40 m. If there's none and the line ends inside an outline tagged `golf=tee` of 150 m² or more, that's taken as the green, mistagged. A green mapped as a point gives the green centre and an estimated oval.
 - Fairways are matched through the hole lines (updated 13 Oct 2026): each fairway is scored against every hole's line by the metres of line running through it, plus, for a dogleg the line cuts across, the share of its edge lying within 30 m beside the line between the landing area and the green. It goes to the best-scoring hole only, so a neighbouring hole's fairway isn't pulled in. A fairway two holes really share (both lines run 40 m or more through it) goes to both. Minimum to match: 10 m of line through it, or 40% of its edge beside the line.
-- Tees: within 70 m of the start of the line and 20 m of it. Bunkers: within 32 m of the line or 35 m of the green. Water: within 45 m of the line.
+- Tees (1 Dec 2026): each tee box goes to the hole whose line starts nearest it, within 80 m, if it's within 25 m of the line and not far along it (or within 35 m of the start). A box two hole lines both start in goes to both. The hole's tee position (`h.tee`, used for the hole length and the tile) is the tee box the line starts in, else the start of the line, unless the player placed a tee (or another player shared one); it's marked `fromMap`. Bunkers: within 32 m of the line or 35 m of the green. Water: within 45 m of the line.
+- Trees (1 Dec 2026): woods (`natural=wood`, `landuse=forest`, ways and relations), tree rows (`natural=tree_row`) and single trees (`natural=tree`) near each hole (70 m around its line), woods cut to that box. Stored as `features.woods`, `clearings`, `treeRows`, `trees`.
+
+### Refreshing
+
+Refresh hole maps fetches every golf feature in a box around the course's points and, new in 0.9.6, everything inside the golf course boundary that contains the course centre (Overpass `is_in`), so holes far from the points the course already had are no longer cut off. Trees come from a second, smaller request (woods cut to the box around the golf features); if it fails, the rest still saves and the message says trees couldn't be fetched. Bundled extracts (Ashgrove, Pine Rivers) still supply the golf features; trees for them come from that second request.
+
+Greens and tees: estimated ones, and ones saved from an earlier map download (`fromMap`), are replaced by the map's; ones the player placed or another player shared (`h.edits`) never are. Front and back points worked out from a green that moved are worked out again (unless the player set them). Anything that looks mistagged is saved as `course.osmIssues` and listed under the hole previews.
 
 ## Smooth outlines
 
@@ -32,6 +42,13 @@ Each course's screen shows a tile for every hole, drawn from its map: tee at the
 The line of play is saved with the hole map (`features.line`). Courses mapped before this change draw a straight tee-to-green line until Refresh hole maps is tapped.
 
 Fairway estimate: a par 4 or 5 with no fairway mapped gets a rough fairway, drawn lighter with a dashed edge. It's a 30 m wide strip along the line of play, from where a typical drive lands (a third of the hole, 70–150 m from the tee) to 22 m short of the green, narrowing at the ends so they round off (`estimateFairway` in `holemap.js`). It's only for drawing: lies and the fairway result never use it. The note under the tiles lists which holes are estimated, as a list of what to trace in OSM.
+
+## Trees (drawing only, 1 Dec 2026)
+
+Trent asked for trees on the hole tiles and hole map, kept subtle so the fairway and green stand out, and for drawing only: ask him before trees affect lies or stats.
+- Tiles: woods a little darker than the rough (`#24502f` at 55%), clearings cut out, under everything else; tree rows as a 4 px line; single trees as 4 m dots.
+- Hole map: the same in a faint dark green (28% fill) over the satellite image.
+- `lieAt` ignores trees: a ball in the trees is rough, as before.
 
 ## Ball positions and lies
 
@@ -61,6 +78,21 @@ Partly mapped: Pacific Harbour (fairways, 12 greens), Palms Course, Lowood (abou
 Greens only, fairways to trace: Meadowbrook, Southport, Sandgate and Bulimba (9 holes), Jindalee and Wantima (a few holes).
 
 Not mapped beyond the boundary or hole lines: Keperra, Indooroopilly, Virginia, Beerwah, Maroochy River, Caloundra, Gailes, Bribie Island, Headland and others.
+
+## Keperra (1 Dec 2026)
+
+Trent mapped Keperra's front nine (holes 1–9: hole lines with ref and par, greens, fairways, tee boxes, bunkers, water, woods) but the tiles showed only some of it. The "OSM course dump" workflow saved Keperra's Overpass response to the `osm-dump` branch; a trimmed copy is the test fixture `webapp/tests/fixtures/keperra-osm.json`, with a test per hole (`webapp/tests/keperra.test.mjs`).
+
+What the data showed:
+- Every hole line 1–9 has its number and par, runs tee to green, and ends inside a green outline, except hole 6.
+- Hole 6's green (401 m², bunkers either side, the line ends in it) is tagged `golf=tee`. To fix in OSM: change it to `golf=green`. The app now treats it as the green meanwhile.
+- Hole 3's green is an older outline (way 1411750171), fine.
+- Keperra also has 18 older hole lines numbered 10–27 (from an earlier mapper, no greens, crude), plus older tee and pin points at their ends. So a course added from the map has 27 holes.
+- No greens, fairways or woods are relations; the woods are `natural=wood` ways, plus a large forest relation to the west that reaches the course edge.
+
+Why the tiles were wrong: a course added before holes 1–9 were mapped got positions only from lines 10–27, which lie east of the front nine. Refresh hole maps fetched OSM only within about 400 m of the course's known points, so the western holes (2–6) were cut off or only partly downloaded. Re-running the old code on the fixture with that course reproduces the report for holes 1, 2, 4, 6, 7, 8 and 9. It doesn't reproduce the straight dashed fairways on 3 and 5, which need a tee and green on those holes from somewhere else (placed by hand, or from an earlier refresh); the new matching gives them their mapped line and fairway whatever their old green was. The other suspects checked: ways only (true, but nothing at Keperra is a relation), refs required (all of 1–9 have them), the 40 m and 50 m limits against an old green (fixed: estimated and old map greens no longer block a hole's numbered line), tees within 20 m of the line (relaxed: side-by-side boxes).
+
+After the fix, on a course built from the map and on one saved before holes 1–9 were mapped: every hole 1–9 gets its green, its fairways (none on the par 3s 6 and 8; hole 4's approach strip), its tee boxes and a tee from the map; doglegs 3 and 5 follow their line and nothing is estimated.
 
 ## Done when
 

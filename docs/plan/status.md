@@ -1,4 +1,4 @@
-# Status (updated 27 Nov 2026, evening)
+# Status (updated 1 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -10,9 +10,12 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 14 Nov: putts and chips are entered on the phone per hole; no button during rounds. Short-game training data from practice recordings and round data ([short-game-capture.md](short-game-capture.md)).
 - 14 Nov: the tracker sleeps between rounds and wakes on a button press (confirmed working; 0.6.1 fixed flash after wake).
 - 27 Nov: automatic chips and putts ship as an optional beta, chosen per round when picking the shot tracker; rounds without it ("Enter them") work as before.
+- 1 Dec: trees from OSM are drawn on hole tiles and the hole map, subtly, for drawing only; ask Trent before trees affect lies or stats ([hole-maps.md](hole-maps.md)).
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.9.6 (1 Dec, branch `claude/upbeat-goodall-g5rfv2` until merged): hole maps after Keperra. Refresh fetches the whole course (golf course boundary around the centre, not just 400 m around known points); OSM relations and point greens/tees read; holes matched through their numbered hole line even when an old or estimated green is far off; greens mistagged as tees and reversed or unnumbered lines handled and listed under the previews; tee boxes drawn and used as the hole's tee unless placed; trees (woods, forest, tree rows, single trees) drawn. Keperra fixture and a test per hole. Details in [hole-maps.md](hole-maps.md#keperra-1-dec-2026). New workflow "OSM course dump" saves a course's raw OSM data to the `osm-dump` branch.
 
 - App 0.9.5 (30 Nov): course search beyond OpenStreetMap: course server and GolfCourseAPI results, looser name matching, add a course yourself. Details in [course-search.md](course-search.md). The Pi's course server needs updating for `?q=` (`git pull`, then `sudo systemctl restart golf-courses`).
 - Firmware 0.7.1 + app 0.9.2 (27 Nov, evening): fixes from the first beta round. Picking the cleanest stroke within 3 s, rotation-not-about-the-vertical limit, tap-in rule, approach from more than 40 m out, existing-shot rule for chips only, after-putt → putt, wider edge band for greens with no outline, chip count from every near-green shot. Firmware records smaller and quicker candidates (tap-ins). Details in [short-game-capture.md](short-game-capture.md).
@@ -38,6 +41,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: in OSM, retag Keperra hole 6's green (the 401 m² area where the hole 6 line ends, currently `golf=tee`) as `golf=green`. Then Courses → Keperra → Refresh hole maps, and check the tiles (checklist in the 0.9.6 handover).
+- If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.
 - Trent: update the course server on the Pi for app 0.9.5 search.
 - Claude: check tap-ins now appear as candidates and tune the tap-in rule on real ones; then the putt review tray.
@@ -47,4 +52,4 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 ## Open
 
 - Clearing the log mid-round loses the old log's session-end record (harmless).
-- Leftover branches on GitHub from earlier work (`low-power`, `short-game`, `flash-wake`, `short-game-beta`, `shortgame-tapins` and others). `firmware-log`, `server-check`, `probe-output` and `osm-coverage-run` are written by workflows; keep those.
+- Leftover branches on GitHub from earlier work (`low-power`, `short-game`, `flash-wake`, `short-game-beta`, `shortgame-tapins` and others). `firmware-log`, `server-check`, `probe-output`, `osm-coverage-run` and `osm-dump` are written by workflows; keep those.

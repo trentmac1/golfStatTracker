@@ -17,9 +17,9 @@ const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
 ];
 
-async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000 } = {}) {
+async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000, once = false } = {}) {
   let last;
-  for (const url of [...OVERPASS, ...OVERPASS]) { // a second pass: these servers are busy, not down
+  for (const url of once ? OVERPASS : [...OVERPASS, ...OVERPASS]) { // a second pass: these servers are busy, not down
     if (last) await new Promise((r) => setTimeout(r, 1500));
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -351,7 +351,7 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
   if (trees && !(osm.elements ?? []).some((e) => e.tags?.natural === 'wood' || e.tags?.landuse === 'forest' || e.tags?.natural === 'tree')) {
     const ext = osmExtent(osm);
     if (ext) {
-      try { osm = mergeOsm(osm, await overpass(treesQuery(ext), { fetchFn, signal, timeoutMs: 30000 })); }
+      try { osm = mergeOsm(osm, await overpass(treesQuery(ext), { fetchFn, signal, timeoutMs: 20000, once: true })); }
       catch (err) { if (signal?.aborted) throw err; treesFailed = true; }
     }
   }

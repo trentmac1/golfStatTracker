@@ -1,8 +1,9 @@
-// Small drawings of a hole from its map: fairways (mapped, or a rough
-// estimate), tees, water, bunkers and the green, all with rounded outlines.
+// Small drawings of a hole from its map: trees (faint, underneath), fairways
+// (mapped, or a rough estimate), tees, water, bunkers and the green, all
+// with rounded outlines.
 // Used by the course screen's hole previews and the round's hole tiles.
 import { toLocal } from '../geo.js';
-import { previewRing, smoothPathD, holeLine, estimateFairway } from '../holemap.js';
+import { previewRing, smoothPathD, holeLine, estimateFairway, ringPts } from '../holemap.js';
 import { greenRadius } from '../stats.js';
 
 const f = (n) => n.toFixed(1);
@@ -14,11 +15,25 @@ export function holeLayers(courseHole, S) {
   const ring = (r) => previewRing(r).map(S);
   const shapes = (rings, cls) => (rings ?? []).map((r) => `<path d="${smoothPathD(ring(r), f)}" class="${cls}"/>`).join('');
   const est = estimateFairway(courseHole);
-  let under = est ? shapes([est], 'ht-fairway est') : '';
+  let under = treeLayer(fe, S);
+  if (est) under += shapes([est], 'ht-fairway est');
   if (fe) under += shapes(fe.fairways, 'ht-fairway') + shapes(fe.tees, 'ht-tee') + shapes(fe.water, 'ht-water');
   under += shapes(fe?.bunkers ?? courseHole?.shape?.bunkers, 'ht-bunker');
   const green = courseHole?.shape?.polygon ? `<path d="${smoothPathD(ring(courseHole.shape.polygon), f)}" class="ht-green"/>` : '';
   return { under, green, estimated: !!est };
+}
+
+// Woods (with clearings cut out), tree rows and single trees. Drawing only.
+export function treeLayer(fe, S) {
+  if (!fe) return '';
+  let out = '';
+  if (fe.woods?.length) {
+    const d = [...fe.woods, ...(fe.clearings ?? [])].map((r) => smoothPathD(previewRing(r).map(S), f)).join('');
+    out += `<path d="${d}" class="ht-wood" fill-rule="evenodd"/>`;
+  }
+  for (const l of fe.treeRows ?? []) out += `<path d="M${ringPts(l).map(S).map((p) => `${f(p[0])},${f(p[1])}`).join('L')}" class="ht-treerow"/>`;
+  for (const [lat, lon] of fe.trees ?? []) { const [x, y] = S({ lat, lon }); out += `<circle cx="${f(x)}" cy="${f(y)}" r="4" class="ht-tree"/>`; }
+  return out;
 }
 
 // A preview of a whole hole, tee at the bottom and green at the top.

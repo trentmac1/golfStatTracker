@@ -278,12 +278,12 @@ export async function downloadGreens(course, say = () => {}, { osm } = {}) {
       try { const r = await fetch(`data/osm/${course.seedKey}.json`); if (r.ok) osmData = await r.json(); } catch { /* fall back to Overpass */ }
     }
     say(osmData ? 'Using saved outlines…' : 'Getting green outlines from OpenStreetMap…');
-    const { ok, slopes, problems, fairways } = await buildCourseGreens(course, {
+    const { ok, slopes, problems, fairways, tees, issues, treesFailed } = await buildCourseGreens(course, {
       osmData, onProgress: (d, t, label) => say(`${label}: ${d} of ${t}`),
     });
     await db.put('courses', course);
     const msg = ok
-      ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}`
+      ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}${tees ? `; ${tees} tee${tees === 1 ? '' : 's'} from the map` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}${issues?.length ? ` ${issues.length} thing${issues.length === 1 ? '' : 's'} to fix in OpenStreetMap (listed under the hole previews).` : ''}${treesFailed ? " Trees couldn't be fetched this time." : ''}`
       : 'No greens found on the map for this course.';
     say(msg); toast(msg, problems.length ? 'warn' : '');
     return ok > 0;

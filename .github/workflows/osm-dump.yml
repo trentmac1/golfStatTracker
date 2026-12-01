@@ -1,4 +1,5 @@
 name: OSM course dump
+# Saves a course's raw OSM data (the app's queries) to the osm-dump branch.
 on:
   workflow_dispatch:
     inputs:

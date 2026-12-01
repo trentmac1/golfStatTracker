@@ -31,8 +31,10 @@ function previewGrid(course, courseId) {
           </a>`).join('')}</div>
         <p class="note">${est.length
           ? `Lighter, outlined fairways are estimates (hole${est.length === 1 ? '' : 's'} ${est.join(', ')}). Trace them in OpenStreetMap, then tap Refresh hole maps above to replace them.`
-          : fairways ? 'Fairways, tees, bunkers and water from OpenStreetMap.' : ''}
-          ${course.holes.some((h) => h.shape || h.features) ? '' : ' Tap Get hole maps above for fairways and green outlines.'}</p>`;
+          : fairways ? 'Fairways, tees, bunkers, water and trees from OpenStreetMap.' : ''}
+          ${course.holes.some((h) => h.shape || h.features) ? '' : ' Tap Get hole maps above for fairways and green outlines.'}</p>
+        ${course.osmIssues?.length ? `<p class="note">To fix in OpenStreetMap, then tap Refresh hole maps:</p>
+        <ul class="note osm-issues">${course.osmIssues.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
 }
 
 const SOURCE_LABEL = { osm: 'OpenStreetMap', shared: 'Added by players', gca: 'GolfCourseAPI · not on the map yet' };

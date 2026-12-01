@@ -4,7 +4,7 @@
 // Rotation comes from the leaflet-rotate plugin; without it the map stays
 // north-up and everything else still works.
 import { bearing, distance, fromLocal, toLocal } from './geo.js';
-import { smoothed } from './holemap.js';
+import { smoothed, ringPts } from './holemap.js';
 
 const L = () => window.L;
 
@@ -49,10 +49,17 @@ export function polygon(points, cls) {
   return L().polygon(points.map(ll), { className: cls, interactive: false });
 }
 
-// A hole's fairways, tees, water and bunkers from the map, smoothed.
+// A hole's trees, fairways, tees, water and bunkers from the map, smoothed.
+// Trees are faint and underneath: drawing only, they don't affect lies.
 export function drawHoleMap(courseHole, layer) {
   const f = courseHole?.features;
   const add = (rings, cls) => (rings ?? []).forEach((r) => polygon(smoothed(r), cls).addTo(layer));
+  if (f?.woods?.length) {
+    // One shape, so clearings inside a wood are cut out.
+    L().polygon([...f.woods, ...(f.clearings ?? [])].map((r) => smoothed(r).map(ll)), { className: 'hm-wood', interactive: false, fillRule: 'evenodd' }).addTo(layer);
+  }
+  for (const l of f?.treeRows ?? []) line(ringPts(l), 'hm-treerow').addTo(layer);
+  for (const [lat, lon] of f?.trees ?? []) circle({ lat, lon }, 3.5, 'hm-tree').addTo(layer);
   if (f) { add(f.fairways, 'hm-fairway'); add(f.tees, 'hm-tee'); add(f.water, 'hm-water'); }
   add(f?.bunkers ?? courseHole?.shape?.bunkers, 'hm-bunker');
 }

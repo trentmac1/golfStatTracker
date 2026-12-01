@@ -6,7 +6,7 @@
 // green. Both are fetched once from the phone and saved with the course, so
 // the preview works offline.
 import { toLocal, fromLocal, distance } from './geo.js';
-import { matchFeatures } from './holemap.js';
+import { matchFeatures, holeLinesFromOsm, osmIssues } from './holemap.js';
 
 export const DEM_URL = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer';
 // Mirrors in order of how reliably they answered (Oct 2026); the main server
@@ -92,47 +92,68 @@ const wayPts = (e) => (e.geometry ?? []).map((g) => ({ lat: g.lat, lon: g.lon })
 // Everything the hole maps use. Keep in step with analysis/greens/update_osm.py.
 export const OSM_KINDS = 'green|hole|bunker|fairway|tee|water_hazard|lateral_water_hazard';
 
-export async function fetchOsm(bbox, { fetchFn = fetch, signal } = {}) {
+// The Overpass query for a course: every golf feature in the box (nodes,
+// ways and multipolygon relations, with geometry), plus everything inside
+// the golf course that contains `centre`, so holes away from the points the
+// course already has (holes added to the map later) aren't cut off.
+export function osmQuery(bbox, centre) {
   const [south, west, north, east] = bbox;
-  const q = `[out:json][timeout:60];(way["golf"~"^(${OSM_KINDS})$"](${south},${west},${north},${east}););out tags geom;`;
-  return overpass(q, { fetchFn, signal, timeoutMs: 45000 });
+  const sel = `nwr["golf"~"^(${OSM_KINDS})$"]`;
+  const inCourse = centre ? `is_in(${centre.lat},${centre.lon})->.ar;area.ar["leisure"="golf_course"]->.a;` : '';
+  return `[out:json][timeout:90];${inCourse}(${sel}(${south},${west},${north},${east});${centre ? `${sel}(area.a);` : ''});out geom;`;
 }
 
-// Match OSM greens (and nearby bunkers) to the course's holes.
-// Returns { [holeNumber]: { polygon, bunkers, playFrom, fromOsmHole } }.
-export function matchGreens(course, osm) {
-  const els = osm?.elements ?? [];
-  const greens = els.filter((e) => e.tags?.golf === 'green').map(wayPts).filter((p) => p.length >= 3);
-  const bunkers = els.filter((e) => e.tags?.golf === 'bunker').map(wayPts).filter((p) => p.length >= 3);
-  const holeWays = new Map(els.filter((e) => e.tags?.golf === 'hole' && e.tags.ref).map((e) => [Number(e.tags.ref), wayPts(e)]));
-  const used = new Set();
+export async function fetchOsm(bbox, { fetchFn = fetch, signal, centre } = {}) {
+  return overpass(osmQuery(bbox, centre), { fetchFn, signal, timeoutMs: 45000 });
+}
+
+// Trees for the hole maps (drawing only): woods and forest (ways and
+// multipolygon relations), tree rows and single trees. Relations come cut to
+// the box: a forest kilometres across would otherwise be a huge download, and
+// one that doesn't fit is left undrawn rather than drawn wrong.
+export function treesQuery(bbox) {
+  const [south, west, north, east] = bbox;
+  const box = `(${south},${west},${north},${east})`;
+  return `[out:json][timeout:60];(way["natural"~"^(wood|tree_row)$"]${box};way["landuse"="forest"]${box};node["natural"="tree"]${box};);out geom;`
+    + `(relation["natural"="wood"]${box};relation["landuse"="forest"]${box};);out geom${box};`;
+}
+
+// The box around everything a course's golf features cover, plus `pad` degrees.
+export function osmExtent(osm, pad = 0.0008) {
+  const pts = (osm?.elements ?? []).flatMap((e) => e.geometry ?? e.members?.flatMap((m) => m.geometry ?? []) ?? (Number.isFinite(e.lat) ? [e] : []))
+    .filter((g) => g && Number.isFinite(g.lat));
+  if (!pts.length) return null;
+  const lats = pts.map((p) => p.lat), lons = pts.map((p) => p.lon);
+  return [Math.min(...lats) - pad, Math.min(...lons) - pad, Math.max(...lats) + pad, Math.max(...lons) + pad];
+}
+
+// Elements from several responses, each once.
+const mergeOsm = (...rs) => {
+  const seen = new Set();
+  return { elements: rs.flatMap((r) => r?.elements ?? []).filter((e) => { const k = `${e.type}/${e.id}`; if (seen.has(k)) return false; seen.add(k); return true; }) };
+};
+
+// Match OSM greens (and nearby bunkers) to the course's holes, through each
+// hole's line of play (holeLinesFromOsm in holemap.js).
+// Returns { [holeNumber]: { polygon, point, bunkers, playFrom, fromOsmHole, mistagged } }:
+// `polygon` is null for a green mapped only as a point.
+export function matchGreens(course, osm, matched = holeLinesFromOsm(course, osm)) {
+  const { data, lines, greens } = matched;
   const out = {};
-  // Holes with a green the player placed claim their green first.
-  const isPlaced = (h) => !!(h.green && !h.green.estimated && !h.green.fromMap);
-  const order = [...course.holes].sort((a, b) => isPlaced(b) - isPlaced(a));
-  for (const h of order) {
-    const way = holeWays.get(h.n);
-    // A green the player placed (or stood on) beats the map's hole line, which
-    // is sometimes numbered differently from the card.
-    const placed = h.green && !h.green.estimated && !h.green.fromMap ? h.green : null;
-    const end = placed ?? way?.at(-1) ?? h.green;
-    if (!end) continue;
-    let best = null, bestD = Infinity;
-    greens.forEach((poly, i) => {
-      if (used.has(i)) return;
-      const d = polyDistance(end, poly);
-      if (d < bestD) { bestD = d; best = i; }
-    });
-    if (best == null || bestD > 40) continue; // nothing close enough
-    used.add(best);
-    const polygon = greens[best];
-    const c = centroidOf(polygon);
+  for (const h of course.holes) {
+    const g = greens.get(h.n);
+    if (!g) continue;
+    const way = lines.get(h.n);
+    const polygon = g.ring;
+    const c = polygon ? centroidOf(polygon) : g.point;
+    const ends = way && way.length >= 2 && (polygon ? polyDistance(way.at(-1), polygon) < 25 : distance(way.at(-1), c) < 25);
     out[h.n] = {
-      polygon,
-      bunkers: bunkers.filter((b) => polyDistance(c, b) < 45 && b.some((p) => polyDistance(p, polygon) < 12)),
+      polygon, point: polygon ? null : g.point,
+      bunkers: polygon ? data.bunkers.filter((b) => polyDistance(c, b) < 45 && b.some((p) => polyDistance(p, polygon) < 12)) : [],
       // Line of play: the map's hole line, if it actually ends at this green.
-      playFrom: way && way.length >= 2 && polyDistance(way.at(-1), polygon) < 25 ? way.at(-2) : h.tee ?? null,
-      fromOsmHole: !!way && polyDistance(way.at(-1), polygon) < 25,
+      playFrom: ends ? way.at(-2) : h.tee ?? null,
+      fromOsmHole: !!ends,
+      ...(g.mistagged ? { mistagged: g.mistagged } : {}),
     };
   }
   return out;
@@ -300,27 +321,53 @@ export function describeFall(plane, play) {
 }
 
 // ---------- whole course ----------
+// A tee nobody placed: none yet, one taken from the map (a tee box, or the
+// start of a hole line, which is how courses from the map got their tees
+// before tee boxes were used), or older ones sitting on a hole line's start.
+function teeFromMapOrNone(h, holeStarts) {
+  if (h.edits?.tee) return false;
+  if (!h.tee || h.tee.fromMap) return true;
+  return holeStarts.some((p) => distance(p, h.tee) < 3);
+}
+
 // Fetch outlines (OSM, or `osmData` if bundled) and heights for every hole.
 // Mutates and returns `course`. `onProgress(done, total, label)`.
-export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal } = {}) {
+// Greens and tees the player placed (or another player shared) are never
+// replaced; estimated ones and ones from an earlier map download are.
+export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal, trees = true } = {}) {
   const pts = course.holes.flatMap((h) => [h.green, h.tee]).filter(Boolean);
   const ctr = course.centre ?? pts[0];
   if (!ctr) throw new Error('Set the course location first (place one green on the map).');
   let osm = osmData;
   if (!osm) {
-    const all = pts.length ? pts : [ctr];
+    const all = [...pts, ctr];
     const lats = all.map((p) => p.lat), lons = all.map((p) => p.lon);
     const pad = pts.length > 1 ? 0.004 : 0.012; // ~400 m around known points, ~1.2 km around a bare centre
     onProgress?.(0, course.holes.length, 'Getting green outlines');
-    osm = await fetchOsm([Math.min(...lats) - pad, Math.min(...lons) - pad, Math.max(...lats) + pad, Math.max(...lons) + pad], { fetchFn, signal });
+    osm = await fetchOsm([Math.min(...lats) - pad, Math.min(...lons) - pad, Math.max(...lats) + pad, Math.max(...lons) + pad], { fetchFn, signal, centre: ctr });
   }
-  const matched = matchGreens(course, osm);
+  // Trees: a second, smaller request that may fail without stopping the rest.
+  let treesFailed = false;
+  if (trees && !(osm.elements ?? []).some((e) => e.tags?.natural === 'wood' || e.tags?.landuse === 'forest' || e.tags?.natural === 'tree')) {
+    const ext = osmExtent(osm);
+    if (ext) {
+      try { osm = mergeOsm(osm, await overpass(treesQuery(ext), { fetchFn, signal, timeoutMs: 30000 })); }
+      catch (err) { if (signal?.aborted) throw err; treesFailed = true; }
+    }
+  }
+  const lineMatch = holeLinesFromOsm(course, osm);
+  const matched = matchGreens(course, osm, lineMatch);
+  const issues = osmIssues(course, lineMatch);
+  const holeStarts = lineMatch.data.holes.map((w) => w.pts[0]);
   const survey = await fetchSurvey(ctr, { fetchFn });
   let done = 0, ok = 0, slopes = 0, noHeights = 0;
   const problems = [];
   const r7 = (p) => [Math.round(p.lat * 1e7) / 1e7, Math.round(p.lon * 1e7) / 1e7];
+  const placed = (h) => !!(h.green && !h.green.estimated && !h.green.fromMap);
   for (const h of course.holes) {
     const m = matched[h.n];
+    // A green mapped as a point: its position, and an oval for the outline.
+    if (m?.point && !placed(h)) h.green = { lat: m.point.lat, lon: m.point.lon, estimated: false, fromMap: true };
     let polygon = m?.polygon ?? null;
     let source = 'osm';
     if (!polygon && h.green && !h.green.estimated) { polygon = ellipseFromPoints(h); source = 'estimate'; }
@@ -328,14 +375,21 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
     const playFrom = m?.playFrom ?? h.tee ?? null;
     // Outline and positions first: these work anywhere OpenStreetMap does.
     const cen = centroidOf(polygon);
-    if (!h.green || h.green.estimated) h.green = { ...cen, estimated: false, fromMap: true };
+    if (m?.polygon && !placed(h)) {
+      const moved = !h.green || distance(h.green, cen) > 1;
+      h.green = { ...cen, estimated: false, fromMap: true };
+      // Front and back worked out from an earlier green go with it.
+      if (moved && !h.edits?.front) delete h.front;
+      if (moved && !h.edits?.back) delete h.back;
+    }
     if (!h.front || !h.back) {
       const fb = playFrom ? frontBack(polygon, playFrom, h.green) : null;
       if (fb) { h.front ??= fb.front; h.back ??= fb.back; }
     }
     h.shape = {
       polygon: polygon.map(r7), bunkers: (m?.bunkers ?? []).map((b) => b.map(r7)),
-      source, playFrom, grid: h.shape?.grid ?? null, survey, fetchedAt: new Date().toISOString(),
+      source, playFrom, grid: h.shape?.source === source && h.shape?.polygon?.length === polygon.length ? h.shape.grid ?? null : null,
+      survey, fetchedAt: new Date().toISOString(),
     };
     ok++;
     // Heights: Queensland only. After two holes with no coverage, stop asking.
@@ -350,14 +404,23 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
     }
     onProgress?.(++done, course.holes.length, `Hole ${h.n}`);
   }
-  // Fairways, tees, bunkers and water for the hole maps, matched once the
-  // greens above are placed. Holes with no line of play yet are left alone.
-  const features = matchFeatures(course, osm);
+  // Fairways, tees, bunkers, water and trees for the hole maps, matched once
+  // the greens above are placed. Holes with no line of play yet are left alone.
+  const features = matchFeatures(course, osm, lineMatch);
   const fetchedAt = new Date().toISOString();
-  for (const h of course.holes) if (features[h.n]) h.features = { ...features[h.n], fetchedAt };
+  let tees = 0;
+  for (const h of course.holes) {
+    const f = features[h.n];
+    if (!f) continue;
+    const { teeFromMap, ...rest } = f;
+    h.features = { ...rest, fetchedAt };
+    // The hole's tee from the map's tee box, unless the player placed one.
+    if (teeFromMap && teeFromMapOrNone(h, holeStarts)) { h.tee = { ...teeFromMap, fromMap: true }; tees++; }
+  }
   if (!course.centre && ctr) course.centre = ctr;
+  course.osmIssues = issues;
   const fairways = course.holes.filter((h) => h.features?.fairways?.length).length;
-  return { course, ok, slopes, problems, fairways };
+  return { course, ok, slopes, problems, fairways, tees, issues, treesFailed };
 }
 
 // ---------- finding a course ----------
@@ -556,7 +619,7 @@ export function holesFromOsm(osm) {
 export async function loadCourseOsm(place, { fetchFn = fetch } = {}) {
   const pad = 0.0015; // ~150 m
   const [s, w, n, e] = place.bbox;
-  return fetchOsm([s - pad, w - pad, n + pad, e + pad], { fetchFn });
+  return fetchOsm([s - pad, w - pad, n + pad, e + pad], { fetchFn, centre: place.centre });
 }
 
 // When OSM has no outline: an oval from the front/back points (or a 14 m circle).

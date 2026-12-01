@@ -58,7 +58,7 @@ cd webapp && python3 -m http.server 8000                           # serve the a
 - Keep asset paths relative and don't hard-code the hosting origin (needed for the native wrapper later). Use the service worker only for offline caching.
 - Verify hardware facts (pins, core support, L76K commands) from Seeed/Quectel docs before relying on them. Pins and where each was checked are in `firmware/src/config.h`.
 - Credit "© OpenStreetMap contributors (ODbL)" and "© State of Queensland" (QldDem heights) where that data shows.
-- The sandbox may not reach outside services (QldDem, Overpass, the course server). Use the manual workflows instead ("Probe services", "Check course server", "OSM coverage"); they write results to the `probe-output`, `server-check` and `osm-coverage-run` branches.
+- The sandbox may not reach outside services (QldDem, Overpass, the course server). Use the manual workflows instead ("Probe services", "Check course server", "OSM coverage", "OSM course dump"); they write results to the `probe-output`, `server-check`, `osm-coverage-run` and `osm-dump` branches. "OSM course dump" also runs on a push to a non-main branch that changes `analysis/probe/osm_course_dump.mjs` or its workflow, so it can be used before it reaches `main`.
 
 ## Keeping the docs current
 

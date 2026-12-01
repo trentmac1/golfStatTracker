@@ -81,14 +81,15 @@ Not mapped beyond the boundary or hole lines: Keperra, Indooroopilly, Virginia, 
 
 ## Keperra (1 Dec 2026)
 
-Trent mapped Keperra's front nine (holes 1–9: hole lines with ref and par, greens, fairways, tee boxes, bunkers, water, woods) but the tiles showed only some of it. The "OSM course dump" workflow saved Keperra's Overpass response to the `osm-dump` branch; a trimmed copy is the test fixture `webapp/tests/fixtures/keperra-osm.json`, with a test per hole (`webapp/tests/keperra.test.mjs`).
+Trent mapped Keperra's front nine (holes 1–9: hole lines with ref and par, greens, fairways, tee boxes, bunkers, water, woods) but the tiles showed only some of it. The "OSM course dump" workflow (`analysis/probe/osm_course_dump.mjs`, the app's own queries) saved Keperra's Overpass response to the `osm-dump` branch; a trimmed copy is the test fixture `webapp/tests/fixtures/keperra-osm.json`, with a test per hole (`webapp/tests/keperra.test.mjs`).
 
 What the data showed:
 - Every hole line 1–9 has its number and par, runs tee to green, and ends inside a green outline, except hole 6.
 - Hole 6's green (401 m², bunkers either side, the line ends in it) is tagged `golf=tee`. To fix in OSM: change it to `golf=green`. The app now treats it as the green meanwhile.
 - Hole 3's green is an older outline (way 1411750171), fine.
 - Keperra also has 18 older hole lines numbered 10–27 (from an earlier mapper, no greens, crude), plus older tee and pin points at their ends. So a course added from the map has 27 holes.
-- No greens, fairways or woods are relations; the woods are `natural=wood` ways, plus a large forest relation to the west that reaches the course edge.
+- No greens, fairways or tees are relations. The woods Trent mapped are `natural=wood` ways (7 near the course, 9 in a wider box) plus 54 single `natural=tree` points (older mapping, mostly around holes 10–27). A large forest relation (8534563, 14 members) reaches the west edge of the course; Overpass returns it cut to the box (members with null points), so the app leaves it undrawn rather than closing it with a straight edge.
+- The app's two queries were run against the real servers by the dump workflow (1 Dec): golf features 86 KB in 29 s, trees 112 KB in 36 s, after several mirrors timed out. The fixture comes from that response.
 
 Why the tiles were wrong: a course added before holes 1–9 were mapped got positions only from lines 10–27, which lie east of the front nine. Refresh hole maps fetched OSM only within about 400 m of the course's known points, so the western holes (2–6) were cut off or only partly downloaded. Re-running the old code on the fixture with that course reproduces the report for holes 1, 2, 4, 6, 7, 8 and 9. It doesn't reproduce the straight dashed fairways on 3 and 5, which need a tee and green on those holes from somewhere else (placed by hand, or from an earlier refresh); the new matching gives them their mapped line and fairway whatever their old green was. The other suspects checked: ways only (true, but nothing at Keperra is a relation), refs required (all of 1–9 have them), the 40 m and 50 m limits against an old green (fixed: estimated and old map greens no longer block a hole's numbered line), tees within 20 m of the line (relaxed: side-by-side boxes).
 

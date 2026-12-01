@@ -252,3 +252,11 @@ test('trees come from their own request, and the hole maps still work when it fa
   assert.deepEqual(b.holes[4].features.woods, []);
   assert.ok(b.holes[4].features.fairways.length);
 });
+
+test('a forest relation Overpass cut to the box is left undrawn, not closed with a straight edge', () => {
+  const rel = osm.elements.find((e) => e.type === 'relation');
+  assert.ok(rel.members.some((m) => m.geometry.includes(null)), 'the fixture has the clipped relation');
+  const d = readOsm({ elements: [rel] });
+  assert.deepEqual(d.woods, []);
+  assert.equal(d.clearings, undefined);
+});

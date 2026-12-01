@@ -1,0 +1,57 @@
+# Short-game capture and detection (capture 14 Nov 2026; beta 27 Nov, firmware 0.7.0 → 0.7.1, app 0.9.0 → 0.9.2)
+
+Replaces two parts of [short-game.md](short-game.md): "Capture mode additions (Phase 3b)" (the 8 s ring buffer saved on a press) and the tracker's pause log. The plan's done-when targets still stand; its putt review tray isn't built yet.
+
+## Why the design changed
+
+- Trent won't press the button during rounds (14 Nov), so a buffer saved on a press would collect nothing on the course.
+- A recording of everything, in a practice session, gives the unlabelled moments too and lets any detector be tried afterwards.
+
+## What's collected
+
+- **Track (kind 8), every round:** a 12-byte summary a second (gyro peak/mean, acceleration spread, jolts, posture, turn about the vertical, sound). Too coarse to find strokes (see below); kept for context.
+- **Recording (kind 7), practice sessions:** IMU at about 52 Hz (mean of 4) and 50 sound levels a second; about 45 minutes per 2 MB. One press after a putt, a double press after a chip.
+- **Stroke (kind 9, 44 bytes), every session, firmware 0.7.0+:** a candidate from `firmware/src/stroke.cpp`: time and position at the peak, peak turn rate, degrees turned, duration, stillness before and after, strike sound (both bands), posture, other rotation, backwards turn. About 1 a minute in a round with 0.7.0; layout in [docs/ble-protocol.md](../ble-protocol.md).
+
+## First practice recording (26 Nov, 13 min, indoors, no GPS)
+
+26 putts then 12 chips, all labelled; complete (no gaps or overruns).
+
+- A stroke from the pocket: still, then one smooth turn of the hips about the vertical towards the target, 0.3–1.2 s, then still; the press 1.5–3.5 s later. The press shows as a sharp backwards twist in the last second.
+- Putts: peak 20–56 deg/s, about 10–25°. Chips: peak 46–95 deg/s, about 18–38°.
+- Strike sound (high band, √): chips 11–17, putts 5–10. Indoors on carpet.
+- One-second summaries: about 35/38 found but 13–22 false in 13 minutes, so detection has to run at full rate in the firmware.
+
+## First round with the beta (27 Nov, Virginia, back nine twice, rain)
+
+236 candidates. Scored per hole against Trent's corrected counts (the timing of his ? fixes isn't reliable, so counts only).
+
+- **Real strokes are clean:** other rotation ≤ about 15 deg/s, little backwards twist. Bending for the ball, picking it up and stepping off have other 25–80 and back 50–170. Indoors real strokes' other max was 18.6.
+- **Outdoor putts are bigger:** peak 50–75 deg/s, overlapping indoor chips. Sound unreliable in rain (some chips 3–7).
+- **Tap-ins left no candidate at all** on most two-putt holes (19, 23, 24, 27, 122, 126 …): only the bend after it, if anything. 0.7.0's prefilter (peak 12, turn 5°, 0.2 s, still-before 15) was too tight; one indoor miss was 33 deg/s, 4.7°, 0.19 s.
+- **Bugs found:** within 3 s the biggest was kept (the bend, not the putt); a shot already on the map swallowed the putt just after a chip; a ? shot accepted near the green after the putts set the "approach" late and hid all of them; the 12 m circle round a green point (Virginia has no OSM outlines) typed putts as chips.
+- **Result** (0.9.0 → 0.9.2 rules on the same data): putt count right on 4 → 8 of 18 holes, chip count right on 11 of 18. Almost all the remaining putt misses are unrecorded tap-ins, which needs firmware 0.7.1 data.
+
+## The beta now (firmware 0.7.1, app 0.9.2)
+
+**Firmware** (`stroke.cpp`, fed by `motion.cpp` at a quarter rate with sound per sample): median of 3; gravity from a centred ~1 s mean of acceleration; v = gyro along gravity; vs = v smoothed over 5 samples; a peak of vs that's the highest within 0.4 s; span over half the peak; median |gyro| 1.2 s before and after. Written if peak ≥ 8, turn ≥ 3°, 0.15–1.5 s, still-before ≤ 25 (0.7.1; was 12 / 5 / 0.2 / 15). Runs about 2.8 s behind. Practice replay: 126 candidates (60 with 0.7.0), **36/38 found, 36/36 typed right**.
+
+**App** (`webapp/js/shortgame.js`, `STROKE`):
+- Stroke: peak 18–150 deg/s, turn ≥ 10°, 250–1200 ms, still-before ≤ 8, other ≤ 20.
+- Tap-in (on the green only, always a putt): peak ≥ 12, turn ≥ 4°, ≥ 150 ms, still-before ≤ 8, other ≤ 12, back ≤ 30.
+- One per 3 s: full-size before tap-in, then least back, then biggest.
+- Typing: inside the green → putt; up to 40 m off → chip; near the edge by sound (≥ 11 chip) or, with no sound, peak (≥ 50 chip). The edge band is 3 m with an outline, 6 m for a circle round a green point. After a putt on the hole, a chip-typed stroke within 15 m is a putt.
+- Left out: before the hole's last shot from more than 40 m out, within 8 s after a full swing, a chip within 10 m and 60 s of an existing shot (chips only), a practice stroke (same kind again within 3 m and 15 s: keep the last).
+- Chip count: every shot after the first that finishes off the green within 40 m (`countChips`), so marked and ? chips count too.
+
+**Round use:** chosen per round ("Chips and putts: From the tracker (beta)" when picking Shot tracker; `round.shortGame`; remembered as `roundShortGame`). Putts fill `holes[n].putts` with `puttsAuto`; chips become tracker shots (`shortGame: 'chip'`, ids `stk-<log>-<seq>`, deletable like any tracker shot) and fill `chips` with `chipsAuto`. Only holes play has reached. Dashed outline when from the tracker; tapping the tracker's putt count confirms it; anything the player sets stays. The hole screen warns if the tracker's firmware is older than 0.7.0. "Enter them" rounds are unchanged.
+
+## IMU glitch (fixed in 0.7.0)
+
+About 3.7% of raw IMU samples since October had their tail words replaced by copies of the word before (read while the LSM6DS3 was still writing them). `imu::poll()` now leaves the newest whole sample in the FIFO. Swing thresholds were tuned on the glitchy data; recheck them on the next round.
+
+## Next
+
+1. Trent: flash 0.7.1, play a round with the beta on, correct as normal; send export, CSV and backup. Tracing Virginia's greens in OSM would help typing there.
+2. Claude: check whether tap-ins now show up and tune the tap-in rule on real ones; then the putt review tray (putts on the green preview, drag/add/remove).
+3. Optional: a short outdoor practice recording of tap-ins (walk up, tap in, as on the course) with a press after each.

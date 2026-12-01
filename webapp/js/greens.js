@@ -6,7 +6,7 @@
 // green. Both are fetched once from the phone and saved with the course, so
 // the preview works offline.
 import { toLocal, fromLocal, distance } from './geo.js';
-import { matchFeatures, holeLinesFromOsm, osmIssues } from './holemap.js';
+import { matchFeatures, holeLinesFromOsm, osmIssues, readOsm } from './holemap.js';
 
 export const DEM_URL = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer';
 // Mirrors in order of how reliably they answered (Oct 2026); the main server
@@ -17,24 +17,52 @@ const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
 ];
 
-async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000, once = false } = {}) {
-  let last;
-  for (const url of once ? OVERPASS : [...OVERPASS, ...OVERPASS]) { // a second pass: these servers are busy, not down
-    if (last) await new Promise((r) => setTimeout(r, 1500));
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeoutMs);
-    const onAbort = () => ctl.abort();
+// The mirror that answered last goes first next time.
+let preferred = 0;
+
+// One query to the mirrors, hedged: the first mirror gets `hedgeMs` to
+// answer before the next is tried alongside it (or straight away if it
+// fails), and the first good answer wins; the others are cancelled. At most
+// one request per mirror. Returns the parsed JSON.
+function raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs }) {
+  const order = OVERPASS.map((_, i) => (i + preferred) % OVERPASS.length);
+  return new Promise((resolve, reject) => {
+    const ctls = [];
+    let next = 0, failed = 0, done = false, last, hedge;
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(hedge); ctls.forEach((c) => c.abort()); signal?.removeEventListener('abort', onAbort); fn(v); };
+    const onAbort = () => finish(reject, signal.reason ?? new DOMException('Aborted', 'AbortError'));
     signal?.addEventListener('abort', onAbort);
+    const start = () => {
+      clearTimeout(hedge);
+      if (done || next >= order.length) return;
+      const i = order[next++];
+      const ctl = new AbortController();
+      ctls.push(ctl);
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      fetchFn(`${OVERPASS[i]}?${new URLSearchParams({ data: q })}`, { signal: ctl.signal })
+        .then(async (res) => { if (!res.ok) throw new Error(`server said ${res.status}`); return res.json(); })
+        .then((json) => { preferred = i; finish(resolve, json); })
+        .catch((err) => {
+          last = err;
+          if (++failed >= order.length) finish(reject, last);
+          else if (next === failed) start(); // nothing else running: try the next now
+        })
+        .finally(() => clearTimeout(timer));
+      hedge = setTimeout(start, hedgeMs);
+    };
+    start();
+  });
+}
+
+async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000, once = false, hedgeMs = 8000 } = {}) {
+  let last;
+  for (let round = 0; round < (once ? 1 : 2); round++) { // a second round: these servers are busy, not down
+    if (round) await new Promise((r) => setTimeout(r, 1500));
     try {
-      const res = await fetchFn(`${url}?${new URLSearchParams({ data: q })}`, { signal: ctl.signal });
-      if (!res.ok) throw new Error(`server said ${res.status}`);
-      return await res.json();
+      return await raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs });
     } catch (err) {
       last = err;
       if (signal?.aborted) throw err;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
     }
   }
   throw new Error(`Couldn't reach OpenStreetMap's map servers (${last?.name === 'AbortError' ? 'timed out' : last?.message ?? 'no response'}). Try again in a minute.`);
@@ -103,18 +131,20 @@ export function osmQuery(bbox, centre) {
   return `[out:json][timeout:90];${inCourse}(${sel}(${south},${west},${north},${east});${centre ? `${sel}(area.a);` : ''});out geom;`;
 }
 
-export async function fetchOsm(bbox, { fetchFn = fetch, signal, centre } = {}) {
-  return overpass(osmQuery(bbox, centre), { fetchFn, signal, timeoutMs: 45000 });
+export async function fetchOsm(bbox, { fetchFn = fetch, signal, centre, hedgeMs = 10000 } = {}) {
+  return overpass(osmQuery(bbox, centre), { fetchFn, signal, timeoutMs: 45000, hedgeMs });
 }
 
 // Trees for the hole maps (drawing only): woods and forest (ways and
 // multipolygon relations), tree rows and single trees. Relations come cut to
 // the box: a forest kilometres across would otherwise be a huge download, and
 // one that doesn't fit is left undrawn rather than drawn wrong.
-export function treesQuery(bbox) {
+export function treesQuery(bbox, centre) {
   const [south, west, north, east] = bbox;
   const box = `(${south},${west},${north},${east})`;
-  return `[out:json][timeout:60];(way["natural"~"^(wood|tree_row)$"]${box};way["landuse"="forest"]${box};node["natural"="tree"]${box};);out geom;`
+  const ways = ['way["natural"~"^(wood|tree_row)$"]', 'way["landuse"="forest"]', 'node["natural"="tree"]'];
+  const inCourse = centre ? `is_in(${centre.lat},${centre.lon})->.ar;area.ar["leisure"="golf_course"]->.a;` : '';
+  return `[out:json][timeout:60];${inCourse}(${ways.map((w) => `${w}${box};${centre ? `${w}(area.a);` : ''}`).join('')});out geom;`
     + `(relation["natural"="wood"]${box};relation["landuse"="forest"]${box};);out geom${box};`;
 }
 
@@ -334,36 +364,38 @@ function teeFromMapOrNone(h, holeStarts) {
 // Mutates and returns `course`. `onProgress(done, total, label)`.
 // Greens and tees the player placed (or another player shared) are never
 // replaced; estimated ones and ones from an earlier map download are.
-export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal, trees = true } = {}) {
+export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal, trees = true, concurrency = 4 } = {}) {
   const pts = course.holes.flatMap((h) => [h.green, h.tee]).filter(Boolean);
   const ctr = course.centre ?? pts[0];
   if (!ctr) throw new Error('Set the course location first (place one green on the map).');
+  const all = [...pts, ctr];
+  const lats = all.map((p) => p.lat), lons = all.map((p) => p.lon);
+  const pad = pts.length > 1 ? 0.004 : 0.012; // ~400 m around known points, ~1.2 km around a bare centre
+  const box = [Math.min(...lats) - pad, Math.min(...lons) - pad, Math.max(...lats) + pad, Math.max(...lons) + pad];
+  // Everything that doesn't depend on anything else starts at once: the
+  // golf features, the trees (a separate request that may fail without
+  // stopping the rest, and has until the heights are done to answer) and
+  // which LiDAR survey covers the course.
+  const surveyP = fetchSurvey(ctr, { fetchFn });
+  const hasTrees = (o) => (o?.elements ?? []).some((e) => e.tags?.natural === 'wood' || e.tags?.landuse === 'forest' || e.tags?.natural === 'tree');
+  const treesP = trees && !hasTrees(osmData)
+    ? overpass(treesQuery(osmData ? osmExtent(osmData) ?? box : box, ctr), { fetchFn, signal, timeoutMs: 60000, once: true, hedgeMs: 12000 }).catch((err) => err)
+    : Promise.resolve(null);
   let osm = osmData;
   if (!osm) {
-    const all = [...pts, ctr];
-    const lats = all.map((p) => p.lat), lons = all.map((p) => p.lon);
-    const pad = pts.length > 1 ? 0.004 : 0.012; // ~400 m around known points, ~1.2 km around a bare centre
     onProgress?.(0, course.holes.length, 'Getting green outlines');
-    osm = await fetchOsm([Math.min(...lats) - pad, Math.min(...lons) - pad, Math.max(...lats) + pad, Math.max(...lons) + pad], { fetchFn, signal, centre: ctr });
-  }
-  // Trees: a second, smaller request that may fail without stopping the rest.
-  let treesFailed = false;
-  if (trees && !(osm.elements ?? []).some((e) => e.tags?.natural === 'wood' || e.tags?.landuse === 'forest' || e.tags?.natural === 'tree')) {
-    const ext = osmExtent(osm);
-    if (ext) {
-      try { osm = mergeOsm(osm, await overpass(treesQuery(ext), { fetchFn, signal, timeoutMs: 20000, once: true })); }
-      catch (err) { if (signal?.aborted) throw err; treesFailed = true; }
-    }
+    osm = await fetchOsm(box, { fetchFn, signal, centre: ctr });
   }
   const lineMatch = holeLinesFromOsm(course, osm);
   const matched = matchGreens(course, osm, lineMatch);
   const issues = osmIssues(course, lineMatch);
   const holeStarts = lineMatch.data.holes.map((w) => w.pts[0]);
-  const survey = await fetchSurvey(ctr, { fetchFn });
-  let done = 0, ok = 0, slopes = 0, noHeights = 0;
+  const survey = await surveyP;
+  let done = 0, ok = 0, slopes = 0, noHeights = 0, reused = 0;
   const problems = [];
   const r7 = (p) => [Math.round(p.lat * 1e7) / 1e7, Math.round(p.lon * 1e7) / 1e7];
   const placed = (h) => !!(h.green && !h.green.estimated && !h.green.fromMap);
+  const needHeights = [];
   for (const h of course.holes) {
     const m = matched[h.n];
     // A green mapped as a point: its position, and an oval for the outline.
@@ -371,7 +403,7 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
     let polygon = m?.polygon ?? null;
     let source = 'osm';
     if (!polygon && h.green && !h.green.estimated) { polygon = ellipseFromPoints(h); source = 'estimate'; }
-    if (!polygon) { problems.push(h.n); onProgress?.(++done, course.holes.length, `Hole ${h.n}`); continue; }
+    if (!polygon) { problems.push(h.n); continue; }
     const playFrom = m?.playFrom ?? h.tee ?? null;
     // Outline and positions first: these work anywhere OpenStreetMap does.
     const cen = centroidOf(polygon);
@@ -386,23 +418,43 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
       const fb = playFrom ? frontBack(polygon, playFrom, h.green) : null;
       if (fb) { h.front ??= fb.front; h.back ??= fb.back; }
     }
+    const stored = polygon.map(r7);
+    // The same outline as last time keeps its heights: no need to fetch them again.
+    const same = h.shape?.grid && JSON.stringify(h.shape.polygon) === JSON.stringify(stored);
     h.shape = {
-      polygon: polygon.map(r7), bunkers: (m?.bunkers ?? []).map((b) => b.map(r7)),
-      source, playFrom, grid: h.shape?.source === source && h.shape?.polygon?.length === polygon.length ? h.shape.grid ?? null : null,
-      survey, fetchedAt: new Date().toISOString(),
+      polygon: stored, bunkers: (m?.bunkers ?? []).map((b) => b.map(r7)),
+      source, playFrom, grid: same ? h.shape.grid : null,
+      survey: same ? h.shape.survey ?? survey : survey, fetchedAt: new Date().toISOString(),
     };
     ok++;
-    // Heights: Queensland only. After two holes with no coverage, stop asking.
-    if (noHeights < 2) {
-      try {
-        h.shape.grid = await fetchHeights(polygon, { fetchFn, signal });
-        slopes++;
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        noHeights++;
+    if (same) { slopes++; reused++; } else needHeights.push({ h, polygon });
+  }
+  done = course.holes.length - needHeights.length;
+  onProgress?.(done, course.holes.length, 'Getting green slopes');
+  // Heights: Queensland only, a few greens at a time. After two greens with
+  // no coverage, stop asking.
+  const queue = [...needHeights];
+  const worker = async () => {
+    for (let job; (job = queue.shift());) {
+      if (noHeights < 2) {
+        try {
+          job.h.shape.grid = await fetchHeights(job.polygon, { fetchFn, signal });
+          slopes++;
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          noHeights++;
+        }
       }
+      onProgress?.(++done, course.holes.length, `Green slopes: hole ${job.h.n}`);
     }
-    onProgress?.(++done, course.holes.length, `Hole ${h.n}`);
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+  const treeData = await treesP;
+  const treesFailed = treeData instanceof Error;
+  if (treesFailed && signal?.aborted) throw treeData;
+  if (treeData && !treesFailed) {
+    const t = readOsm(treeData);
+    Object.assign(lineMatch.data, { woods: t.woods, clearings: t.clearings, treeRows: t.treeRows, trees: t.trees });
   }
   // Fairways, tees, bunkers, water and trees for the hole maps, matched once
   // the greens above are placed. Holes with no line of play yet are left alone.
@@ -420,7 +472,7 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
   if (!course.centre && ctr) course.centre = ctr;
   course.osmIssues = issues;
   const fairways = course.holes.filter((h) => h.features?.fairways?.length).length;
-  return { course, ok, slopes, problems, fairways, tees, issues, treesFailed };
+  return { course, ok, slopes, problems, fairways, tees, issues, treesFailed, reused };
 }
 
 // ---------- finding a course ----------

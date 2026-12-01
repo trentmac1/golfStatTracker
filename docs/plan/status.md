@@ -1,4 +1,4 @@
-# Status (updated 1 Dec 2026)
+# Status (updated 1 Dec 2026, evening)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -14,6 +14,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.9.7 (1 Dec): Refresh hole maps is quicker and woods arrive. Golf features, trees and survey requested together; trees get until the slopes are done (up to 60 s, was 20 s, which timed out on a busy day: Trent saw no woods at Keperra); Overpass mirrors raced instead of tried one by one; green slopes kept when the outline hasn't changed, the rest fetched four at a time. Details in [hole-maps.md](hole-maps.md#refreshing).
 
 - App 0.9.6 (1 Dec): hole maps after Keperra. Refresh fetches the whole course (golf course boundary around the centre, not just 400 m around known points); OSM relations and point greens/tees read; holes matched through their numbered hole line even when an old or estimated green is far off; greens mistagged as tees and reversed or unnumbered lines handled and listed under the previews; tee boxes drawn and used as the hole's tee unless placed; trees (woods, forest, tree rows, single trees) drawn. Keperra fixture and a test per hole. Details in [hole-maps.md](hole-maps.md#keperra-1-dec-2026). New workflow "OSM course dump" saves a course's raw OSM data to the `osm-dump` branch.
 
@@ -41,6 +43,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- 0.9.6 checked on Trent's phone (1 Dec): mostly working at Keperra; some greens are older OSM outlines that don't quite match the course (retrace in OSM); woods missing (fixed in 0.9.7); refresh slow (0.9.7).
 - Trent: in OSM, retag Keperra hole 6's green (the 401 m² area where the hole 6 line ends, currently `golf=tee`) as `golf=green`. Then Courses → Keperra → Refresh hole maps, and check the tiles (checklist in the 0.9.6 handover).
 - If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.

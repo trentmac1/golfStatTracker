@@ -23,7 +23,12 @@ Updated 1 Dec 2026 (app 0.9.6, after Keperra; see below). `holeLinesFromOsm` and
 
 ### Refreshing
 
-Refresh hole maps fetches every golf feature in a box around the course's points and, new in 0.9.6, everything inside the golf course boundary that contains the course centre (Overpass `is_in`), so holes far from the points the course already had are no longer cut off. Trees come from a second, smaller request (woods cut to the box around the golf features); if it fails, the rest still saves and the message says trees couldn't be fetched. Bundled extracts (Ashgrove, Pine Rivers) still supply the golf features; trees for them come from that second request.
+Refresh hole maps fetches every golf feature in a box around the course's points and, new in 0.9.6, everything inside the golf course boundary that contains the course centre (Overpass `is_in`), so holes far from the points the course already had are no longer cut off. Trees come from a second request (woods, forest and tree rows in the box and anywhere inside the course boundary; forest relations cut to the box); if it fails, the rest still saves and the message says trees couldn't be fetched. Bundled extracts (Ashgrove, Pine Rivers) still supply the golf features; trees for them come from that second request.
+
+Speed (app 0.9.7, 1 Dec 2026, after Trent found Refresh slow and Keperra's woods missing):
+- The golf features, the trees and the LiDAR survey name are requested at the same time. The trees have until the green slopes are done to answer (up to 60 s); in 0.9.6 they had 20 s, after the golf features, and on a busy day (Overpass took 36 s for Keperra's trees on 1 Dec) they timed out, which is why the woods didn't show.
+- Overpass mirrors are raced: the first gets 10 s (12 s for trees) to answer before the next is asked alongside it, or straight away if it fails; the first good answer wins and the others are cancelled. The mirror that answered goes first next time. Before, each mirror got up to 45 s in turn, twice.
+- Green slopes: a green whose outline hasn't changed keeps the heights it already has, so a second refresh only fetches greens that changed. The rest are fetched four at a time instead of one after another.
 
 Greens and tees: estimated ones, and ones saved from an earlier map download (`fromMap`), are replaced by the map's; ones the player placed or another player shared (`h.edits`) never are. Front and back points worked out from a green that moved are worked out again (unless the player set them). Anything that looks mistagged is saved as `course.osmIssues` and listed under the hole previews.
 

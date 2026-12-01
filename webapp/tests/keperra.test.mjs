@@ -79,7 +79,7 @@ function fakeOverpass(log = []) {
     const [s, w, n, e] = q.match(/\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)/).slice(1).map(Number);
     const inBox = (g) => g.lat >= s && g.lat <= n && g.lon >= w && g.lon <= e;
     const inCourse = (g) => q.includes('area.a') && pointInPolygon(g, boundary);
-    const pts = (x) => x.geometry ?? x.members?.flatMap((m) => m.geometry ?? []) ?? (x.lat ? [x] : []);
+    const pts = (x) => (x.geometry ?? x.members?.flatMap((m) => m.geometry ?? []) ?? (x.lat ? [x] : [])).filter(Boolean);
     const asked = q.includes('nwr["golf"') ? (x) => x.tags.golf : (x) => x.tags.natural || x.tags.landuse;
     return { ok: true, json: async () => ({ elements: osm.elements.filter((x) => asked(x) && pts(x).some((g) => inBox(g) || inCourse(g))) }) };
   };
@@ -139,11 +139,15 @@ test('Keperra: refreshing fetches the whole course, not just around known points
   const log = [];
   const c = staleCourse();
   await buildCourseGreens(c, { fetchFn: fakeOverpass(log) });
-  assert.match(log[0], /is_in\(-27\.4066,152\.9487\)/);
-  assert.match(log[0], /nwr\["golf"/);           // ways, relations and points
-  assert.match(log[1], /natural"~"\^\(wood\|tree_row\)\$"/); // trees: a second request
-  assert.match(log[1], /relation\["landuse"="forest"\].*out geom\(/);
-  assert.match(log[0], /out geom;$/);            // relation members with geometry
+  const golf = log.find((q) => q.includes('nwr["golf"'));   // ways, relations and points
+  const trees = log.find((q) => q.includes('natural'));     // trees: their own request
+  assert.equal(log.length, 2);
+  assert.match(golf, /is_in\(-27\.4066,152\.9487\)/);
+  assert.match(golf, /out geom;$/);                        // relation members with geometry
+  assert.match(trees, /way\["natural"~"\^\(wood\|tree_row\)\$"\]\(area\.a\)/); // woods anywhere in the course
+  assert.match(trees, /relation\["landuse"="forest"\].*out geom\(/); // forests cut to the box
+  // The trees found that way reach the hole maps (holes 2-6 lie outside the old box).
+  assert.ok(c.holes[3].features.woods.length, 'hole 4 has woods');
   assert.match(osmQuery([1, 2, 3, 4]), /^\[out:json\]\[timeout:90\];\(nwr/); // no centre, box only
 });
 
@@ -259,4 +263,60 @@ test('a forest relation Overpass cut to the box is left undrawn, not closed with
   const d = readOsm({ elements: [rel] });
   assert.deepEqual(d.woods, []);
   assert.equal(d.clearings, undefined);
+});
+
+test('refreshing again keeps the slopes of greens whose outline is unchanged', async () => {
+  const heightCalls = [];
+  const tiff = (() => { // an 8 x 8 float32 TIFF, flat at 30 m
+    const W = 8, H = 8, n = 9, ifd = 8, data = ifd + 2 + n * 12 + 4;
+    const buf = new ArrayBuffer(data + W * H * 4), dv = new DataView(buf);
+    dv.setUint16(0, 0x4949); dv.setUint16(2, 42, true); dv.setUint32(4, ifd, true); dv.setUint16(ifd, n, true);
+    [[256, 3, W], [257, 3, H], [258, 3, 32], [259, 3, 1], [273, 4, data], [277, 3, 1], [278, 3, H], [279, 4, W * H * 4], [339, 3, 3]]
+      .forEach(([tag, type, v], k) => { const o = ifd + 2 + k * 12; dv.setUint16(o, tag, true); dv.setUint16(o + 2, type, true); dv.setUint32(o + 4, 1, true); type === 3 ? dv.setUint16(o + 8, v, true) : dv.setUint32(o + 8, v, true); });
+    for (let i = 0; i < W * H; i++) dv.setFloat32(data + i * 4, 30, true);
+    return buf;
+  })();
+  let running = 0, most = 0;
+  const fetchFn = async (url) => {
+    if (!String(url).includes('exportImage')) throw new Error('offline');
+    heightCalls.push(url); running++; most = Math.max(most, running);
+    await new Promise((r) => setTimeout(r, 5));
+    running--;
+    return { ok: true, arrayBuffer: async () => tiff };
+  };
+  const c = freshCourse();
+  const r1 = await buildCourseGreens(c, { osmData: osm, fetchFn, trees: false });
+  assert.equal(r1.slopes, 9);
+  assert.equal(heightCalls.length, 9);
+  assert.ok(most > 1 && most <= 4, `${most} at once`);
+  // Hole 2's outline changes in OSM; the rest are the same.
+  const edited = { elements: osm.elements.map((e) => (e.id === 1587416706 ? { ...e, geometry: e.geometry.map((g) => ({ lat: g.lat + 0.00001, lon: g.lon })) } : e)) };
+  const r2 = await buildCourseGreens(c, { osmData: edited, fetchFn, trees: false });
+  assert.equal(heightCalls.length, 10, 'only hole 2 fetched again');
+  assert.equal(r2.reused, 8);
+  assert.equal(r2.slopes, 9);
+  assert.ok(c.holes.slice(0, 9).every((h) => h.shape.grid));
+});
+
+test('Overpass: a slow mirror gets help from the next, and the fastest answer wins', async () => {
+  const { fetchOsm } = await import('../js/greens.js');
+  const asked = [];
+  const fetchFn = (url, { signal }) => {
+    const host = new URL(url).host;
+    asked.push(host);
+    const slow = asked.length === 1; // whichever mirror goes first hangs
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve({ ok: true, json: async () => ({ elements: [], host }) }), slow ? 10000 : 20);
+      signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('aborted', 'AbortError')); });
+    });
+  };
+  const t0 = Date.now();
+  const r = await fetchOsm([1, 2, 3, 4], { fetchFn, hedgeMs: 100 });
+  assert.ok(Date.now() - t0 < 2000, 'did not wait for the slow mirror');
+  assert.equal(asked.length, 2);
+  assert.equal(r.host, asked[1]);
+  // The mirror that answered goes first next time.
+  asked.length = 0;
+  await fetchOsm([1, 2, 3, 4], { fetchFn: (url) => { asked.push(new URL(url).host); return Promise.resolve({ ok: true, json: async () => ({ elements: [] }) }); } });
+  assert.equal(asked[0], r.host);
 });

@@ -30,12 +30,12 @@ async function overpass(q, label) {
 }
 
 const name = process.argv[2] ?? 'Keperra';
-const c = await overpass(`[out:json][timeout:60];(way["leisure"="golf_course"]["name"~"${name}",i](-27.60,152.80,-27.20,153.20);relation["leisure"="golf_course"]["name"~"${name}",i](-27.60,152.80,-27.20,153.20););out tags bb center;`, 'course');
+const c = await overpass(`[out:json][timeout:60];(way["leisure"="golf_course"]["name"~"${name}",i](-27.60,152.80,-27.20,153.20);relation["leisure"="golf_course"]["name"~"${name}",i](-27.60,152.80,-27.20,153.20););out tags bb;`, 'course');
 const course = c.elements[0];
 if (!course) throw new Error('No course found');
 console.log('course', course.type, course.id, course.tags.name, JSON.stringify(course.bounds));
 const b = course.bounds, pad = 0.0015;
-const centre = course.center ?? { lat: (b.minlat + b.maxlat) / 2, lon: (b.minlon + b.maxlon) / 2 };
+const centre = { lat: (b.minlat + b.maxlat) / 2, lon: (b.minlon + b.maxlon) / 2 };
 const golfQ = osmQuery([b.minlat - pad, b.minlon - pad, b.maxlat + pad, b.maxlon + pad], centre);
 const golf = await overpass(golfQ, 'golf');
 const treesQ = treesQuery(osmExtent(golf));

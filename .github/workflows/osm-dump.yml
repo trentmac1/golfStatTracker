@@ -1,0 +1,23 @@
+name: OSM course dump
+on:
+  workflow_dispatch:
+    inputs:
+      name: { description: "Course name (as in OSM)", default: "Keperra" }
+  push:
+    paths: [analysis/probe/osm_course_dump.py, .github/workflows/osm-dump.yml]
+    branches-ignore: [main, osm-dump]
+permissions:
+  contents: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python analysis/probe/osm_course_dump.py "${{ github.event.inputs.name || 'Keperra' }}" > osm-dump-log.txt 2>&1 || true
+      - run: |
+          cat osm-dump-log.txt
+          git config user.name "probe bot"; git config user.email "actions@users.noreply.github.com"
+          git checkout -B osm-dump
+          git rm -rq --cached . ; git add -f osm-*.json osm-dump-log.txt; git commit -qm "OSM course dump" && git push -f origin osm-dump

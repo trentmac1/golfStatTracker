@@ -11,7 +11,31 @@ const L = () => window.L;
 export const hasMap = () => !!window.L;
 export const canRotate = () => !!window.L?.Map?.prototype?.setBearing;
 
+// Treetop fills for woods and single trees on the hole map, the same look
+// as the hole tiles. Leaflet draws paths in its own SVG, so the patterns
+// live in a small hidden SVG of their own (not display:none, which stops
+// Safari and Firefox using them). Sizes in screen pixels: about 1.6 px per
+// metre, close to the hole map's usual zoom.
+const FOREST = [[3, 4, 3.2], [11, 2, 3.8], [19, 5, 3], [6, 11, 3.6], [15, 10, 3.3], [22, 13, 3.7], [2, 18, 3.4], [10, 19, 3],
+  [18, 20, 3.9], [7, 25, 2.8], [14, 27, 3.5], [23, 24, 3.1], [26, 4, 2.9], [25, 30, 3.3], [1, 29, 3.6]];
+function ensureTreeDefs() {
+  if (typeof document === 'undefined' || document.getElementById('hmForest')) return;
+  const k = 1.6;
+  const crown = (x, y, r) => `<circle cx="${(x + r * 0.35) * k}" cy="${(y + r * 0.35) * k}" r="${r * k}" fill="#132e19" fill-opacity=".55"/>`
+    + `<circle cx="${x * k}" cy="${y * k}" r="${r * k}" fill="#386f37"/>`
+    + `<circle cx="${(x - r * 0.3) * k}" cy="${(y - r * 0.3) * k}" r="${r * 0.45 * k}" fill="#5a9150" fill-opacity=".8"/>`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.setAttribute('aria-hidden', 'true');
+  svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+  svg.innerHTML = `<defs>
+    <pattern id="hmForest" patternUnits="userSpaceOnUse" width="${28 * k}" height="${32 * k}"><rect width="${28 * k}" height="${32 * k}" fill="#1c4424"/>${FOREST.map(([x, y, r]) => crown(x, y, r)).join('')}</pattern>
+    <radialGradient id="hmCrown" cx=".38" cy=".38" r=".7"><stop offset="0" stop-color="#6ea562"/><stop offset=".45" stop-color="#386f37"/><stop offset="1" stop-color="#1c4424"/></radialGradient>
+  </defs>`;
+  document.body.appendChild(svg);
+}
+
 export function createMap(el, centre, zoom = 17, { rotate = false } = {}) {
+  ensureTreeDefs();
   const map = L().map(el, {
     zoomControl: false,
     attributionControl: true,
@@ -50,7 +74,7 @@ export function polygon(points, cls) {
 }
 
 // A hole's trees, fairways, tees, water and bunkers from the map, smoothed.
-// Trees are faint and underneath: drawing only, they don't affect lies.
+// Trees are treetops underneath everything: drawing only, they don't affect lies.
 export function drawHoleMap(courseHole, layer) {
   const f = courseHole?.features;
   const add = (rings, cls) => (rings ?? []).forEach((r) => polygon(smoothed(r), cls).addTo(layer));

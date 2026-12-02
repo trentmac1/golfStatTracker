@@ -51,8 +51,8 @@ Fairway estimate: a par 4 or 5 with no fairway mapped gets a rough fairway, draw
 ## Trees (drawing only, 1 Dec 2026)
 
 Trent asked for trees on the hole tiles and hole map, kept subtle so the fairway and green stand out, and for drawing only: ask him before trees affect lies or stats.
-- Tiles: woods a little darker than the rough (`#24502f` at 55%), clearings cut out, under everything else; tree rows as a 4 px line; single trees as 4 m dots.
-- Hole map: the same in a faint dark green (28% fill) over the satellite image.
+- 2 Dec 2026 (app 0.9.8): the flat fill was too faint. Trent chose style "D" from five mock-ups (flat, darker with an edge, rows of treetops, scattered treetops, hatched): woods drawn as scattered treetops seen from above, each a shadow, a crown and a highlight, on a dark base with a thin dark edge, clearings cut out, under everything else. One 28 × 32 m patch of 15 hand-placed treetops of different sizes repeats across each wood (an SVG pattern, so a wood costs a few elements, not hundreds). Tree rows: a treetop every 6 m along the row; single trees: one treetop each.
+- Hole map: the same treetops (a pattern in a small hidden SVG that `map.js` adds once, about 1.6 px per metre, 80% opaque so the satellite photo shows a little), single trees as round treetops, tree rows as a line of treetop dots.
 - `lieAt` ignores trees: a ball in the trees is rough, as before.
 
 ## Ball positions and lies

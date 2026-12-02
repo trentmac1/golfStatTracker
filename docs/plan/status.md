@@ -1,4 +1,4 @@
-# Status (updated 1 Dec 2026, evening)
+# Status (updated 2 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -10,10 +10,13 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 14 Nov: putts and chips are entered on the phone per hole; no button during rounds. Short-game training data from practice recordings and round data ([short-game-capture.md](short-game-capture.md)).
 - 14 Nov: the tracker sleeps between rounds and wakes on a button press (confirmed working; 0.6.1 fixed flash after wake).
 - 27 Nov: automatic chips and putts ship as an optional beta, chosen per round when picking the shot tracker; rounds without it ("Enter them") work as before.
+- 2 Dec: trees drawn as scattered treetops (style D), on tiles and the hole map.
 - 1 Dec: trees from OSM are drawn on hole tiles and the hole map, subtly, for drawing only; ask Trent before trees affect lies or stats ([hole-maps.md](hole-maps.md)).
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.9.8 (2 Dec): trees drawn as treetops (Trent's pick "D" of five styles) on the hole tiles and the hole map. 0.9.7 confirmed on Trent's phone: refresh quicker, woods showing but too faint. Details in [hole-maps.md](hole-maps.md#trees-drawing-only-1-dec-2026).
 
 - App 0.9.7 (1 Dec): Refresh hole maps is quicker and woods arrive. Golf features, trees and survey requested together; trees get until the slopes are done (up to 60 s, was 20 s, which timed out on a busy day: Trent saw no woods at Keperra); Overpass mirrors raced instead of tried one by one; green slopes kept when the outline hasn't changed, the rest fetched four at a time. Details in [hole-maps.md](hole-maps.md#refreshing).
 

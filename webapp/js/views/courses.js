@@ -57,13 +57,15 @@ async function searchGca(q, key, near) {
 
 export async function coursesView(root) {
   const courses = (await db.all('courses')).sort((a, b) => a.name.localeCompare(b.name));
+  const homeId = await db.getSetting('homeCourse', null);
   root.innerHTML = `
     <section class="page">
       <header class="page-head"><a class="back" href="#/">‹ Home</a><h1>Courses</h1></header>
       <ul class="course-list">${courses.map((c) => {
         const set = c.holes.filter((h) => h.green).length;
-        return `<li><a href="#/course/${c.id}"><span>${esc(c.name)}<small>Par ${c.holes.reduce((a, h) => a + h.par, 0)} · ${set}/${c.holes.length} greens set</small></span><i>›</i></a></li>`;
+        return `<li><a href="#/course/${c.id}"><span>${esc(c.name)}${c.id === homeId ? ' <em class="home-tag">Home course</em>' : ''}<small>Par ${c.holes.reduce((a, h) => a + h.par, 0)} · ${set}/${c.holes.length} greens set</small></span><i>›</i></a></li>`;
       }).join('')}</ul>
+      <p class="note">${homeId && courses.some((c) => c.id === homeId) ? 'Your home course shows on the home screen with its stats. Open another course to change it.' : 'Open a course and tap Make this my home course to show it on the home screen. Until then the home screen shows the course nearest you.'}</p>
       <h2>Add a course</h2>
       <form class="find-form" id="findForm">
         <input id="findQ" type="search" placeholder="Course name" autocomplete="off" enterkeyhint="search" aria-label="Course name">
@@ -330,6 +332,7 @@ export async function courseEditView(root, { courseId }) {
   const course = await db.get('courses', courseId);
   if (!course) { root.innerHTML = '<p class="empty">Course not found.</p>'; return {}; }
   const rounds = await db.byIndex('rounds', 'courseId', courseId);
+  let isHome = (await db.getSetting('homeCourse', null)) === courseId;
 
   function draw() {
     const total = course.holes.reduce((a, h) => a + h.par, 0);
@@ -338,6 +341,7 @@ export async function courseEditView(root, { courseId }) {
         <header class="page-head"><a class="back" href="#/courses">‹ Courses</a>
           <input class="title-input" id="cname" value="${esc(course.name)}" aria-label="Course name" autocomplete="off"></header>
         <p class="sub">Par ${total}. Tap a par to change it. Greens and tees can be placed on the map from anywhere.</p>
+        <button class="btn ${isHome ? 'ghost' : 'primary'} wide home-toggle" data-a="home">${isHome ? '★ Your home course · tap to unset' : 'Make this my home course'}</button>
         ${course.importNotes?.length ? `<div class="note warn-note">From OpenStreetMap, with gaps: ${course.importNotes.map(esc).join('; ')}.</div>` : ''}
         <a class="btn primary wide" href="#/course/${courseId}/map/1">Place greens on the map</a>
         <button class="btn ghost wide" data-a="share">Update greens, tees and card</button>
@@ -407,6 +411,13 @@ export async function courseEditView(root, { courseId }) {
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.a === 'home') {
+      isHome = !isHome;
+      await db.setSetting('homeCourse', isHome ? courseId : null);
+      toast(isHome ? `${course.name} is your home course` : 'No home course: the home screen shows the nearest course');
+      draw();
+      return;
+    }
     if (b.dataset.par) {
       const hh = course.holes[Number(b.dataset.hole) - 1];
       hh.par = Number(b.dataset.par);

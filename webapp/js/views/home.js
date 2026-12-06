@@ -143,7 +143,7 @@ function holeCard(title, h, course, playOf) {
   const ch = course.holes[h.n - 1];
   const prev = holePreview(ch);
   const dh = h.play && playOf(h.play.roundId, h.play.hole);
-  const playHref = h.play ? `#/round/${h.play.roundId}/review/${h.play.hole}` : null;
+  const playHref = h.play ? `#/round/${h.play.roundId}/review/${h.play.hole}?home=home-holes` : null;
   const tiles = [tile(prev.svg, String(h.n), { sub: `Par ${h.par}${ch?.metres ?? prev.length ? ` · ${ch?.metres ?? prev.length} m` : ''}` })];
   if (dh && h.play.shots) tiles.push(tile(holeThumb(dh, holeFor(course, dh.hole)), '', { href: playHref, score: dh.score, toPar: dh.toPar, sub: shortDate(h.play.date) }));
   return `
@@ -171,7 +171,7 @@ function highlightCard(hl, course, playOf) {
     longPutt: [`Holed a putt from ${PUTT_LABEL[hl.value] ?? `${hl.value} m`}`, `One putt on hole ${n} for ${hl.score} (${scoreName(hl.toPar).toLowerCase()}).`],
     longDrive: [`Longest drive: ${hl.value} m`, `Off the tee${club} on hole ${n}.`],
   }[hl.kind];
-  const href = `#/round/${hl.roundId}/review/${hl.hole}`;
+  const href = `#/round/${hl.roundId}/review/${hl.hole}?home=home-highlights`;
   const svg = dh?.shots.length ? holeThumb(dh, ch) : holePreview(ch).svg;
   return `
     <a class="hm-card hl" href="${href}">
@@ -215,13 +215,13 @@ function statsHtml(course, st, playOf) {
       n.rounds ? `Par ${n.par} · ${n.rounds} ${n.rounds === 1 ? 'time' : 'times'}${n.best ? ` · best ${n.best.score}` : ''}` : `Par ${n.par} · not played in full yet`,
     )).join('')}</div>
 
-    ${st.bestHole || st.worstHole ? `<h2>Best and worst holes</h2>
+    ${st.bestHole || st.worstHole ? `<h2 id="home-holes">Best and worst holes</h2>
     ${holeCard('Best hole', st.bestHole, course, playOf)}
     ${holeCard('Worst hole', st.worstHole, course, playOf)}` : ''}
     <h2>Hole by hole</h2>
     ${holeStrip(st)}
 
-    ${st.highlights.length ? `<h2>Highlights</h2>${st.highlights.map((h) => highlightCard(h, course, playOf)).join('')}` : ''}
+    ${st.highlights.length ? `<h2 id="home-highlights">Highlights</h2>${st.highlights.map((h) => highlightCard(h, course, playOf)).join('')}` : ''}
 
     <h2>More stats</h2>
     <div class="tiles">

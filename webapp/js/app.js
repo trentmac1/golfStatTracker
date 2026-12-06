@@ -186,7 +186,7 @@ const routes = [
   [/^#?\/?$/, homeView, () => ({}), 'home'],
   [/^#\/round\/([^/]+)\/hole\/(\d+)$/, holeView, (m) => ({ roundId: m[1], hole: Number(m[2]) }), null],
   [/^#\/round\/([^/]+)\/card$/, cardView, (m) => ({ roundId: m[1] }), 'rounds'],
-  [/^#\/round\/([^/]+)\/review\/(\d+)$/, reviewView, (m) => ({ roundId: m[1], hole: Number(m[2]) }), null],
+  [/^#\/round\/([^/]+)\/review\/(\d+)(?:\?home=([\w-]*))?$/, reviewView, (m) => ({ roundId: m[1], hole: Number(m[2]), home: m[3] }), null],
   [/^#\/rounds$/, roundsView, () => ({}), 'rounds'],
   [/^#\/rounds\/add$/, pastRoundView, () => ({}), 'rounds'],
   [/^#\/stats$/, statsView, () => ({}), 'stats'],

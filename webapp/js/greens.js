@@ -425,7 +425,7 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
   // and say so.
   const staleDate = osm.stale ? Date.parse(osm.stale) : null;
   if (staleDate) {
-    // dataAt: the map data's own date; saves from before 0.9.9 only have the fetch time.
+    // dataAt: the map data's own date; saves from before 0.10.1 only have the fetch time.
     const saved = Math.max(0, ...course.holes.flatMap((h) => [h.features, h.shape]).map((x) => Date.parse(x?.dataAt ?? x?.fetchedAt ?? '') || 0));
     if (saved > staleDate) {
       throw new Error(`OpenStreetMap's map servers only have data up to ${fmtDay(staleDate)} right now, older than the hole maps already saved, so nothing was changed. Try again later.`);

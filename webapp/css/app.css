@@ -79,6 +79,48 @@ small { font-size: 14px; }
 .resume small { display: block; margin-top: 6px; font-weight: 600; }
 .backup-nag { display: block; margin-top: 18px; padding: 12px 14px; border-radius: var(--r); background: #fff4d1; color: #5a4300; font-weight: 600; text-decoration: none; }
 
+/* ---------- home: course, stats, holes and highlights ---------- */
+.home .brand h1 { font-size: 34px; }
+.home-course { margin-top: 14px; padding: 18px 18px 14px; border-radius: 18px; background: var(--turf-deep); color: #fff; }
+.home-course h2 { margin: 4px 0 2px; font-size: 32px; color: #fff; }
+.home-course p { margin: 0; color: #cfe3d4; }
+.home-course .btn.primary { background: var(--flag); color: var(--flag-ink); font-size: 19px; }
+.hm-eyebrow { font: 700 14px/1 var(--num); letter-spacing: .8px; text-transform: uppercase; color: var(--flag); }
+.link-btn { display: block; margin: 12px auto 0; padding: 6px 10px; border: 0; background: none; color: #cfe3d4; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.home-empty { margin-top: 18px; }
+.home-tag { font-style: normal; font: 700 12px/1 var(--num); letter-spacing: .5px; text-transform: uppercase; color: var(--flag-ink); background: var(--flag); padding: 3px 6px; border-radius: 6px; vertical-align: 2px; margin-left: 4px; }
+.tile b small.tp { display: inline; font-size: 20px; color: var(--muted); }
+a.tile { color: var(--ink); text-decoration: none; }
+.hm-card { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; margin-bottom: 8px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.hm-tiles { display: grid; grid-template-columns: 96px; gap: 6px; }
+.hm-tiles.two { grid-template-columns: 96px 96px; }
+.hm-tiles .ht-n { font-size: 18px; }
+.hm-tiles .ht-par { font-size: 12px; }
+.hm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hm-text b { font: 700 22px/1.05 var(--num); }
+.hm-text small { color: var(--muted); font-size: 14px; line-height: 1.3; }
+.hm-text a { font-size: 14px; font-weight: 600; }
+.hm-kicker { font: 700 13px/1 var(--num); letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.hm-big { font: 700 30px/1 var(--num); margin: 2px 0; }
+.hm-big small { font: 600 14px var(--body); color: var(--muted); }
+.hm-date { font-size: 13px !important; }
+.hole-strip { display: grid; gap: 4px; }
+.hs-row { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.hs-cell { display: flex; flex-direction: column; align-items: center; padding: 4px 0 5px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.hs-cell i { font-style: normal; font-size: 11px; color: var(--muted); }
+.hs-cell b { font: 700 15px/1 var(--num); }
+.hs-cell.under { background: #fbe3de; border-color: #f0b7ab; color: var(--red); }
+.hs-cell.even { background: #eef5ea; }
+.hs-cell.over { background: #e1ebf7; border-color: #b9cde8; color: var(--blue); }
+.hs-cell.over2 { background: #c9daf1; border-color: #93b1dc; color: #16467e; }
+.hs-cell.none b { color: var(--muted); }
+.score-mix { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+.score-mix span { text-align: center; padding: 8px 0; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.score-mix b { display: block; font: 700 24px/1 var(--num); color: var(--ink); }
+.score-mix .eagle b, .score-mix .birdie b { color: var(--red); }
+.score-mix .bogey b, .score-mix .double b { color: var(--blue); }
+.sheet-list { max-height: 50dvh; overflow: auto; }
+
 .course-list, .round-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .course-list a, .course-list button, .round-list a {
   width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; min-height: 64px;

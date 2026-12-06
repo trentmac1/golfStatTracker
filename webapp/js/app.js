@@ -1,9 +1,10 @@
 // App shell: router, home, rounds list and settings.
 import * as db from './db.js';
-import { deriveRound, ninesOf, nineLabel, layoutLabel, holeLabel, REPEAT } from './stats.js';
+import { deriveRound, layoutLabel } from './stats.js';
 import { allCsv } from './export.js';
 import { APP_VERSION, BUILT_IN_COURSES, DEFAULT_BAG, newCourse } from './config.js';
 import { holeView } from './views/hole.js';
+import { homeView } from './views/home.js';
 import { cardView } from './views/card.js';
 import { reviewView } from './views/review.js';
 import { pastRoundView, roundRating } from './views/pastround.js';
@@ -14,7 +15,7 @@ import { COURSE_SERVER } from './config.js';
 import { statsView } from './views/stats.js';
 import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
-import { $, esc, signed, fmtDate, toast, saveFile, pickFile, confirmSheet, sheet } from './ui.js';
+import { $, esc, signed, fmtDate, toast, saveFile, pickFile } from './ui.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
 
@@ -54,131 +55,6 @@ async function seed() {
     courses = await db.all('courses');
   }
   await db.setSetting('seededCourses', [...seeded]);
-}
-
-async function startRound(courseId, holeList, useTracker = false, shortGame = false) {
-  const round = {
-    id: db.uid(), courseId, date: new Date().toISOString(), status: 'active', holes: {}, holeList, currentHole: holeList[0],
-    ...(useTracker ? { tracker: true, holeLog: [{ hole: holeList[0], at: Date.now() }], trackerDismissed: [] } : {}),
-    ...(useTracker && shortGame ? { shortGame: true } : {}),
-  };
-  await db.put('rounds', round);
-  location.hash = `#/round/${round.id}/hole/${holeList[0]}`;
-}
-
-// Pick 18 or 9 holes and which nines. Remembers the last choice per course.
-function chooseLayout(course, trackerDefault = false, shortGameDefault = false) {
-  return new Promise((resolve) => {
-    let useTracker = trackerDefault;
-    let shortGame = shortGameDefault;   // chips and putts from the tracker (beta, firmware 0.7.0+)
-    const nines = ninesOf(course);
-    const full = nines.filter((nn) => nn.length === 9);
-    const last = course.lastLayout ?? {};
-    // 18 holes is possible with two nines, or one nine played twice.
-    let len = full.length ? (last.len ?? (full.length >= 2 ? 18 : 9)) : 9;
-    let first = Math.min(last.first ?? 0, nines.length - 1);
-    // The second nine can be the same as the first (the back nine twice, say).
-    let second = Math.min(last.second ?? (nines.length > 1 ? (first + 1) % nines.length : first), nines.length - 1);
-    let picked = false;
-    const par = (nine) => nine.reduce((a, n) => a + course.holes[n - 1].par, 0);
-    const seg = (key, chosen) => nines.map((nn, i) => `<button data-${key}="${i}" class="${i === chosen ? 'on' : ''}">${nineLabel(nn)}${key === 'second' && i === first ? ' again' : ''}<small>Par ${par(nn)}</small></button>`).join('');
-    const draw = (el) => {
-      el.querySelector('#lay').innerHTML = `
-        ${full.length >= 1 ? `<p class="sheet-label">Length</p>
-        <div class="seg lay-len">${[18, 9].map((v) => `<button data-len="${v}" class="${len === v ? 'on' : ''}">${v} holes</button>`).join('')}</div>` : ''}
-        ${nines.length > 1 ? `
-        <p class="sheet-label">${len === 18 ? 'First nine' : 'Which nine'}</p>
-        <div class="seg lay-nine">${seg('first', first)}</div>
-        ${len === 18 ? `<p class="sheet-label">Second nine</p><div class="seg lay-nine">${seg('second', second)}</div>` : ''}` : ''}
-        <p class="sheet-note">${esc(summary())}</p>
-        <p class="sheet-label">Shots</p>
-        <div class="seg lay-trk">${[[false, 'Mark by hand'], [true, 'Shot tracker']].map(([v, t]) => `<button data-trk="${v}" class="${useTracker === v ? 'on' : ''}">${t}</button>`).join('')}</div>
-        ${useTracker ? `<p class="sheet-label">Chips and putts</p>
-        <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
-        <p class="sheet-note">${!useTracker ? 'Tap Mark ball at your ball before each shot.'
-          : shortGame ? 'Full shots come from the tracker and appear on the map. Chips are added as shots and putts are counted from the tracker (tracker firmware 0.7.0 or later). It\'s a beta: check each hole and correct anything wrong. Connect it in Bluefy on the first hole.'
-          : 'Full shots come from the tracker and appear on the map. Enter chips and putts after each hole. Connect it in Bluefy on the first hole.'}</p>`;
-    };
-    // A nine played a second time gets its own hole numbers in the round
-    // (10 -> 110), so the two scores on each hole stay apart.
-    const order = () => len === 18
-      ? [...nines[first], ...(second === first ? nines[first].map((n) => n + REPEAT) : nines[second])]
-      : nines[first];
-    const summary = () => {
-      const o = order();
-      const label = len === 18 ? `${nineLabel(nines[first])}, then ${nineLabel(nines[second])}${second === first ? ' again' : ''}` : nineLabel(nines[first]);
-      return `Holes ${label} · par ${o.reduce((a, n) => a + course.holes[(n > REPEAT ? n - REPEAT : n) - 1].par, 0)}`;
-    };
-    sheet(`
-      <h3 class="sheet-title">${esc(course.name)}</h3>
-      <div id="lay"></div>
-      <div class="sheet-row"><button class="btn ghost" data-l="cancel">Cancel</button><button class="btn primary" data-l="go">Tee off</button></div>`,
-    (el, close) => {
-      draw(el);
-      el.addEventListener('click', async (e) => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        if (b.dataset.trk) useTracker = b.dataset.trk === 'true';
-        else if (b.dataset.sg) shortGame = b.dataset.sg === 'true';
-        else if (b.dataset.len) len = Number(b.dataset.len);
-        else if (b.dataset.first) {
-          // Keep "same nine twice" if that was chosen; otherwise move the second nine off the first.
-          const same = second === first;
-          first = Number(b.dataset.first);
-          if (same) second = first;
-        }
-        else if (b.dataset.second) second = Number(b.dataset.second);
-        else if (b.dataset.l === 'cancel') { close(); return; }
-        else if (b.dataset.l === 'go') {
-          picked = true;
-          course.lastLayout = { len, first, second };
-          await db.put('courses', course);
-          resolve({ holes: order(), useTracker, shortGame: useTracker && shortGame }); close(); return;
-        }
-        draw(el);
-      });
-      el.addEventListener('close', () => { if (!picked) resolve(null); });
-    });
-  });
-}
-
-async function homeView(root) {
-  const [rounds, courses, lastBackup] = await Promise.all([db.all('rounds'), db.all('courses'), db.getSetting('lastBackup', null)]);
-  const courseById = new Map(courses.map((c) => [c.id, c]));
-  const active = rounds.filter((r) => r.status !== 'done').sort((a, b) => b.date.localeCompare(a.date))[0];
-  let activeLine = '';
-  if (active && courseById.get(active.courseId)) {
-    const course = courseById.get(active.courseId);
-    const r = deriveRound(course, active, await db.shotsForRound(active.id));
-    activeLine = `${esc(course.name)} · hole ${holeLabel(active.currentHole ?? 1)}${r.holesPlayed ? ` · ${signed(r.toPar)} thru ${r.holesPlayed}` : ''}`;
-  }
-  const unsaved = rounds.filter((r) => !lastBackup || (r.finishedAt ?? r.date) > lastBackup).length;
-
-  root.innerHTML = `
-    <section class="page home">
-      <header class="brand"><h1>Golf Tracker</h1><p>Shots, distances and stats, kept on this phone.</p></header>
-      ${active && activeLine ? `
-        <a class="resume" href="#/round/${active.id}/hole/${active.currentHole ?? 1}">
-          <span>Continue round</span><small>${activeLine}</small></a>` : ''}
-      <h2>${active ? 'Or start a new round' : 'Start a round'}</h2>
-      <ul class="course-list">${courses.map((c) => `
-        <li><button data-start="${c.id}"><span>${esc(c.name)}<small>${c.holes.length} holes · ${c.holes.filter((h) => h.green).length}/${c.holes.length} greens set</small></span><i>Tee off</i></button></li>`).join('')}
-      </ul>
-      ${unsaved ? `<a class="backup-nag" href="#/settings">${unsaved} ${unsaved === 1 ? 'round isn\'t' : 'rounds aren\'t'} in a backup yet. Export one.</a>` : ''}
-    </section>`;
-
-  root.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-start]');
-    if (!b) return;
-    if (active && !(await confirmSheet('A round is already in progress. Start another one? The current round stays saved.', 'Start new round', false))) return;
-    const course = courses.find((c) => c.id === b.dataset.start);
-    const picked = await chooseLayout(course, await db.getSetting('roundTracker', false), await db.getSetting('roundShortGame', false));
-    if (!picked) return;
-    await db.setSetting('roundTracker', picked.useTracker);
-    if (picked.useTracker) await db.setSetting('roundShortGame', picked.shortGame);
-    startRound(course.id, picked.holes, picked.useTracker, picked.shortGame);
-  });
-  return {};
 }
 
 const conditionTags = (round) => {

@@ -407,6 +407,22 @@ dialog.sheet::backdrop { background: rgba(10,25,15,.55); }
 .tile span { display: block; font-weight: 600; margin-top: 4px; }
 .tile small { display: block; color: var(--muted); font-size: 13px; }
 
+/* Round vs average: green better, red worse, blue the same. */
+:root { --better: #1a7f3c; --better-bg: #e4f3e8; --worse-bg: #fbe6e2; --same-bg: #e3ecf8; }
+.seg.small.cmp-seg { margin: 0 0 10px; }
+.tile.cmp { border-width: 2px; }
+.tile.cmp small { color: var(--ink); }
+.tile.cmp small em { font-style: normal; font-weight: 700; }
+.tile.cmp-better { border-color: var(--better); background: var(--better-bg); }
+.tile.cmp-worse { border-color: var(--red); background: var(--worse-bg); }
+.tile.cmp-same { border-color: var(--blue); background: var(--same-bg); }
+.tile.cmp-better b, .tile.cmp-better small em, .total-cmp.cmp-better em, .cmp-key .cmp-better { color: var(--better); }
+.tile.cmp-worse b, .tile.cmp-worse small em, .total-cmp.cmp-worse em, .cmp-key .cmp-worse { color: var(--red); }
+.tile.cmp-same b, .tile.cmp-same small em, .total-cmp.cmp-same em, .cmp-key .cmp-same { color: var(--blue); }
+.cmp-key span { font-weight: 700; }
+.total-cmp { margin: -8px 0 14px; font: 600 20px/1.2 var(--num); color: var(--muted); }
+.total-cmp em { font-style: normal; font-weight: 700; }
+
 /* ---------- stats ---------- */
 .trend { width: 100%; height: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; }
 .trend .axis { stroke: var(--line); }

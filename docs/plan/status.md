@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 6 Dec: a round's stats can be compared with Trent's average over all, the last 10 or the last 5 other rounds: green better than average, red worse, blue the same.
 - 4 Dec: the home screen shows the home course (chosen under Courses), or the nearest course when none is set, with Start round, Start a round at another course and that course's stats (nines, best/worst holes with previews and shots, highlights, lowest rounds).
 - 16 Oct: full swings automatic; chips and putts by button or in the app. 22 Oct: automatic chips and putts wanted ([short-game.md](short-game.md)).
 - 14 Nov: putts and chips are entered on the phone per hole; no button during rounds. Short-game training data from practice recordings and round data ([short-game-capture.md](short-game-capture.md)).
@@ -17,8 +18,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
-- App 0.10.1 (6 Dec, branch `claude/clever-edison-j1zqya`): a hole opened from the home screen (best/worst play, highlight) has a ‹ Home button that goes straight back to the home screen, landing on the section it came from; a Round button beside it opens the round. Stepping to the next or previous hole keeps the Home button (`?home=<section>` on the review link).
-
+- App 0.10.4 (6 Dec, on main): a hole opened from the home screen (best/worst play, highlight) has a ‹ Home button that goes straight back to the home screen, landing on the section it came from; a Round button beside it opens the round. Stepping to the next or previous hole keeps the Home button (`?home=<section>` on the review link).
+- App 0.10.3 (6 Dec): round vs average. The round screen's stats have *This round · vs All · vs Last 10 · vs Last 5* (setting `roundCompare`); each tile shows your average over your other rounds (most recent by date, this round left out) in green (better), red (worse) or blue (same at the precision shown), plus score to par under the total and strokes gained. Rates pooled, counts scaled to this round's holes, driving/proximity averaged per round. Logic in `webapp/js/compare.js` (tests in `compare.test.mjs`).
 - App 0.10.1 (6 Dec, on main): Keperra holes 19–27 not updating on refresh. One Overpass mirror (private.coffee) serves data from 31 May and answered first. The app now checks each answer's data date, prefers current data, never lets old data replace newer saved maps, and says when only old data was available. Old hole-line tees on courses added from the map are replaced by tee boxes. Test fixture from the 6 Dec dump with all 27 holes. Details in [hole-maps.md](hole-maps.md#holes-1927-not-updating-6-dec-2026).
 - App 0.10.0 (4 Dec, on main): new home screen. Home course setting (`homeCourse` in settings, so it's in backups) set on a course's screen, tagged in the Courses list; without one the nearest course from the phone's position (asked once; last position saved as `lastPos`), else the most played. Start round, Start a round at another course (sheet, nearest first). Course stats in `webapp/js/coursestats.js` (tests in `coursestats.test.mjs`): lowest/average 18, lowest 9, each nine's average (full nines only), best and worst hole by average to par (holes played once left out once others have 3+ plays) shown as the hole preview plus the best/worst play's shot tile, hole-by-hole strip, highlights (birdie+, hole-out, green from 60 m+, one-putt from 2–4 m+, longest drive) on the hole tile with shots, fairways/GIR/putts/scrambling/par averages/driving/score mix. Home view and the start-round sheet moved from `app.js` to `webapp/js/views/home.js`.
 
@@ -51,6 +52,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - Rounds 15, 20 and 23 Nov have motion tracks in the 26 Nov export but no backup/CSV yet (no putt labels).
 
 ## Next
+
+- Trent: try round vs average (0.10.3): checklist in the handover.
 
 - Trent: after 0.10.1 reaches the phone, refresh Keperra and check holes 19–27 (and 1–9 still right). Optionally add `par` to Keperra's hole lines 10–27 in OSM.
 - Trent: try the new home screen (0.10.0): checklist in the handover.

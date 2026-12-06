@@ -406,7 +406,7 @@ export async function holeView(root, { roundId, hole }) {
     const name = d.toPar != null ? SCORE_NAMES[d.toPar] ?? (d.toPar > 0 ? `+${d.toPar}` : `${d.toPar}`) : '';
     const pressN = trk.presses[n] ?? 0;
     $('#hstats', root).innerHTML = `
-      ${round.tracker && round.shortGame ? `<p class="trk-hint">Chips and putts from the tracker <b>(beta)</b>. A value with a dashed outline came from it: tap it to confirm, or tap the right one. A wrong chip on the map can be deleted.</p>`
+      ${round.tracker && round.shortGame ? `<p class="trk-hint">Chips and putts from the tracker <b>(beta)</b>. A value with a dashed outline came from it: tap it to confirm, or tap the right one. It can't feel short tap-ins, so once you've left a green it allows for one (one putt felt counts as two). A wrong chip on the map can be deleted.</p>`
         : round.tracker ? `<p class="trk-hint">${pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole (your chips and putts). ` : ''}Enter chips and putts here after the hole.</p>` : ''}
       <div class="stat-block">
         <span class="sb-label">Putts</span>

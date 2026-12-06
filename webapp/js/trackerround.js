@@ -10,7 +10,7 @@ import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole } from './stats.js';
 import { pointInPolygon } from './greens.js';
-import { planShortGame, countChips } from './shortgame.js';
+import { planShortGame, countChips, puttEstimate } from './shortgame.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
 export const shotId = (logId, seq) => `trk-${(logId >>> 0).toString(16)}-${seq}`;
@@ -312,7 +312,8 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     const now = [...shots, ...add].filter((s) => !remove.includes(s.id));
     for (const h of new Set(now.map((s) => s.hole))) { const n = countChips(course, h, now); if (n) chipCount[h] = n; }
     for (const [h, list] of Object.entries(sg.putts)) puttCount[h] = list.length;
-    shortGame = { chips: chipCount, putts: puttCount, puttSpots: sg.putts };
+    const withShots = [...new Set(now.filter((s) => s.lat != null).map((s) => s.hole))];
+    shortGame = { chips: chipCount, putts: puttCount, puttSpots: sg.putts, played: withShots };
   }
   for (let i = kept.length - 1; i >= 0; i--) if (remove.includes(kept[i].id)) kept.splice(i, 1);
 
@@ -343,13 +344,17 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
 
 // The beta's counts into the round's hole stats. A count the player set
 // (no puttsAuto / chipsAuto flag) is theirs and stays. Holes are only filled
-// once play has reached them. Returns true if anything changed.
-export function applyShortGame(round, shortGame, holes) {
+// once play has reached them; once a hole is finished (`finished`), its putts
+// are puttEstimate() of the putts felt, as the holing tap-in is often missed.
+// Returns true if anything changed.
+export function applyShortGame(round, shortGame, holes, finished = []) {
   if (!shortGame) return false;
   let changed = false;
+  const done = new Set(finished.map(Number)), played = new Set((shortGame.played ?? []).map(Number));
   for (const h of holes) {
     const hs = (round.holes[h] ??= { putts: null, chips: 0, bunker: 0, penalties: 0, fairway: null, score: null, greenPos: null });
-    const putts = shortGame.putts[h] ?? 0, chips = shortGame.chips[h] ?? 0;
+    const seen = shortGame.putts[h] ?? 0, chips = shortGame.chips[h] ?? 0;
+    const putts = done.has(Number(h)) && played.has(Number(h)) ? puttEstimate(seen) : seen;
     if (hs.putts == null || hs.puttsAuto) {
       const v = putts > 0 ? putts : null;
       if (hs.putts !== v || !!hs.puttsAuto !== (v != null)) {
@@ -381,7 +386,8 @@ export async function reconcileTrackerShots(round, course) {
     const order = playOrder(course, round);
     const now = (round.holeLog ?? []).at(-1)?.hole ?? order[0];
     const reached = order.slice(0, order.indexOf(now) + 1);
-    holesChanged = applyShortGame(round, plan.shortGame, reached);
+    const finished = round.finishedAt ? reached : reached.slice(0, -1);
+    holesChanged = applyShortGame(round, plan.shortGame, reached, finished);
     if (holesChanged) await db.put('rounds', round);
   }
   return { added: plan.add.length, removed: plan.remove.length, presses: plan.presses, possible: plan.possible,

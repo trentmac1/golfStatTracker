@@ -17,17 +17,25 @@ export const STROKE = {
   maxOther: 20,                                        // rotation not about the vertical: bending, stepping off (27 Nov round)
   // A tap-in: a small, clean stroke on the green (the putts missed on 27 Nov and in the 26 Nov recording).
   // Firmware 0.7.1 records the quick ones too (from 150 ms, 3 deg of turn).
-  tapPeak: 12, tapArea: 4, tapDurLo: 150, tapOther: 12, tapBack: 30,
+  tapPeak: 12, tapArea: 4, tapDurLo: 150, tapOther: 12, tapBack: 60,
   gapMs: 3000,                                         // one stroke per 3 s (full-size, then cleanest)
   chipSound: 11, chipPeak: 50,                         // a chip by its strike (or, with no sound, its size)
   nearGreenM: 40,                                      // chips: within 40 m of the green
   edgeM: 3,                                            // within 3 m of the edge, GPS can't tell: by its type
+  edgeInM: 0,                                          // ...but inside a traced outline it's a putt (1 and 4 Dec: loud long putts)
   circleEdgeM: 6,                                      // the same for a green with no outline (only a circle round its point)
   practiceM: 3, practiceMs: 15000,                     // the same stroke again from the same spot: the earlier was practice
   afterPuttM: 15,                                      // after a putt, a stroke this close to the green is a putt
   shotM: 10, shotMs: 60000,                            // a shot already there (marked or tracker) is this stroke
   afterFullMs: 8000,                                   // nothing straight after a full swing (its follow-through)
 };
+
+// Putts on a finished hole from the putts the tracker felt. A putt of a
+// metre or so barely turns the hips, so the holing putt is often missed:
+// over three rounds (27 Nov, 1 and 4 Dec), with one putt felt the hole was a
+// two-putt 15 times in 24, and with none felt it was a one-putt every time.
+// Two or more felt is usually right as it is.
+export const puttEstimate = (seen) => (seen === 0 ? 1 : seen === 1 ? 2 : seen);
 
 export const strokeId = (logId, seq) => `stk-${(logId >>> 0).toString(16)}-${seq}`;
 
@@ -103,7 +111,7 @@ export function planShortGame({ round, course, strokes, shots, holeAt, R = STROK
     if (!place || (!place.inside && place.edge > R.nearGreenM)) continue;
     // Near the edge, sound and feel decide. A circle is only a guess at the
     // green, so its band is wider (27 Nov: putts typed as chips at 5-6 m out).
-    const band = place.outline ? R.edgeM : R.circleEdgeM;
+    const band = place.outline ? (place.inside ? R.edgeInM : R.edgeM) : R.circleEdgeM;
     if (tap && !place.inside && place.edge > band) continue;             // tap-ins only on the green
     let kind = tap ? 'putt' : place.edge <= band ? strokeType(c, R) : place.inside ? 'putt' : 'chip';
     // After a putt on this hole it's a putt: nobody chips after putting, and

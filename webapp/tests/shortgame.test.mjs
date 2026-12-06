@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planTrackerShots, applyShortGame, roundTrackerData } from '../js/trackerround.js';
-import { isStroke, isTapIn, strokeType, greenPlace, strokeId, planShortGame, countChips, STROKE } from '../js/shortgame.js';
+import { isStroke, isTapIn, strokeType, greenPlace, strokeId, planShortGame, countChips, puttEstimate, STROKE } from '../js/shortgame.js';
 import { decodeRecord, KIND, sessions } from '../js/capturelog.js';
 import { fromLocal } from '../js/geo.js';
 
@@ -108,6 +108,26 @@ test('27 Nov round: tap-ins, the bend after a putt, a late ? shot, a putt just a
   assert.equal(one({ high: 14 }).chips.length, 1);
   // Chips: shots after the first that finish near the green, off it.
   assert.equal(countChips(course, 2, [...shots, shot(2, at(60, 58), 930000)]), 1);
+});
+
+test('1 and 4 Dec rounds: a finished hole allows for the tap-in; inside a traced green is a putt', () => {
+  assert.deepEqual([0, 1, 2, 3].map(puttEstimate), [1, 2, 2, 3]);
+  const round = mkRound();
+  const sg = { chips: {}, putts: { 1: 1 }, played: [1, 2] };
+  applyShortGame(round, sg, [1, 2]);                       // still on hole 2: as felt
+  assert.equal(round.holes[1].putts, 1);
+  assert.equal(round.holes[2].putts, null);
+  applyShortGame(round, sg, [1, 2], [1]);                  // hole 1 left: one felt, two putts
+  assert.equal(round.holes[1].putts, 2); assert.equal(round.holes[1].puttsAuto, true);
+  applyShortGame(round, sg, [1, 2], [1, 2]);               // hole 2 finished, nothing felt: one putt
+  assert.equal(round.holes[2].putts, 1);
+  applyShortGame(round, { ...sg, played: [1] }, [1, 2, 3], [1, 2, 3]);   // no shots on hole 3: left empty
+  assert.equal(round.holes[3].putts, null);
+  // A loud long putt 1 m inside the outline is a putt, not a chip.
+  const one = planShortGame({ round: {}, course, strokes: [chip(50, 500000, at(0, 339), { peak: 90, area: 45, high: 16 })],
+    shots: [{ hole: 1, ...at(5, 200), time: t0 + 300000 }], holeAt: () => 1 });
+  assert.equal(one.chips.length, 0);
+  assert.equal(one.putts[1].length, 1);
 });
 
 test('without the beta, strokes change nothing', () => {

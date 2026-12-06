@@ -20,7 +20,7 @@ FW = os.path.join(HERE, '..', '..', 'firmware')
 
 # The app's rules (keep in step with webapp/js/shortgame.js).
 STROKE = dict(peak=18, area=10, pre=8, dur_lo=250, dur_hi=1200, peak_max=150, max_other=20,
-              tap_peak=12, tap_area=4, tap_dur_lo=150, tap_other=12, tap_back=30, gap_ms=3000,
+              tap_peak=12, tap_area=4, tap_dur_lo=150, tap_other=12, tap_back=60, gap_ms=3000,
               chip_sound=11, chip_peak=50)
 
 def is_stroke(c, R=STROKE):

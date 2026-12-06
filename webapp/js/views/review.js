@@ -80,7 +80,11 @@ export function holeGrid(roundId, r, course) {
 }
 
 // Full-screen look at one hole of a finished (or in-progress) round.
-export async function reviewView(root, { roundId, hole }) {
+export async function reviewView(root, { roundId, hole, home }) {
+  // Opened from the home screen (home = the section to land back on): the
+  // back button goes home, and stepping through the holes keeps it.
+  const fromHome = home != null;
+  const q = fromHome ? `?home=${home}` : '';
   const round = await db.get('rounds', roundId);
   if (!round) { root.innerHTML = '<p class="empty">That round isn\'t on this phone.</p>'; return {}; }
   const course = await db.get('courses', round.courseId);
@@ -95,15 +99,17 @@ export async function reviewView(root, { roundId, hole }) {
   root.innerHTML = `
   <section class="review">
     <header class="hole-head">
-      <a class="nav-btn" href="#/round/${roundId}/review/${prev?.hole ?? dh.hole}" aria-label="Previous hole" ${prev ? '' : 'aria-disabled="true"'}>‹</a>
+      <a class="nav-btn" href="#/round/${roundId}/review/${prev?.hole ?? dh.hole}${q}" aria-label="Previous hole" ${prev ? '' : 'aria-disabled="true"'}>‹</a>
       <div class="hole-title">
         <span class="hole-no">${holeLabel(dh.hole)}</span>
         <span class="hole-meta"><b>Par ${dh.par}${ch?.metres ? ` <small>· ${ch.metres} m</small>` : ''}</b><span>${dh.complete ? `${dh.score} · ${name}` : name}</span></span>
       </div>
-      <a class="nav-btn" href="#/round/${roundId}/review/${next?.hole ?? dh.hole}" aria-label="Next hole" ${next ? '' : 'aria-disabled="true"'}>›</a>
+      <a class="nav-btn" href="#/round/${roundId}/review/${next?.hole ?? dh.hole}${q}" aria-label="Next hole" ${next ? '' : 'aria-disabled="true"'}>›</a>
     </header>
     <div class="map-wrap review-map"><div id="map" class="map"></div>
-      <a class="back-chip" href="#/round/${roundId}/card" data-back="grid">‹ Round</a></div>
+      ${fromHome ? `<a class="back-chip" href="#/" data-back="home">‹ Home</a>
+      <a class="back-chip second" href="#/round/${roundId}/card" data-back="grid">Round</a>`
+      : `<a class="back-chip" href="#/round/${roundId}/card" data-back="grid">‹ Round</a>`}</div>
     <div class="review-body">
       <div class="review-stats">
         <span><b>${dh.putts ?? '–'}</b>Putts</span>
@@ -158,7 +164,9 @@ export async function reviewView(root, { roundId, hole }) {
   }
   // Coming back from a hole: land on the hole grid, not the top of the page.
   root.addEventListener('click', (e) => {
-    if (e.target.closest('[data-back="grid"]')) { try { sessionStorage.setItem('scrollTo', 'holeGrid'); } catch { /* fine */ } }
+    const back = e.target.closest('[data-back]')?.dataset.back;
+    const to = back === 'grid' ? 'holeGrid' : back === 'home' && home ? home : null;
+    if (to) { try { sessionStorage.setItem('scrollTo', to); } catch { /* fine */ } }
   });
   return { destroy() { map?.remove(); } };
 }

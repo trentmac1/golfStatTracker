@@ -5,6 +5,7 @@ import { roundCsv } from '../export.js';
 import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
 import { CONDITIONS, setCondition } from '../conditions.js';
+import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
 import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile } from '../ui.js';
 import { syncCaptures, reconcileTrackerShots, endTrackerRound } from '../trackerround.js';
 
@@ -17,27 +18,48 @@ export function scoreClass(toPar) {
   return 'double';
 }
 
-export function statTiles(r) {
-  const tile = (v, label, sub = '') => `<div class="tile"><b>${v}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+const signedOne = (v) => { const t = Math.abs(v).toFixed(1); return t === '0.0' ? '0.0' : `${v > 0 ? '+' : '−'}${t}`; };
+const VERDICT = { better: 'better', worse: 'worse', same: 'same' };
+
+// The "vs average" line for a tile: avg text plus better/worse/same.
+function cmpLine(c, avgText, own = '') {
+  return `${own ? `${own} · ` : ''}avg ${avgText} · <em>${VERDICT[c.verdict]}</em>`;
+}
+const cmpClass = (c) => (c ? ` cmp cmp-${c.verdict}` : '');
+
+// cmp: compareRound() output when comparing with the average, else null.
+export function statTiles(r, cmp = null) {
+  const tile = (v, label, sub = '', c = null, avgSub = null) => {
+    const line = cmp ? (c ? avgSub(c) : 'nothing to compare') : sub;
+    return `<div class="tile${cmp ? cmpClass(c) : ''}"><b>${v}</b><span>${label}</span>${line ? `<small>${line}</small>` : ''}</div>`;
+  };
+  const pct = (c) => cmpLine(c, `${Math.round(c.avg)}%`, `${Math.round(c.value)}%`);
+  const count = (c) => cmpLine(c, c.avg.toFixed(1));
+  const metres = (c) => cmpLine(c, `${m(c.avg)} m`);
+  const k = (key) => cmp?.[key] ?? null;
   return `
-    ${tile(r.fairwayChances ? `${r.fairwaysHit}/${r.fairwayChances}` : '–', 'Fairways', r.fairwayChances ? `L ${r.fairwayMisses.left} · R ${r.fairwayMisses.right} · Short ${r.fairwayMisses.short}` : '')}
-    ${tile(r.girChances ? `${r.gir}/${r.girChances}` : '–', 'Greens in reg.', pctText(r.girPct))}
-    ${tile(r.putts || '–', 'Putts', r.puttsPerGir != null ? `${one(r.puttsPerGir)} per GIR` : '')}
-    ${tile(r.threePutts, '3-putts')}
-    ${tile(r.scrambleChances ? `${r.scrambles}/${r.scrambleChances}` : '–', 'Scrambling')}
-    ${tile(r.sandChances ? `${r.sandSaves}/${r.sandChances}` : '–', 'Sand saves')}
-    ${tile(r.penalties, 'Penalties')}
-    ${tile(r.chips, 'Chips & pitches')}
-    ${tile(r.drivingDistance != null ? `${m(r.drivingDistance)} m` : '–', 'Driving', r.drivingDistance ? (r.drivingUsesDriverOnly ? 'driver only' : 'all tee shots, par 4–5') : '')}
-    ${tile(r.proximity != null ? `${m(r.proximity)} m` : '–', 'Approach proximity', 'first putt length')}`;
+    ${tile(r.fairwayChances ? `${r.fairwaysHit}/${r.fairwayChances}` : '–', 'Fairways', r.fairwayChances ? `L ${r.fairwayMisses.left} · R ${r.fairwayMisses.right} · Short ${r.fairwayMisses.short}` : '', k('fairways'), pct)}
+    ${tile(r.girChances ? `${r.gir}/${r.girChances}` : '–', 'Greens in reg.', pctText(r.girPct), k('gir'), pct)}
+    ${tile(r.putts || '–', 'Putts', r.puttsPerGir != null ? `${one(r.puttsPerGir)} per GIR` : '', k('putts'), count)}
+    ${tile(r.threePutts, '3-putts', '', k('threePutts'), count)}
+    ${tile(r.scrambleChances ? `${r.scrambles}/${r.scrambleChances}` : '–', 'Scrambling', '', k('scrambling'), pct)}
+    ${tile(r.sandChances ? `${r.sandSaves}/${r.sandChances}` : '–', 'Sand saves', '', k('sand'), pct)}
+    ${tile(r.penalties, 'Penalties', '', k('penalties'), count)}
+    ${tile(r.chips, 'Chips & pitches', '', k('chips'), count)}
+    ${tile(r.drivingDistance != null ? `${m(r.drivingDistance)} m` : '–', 'Driving', r.drivingDistance ? (r.drivingUsesDriverOnly ? 'driver only' : 'all tee shots, par 4–5') : '', k('driving'), metres)}
+    ${tile(r.proximity != null ? `${m(r.proximity)} m` : '–', 'Approach proximity', 'first putt length', k('proximity'), metres)}`;
 }
 
-function sgBlock(r, round) {
+function sgBlock(r, round, cmp = null) {
   const sg = sgSummary(r.holes.map((dh) => [dh, round.holes?.[dh.hole]]));
   if (!sg.holes) return '';
-  const rows = CATEGORIES.map(([k, label]) => `<div class="tile"><b>${sg.by[k] > 0 ? '+' : sg.by[k] < 0 ? '−' : ''}${Math.abs(sg.by[k]).toFixed(1)}</b><span>${label}</span></div>`).join('');
+  const rows = CATEGORIES.map(([k, label]) => {
+    const c = cmp?.[`sg-${k}`] ?? null;
+    const line = cmp ? (c ? cmpLine(c, signedOne(c.avg)) : 'nothing to compare') : '';
+    return `<div class="tile${cmp ? cmpClass(c) : ''}"><b>${sg.by[k] > 0 ? '+' : sg.by[k] < 0 ? '−' : ''}${Math.abs(sg.by[k]).toFixed(1)}</b><span>${label}</span>${line ? `<small>${line}</small>` : ''}</div>`;
+  }).join('');
   return `<h2>Strokes gained vs tour</h2><div class="tiles">${rows}</div>
-    <p class="note">${sg.holes} of ${r.holesPlayed} holes counted (finished, with a green set and shots marked). Total ${sg.total.toFixed(1)}.</p>`;
+    <p class="note">${sg.holes} of ${r.holesPlayed} holes counted (finished, with a green set and shots marked). Total ${sg.total.toFixed(1)}.${cmp ? ' Averages are scaled to the holes counted here.' : ''}</p>`;
 }
 
 // Weather, wind and green speed for the round. Tap an option again to clear it.
@@ -72,6 +94,49 @@ export async function cardView(root, { roundId }) {
       </table>`;
   };
 
+  // Compare with the average of other rounds: 'off', 'all', '10' or '5'.
+  let cmpRange = String(await db.getSetting('roundCompare', 'off'));
+  if (!COMPARE_RANGES.some(([v]) => v === cmpRange)) cmpRange = 'off';
+  let allItems = null; // every round on the phone, worked out the first time it's needed
+  const loadItems = async () => {
+    if (allItems) return allItems;
+    const [rounds, courses] = await Promise.all([db.all('rounds'), db.all('courses')]);
+    const byId = new Map(courses.map((c) => [c.id, c]));
+    allItems = [];
+    for (const rd of rounds) {
+      if (rd.id === roundId) continue;
+      const c = byId.get(rd.courseId);
+      if (!c) continue;
+      allItems.push({ round: rd, r: deriveRound(c, rd, await db.shotsForRound(rd.id)) });
+    }
+    return allItems;
+  };
+  const drawStats = async () => {
+    const box = root.querySelector('#roundStats');
+    const totalCmp = root.querySelector('#totalCmp');
+    if (cmpRange === 'off') {
+      box.innerHTML = `<div class="tiles">${statTiles(r)}</div>${sgBlock(r, round)}`;
+      totalCmp.hidden = true;
+      return;
+    }
+    const others = baselineItems(await loadItems(), roundId, cmpRange);
+    if (!others.length) {
+      box.innerHTML = `<p class="empty">No other rounds to compare with yet.</p><div class="tiles">${statTiles(r)}</div>${sgBlock(r, round)}`;
+      totalCmp.hidden = true;
+      return;
+    }
+    const cmp = compareRound({ round, r }, others);
+    const tp = cmp.toPar;
+    totalCmp.hidden = !tp;
+    if (tp) {
+      totalCmp.className = `total-cmp cmp-${tp.verdict}`;
+      totalCmp.innerHTML = `Your average: ${signedOne(tp.avg)} over ${r.holesPlayed} holes · <em>${tp.verdict}</em>`;
+    }
+    const which = cmpRange === 'all' ? `all ${others.length} of your other rounds` : `your last ${others.length} other round${others.length === 1 ? '' : 's'}`;
+    box.innerHTML = `<p class="note cmp-key">Against your average over ${which}. <span class="cmp-better">Green</span> is better than average, <span class="cmp-worse">red</span> worse, <span class="cmp-same">blue</span> the same. Counts are scaled to this round's holes.</p>
+      <div class="tiles">${statTiles(r, cmp)}</div>${sgBlock(r, round, cmp)}`;
+  };
+
   const active = round.status !== 'done';
   root.innerHTML = `
     <section class="page">
@@ -85,6 +150,7 @@ export async function cardView(root, { roundId }) {
         <b>${r.holesPlayed ? r.score : '–'}</b>
         <span>${r.holesPlayed ? `${signed(r.toPar)} · ${r.holesPlayed} ${r.holesPlayed === 1 ? 'hole' : 'holes'}` : 'No holes finished yet'}</span>
       </div>
+      <p id="totalCmp" class="total-cmp" hidden></p>
       ${round.noHandicap ? '<p class="note hc-out">Removed from the handicap estimate.</p>' : ''}
       <h2>Conditions</h2>
       <div class="conditions">${conditionsPicker(round)}</div>
@@ -94,8 +160,10 @@ export async function cardView(root, { roundId }) {
       ${holeGrid(roundId, r, course)}
       <p class="note">${round.entered ? 'Each hole from the course map. No shots were marked in this round.' : 'Tap a hole to see your shots on the map.'}</p>
       <h2>This round</h2>
-      <div class="tiles">${statTiles(r)}</div>
-      ${sgBlock(r, round)}
+      <div class="seg small cmp-seg" role="group" aria-label="Compare with your average">
+        ${COMPARE_RANGES.map(([v, t]) => `<button data-cmp="${v}" class="${cmpRange === v ? 'on' : ''}" aria-pressed="${cmpRange === v}">${t}</button>`).join('')}
+      </div>
+      <div id="roundStats"></div>
       <h2>Notes</h2>
       <textarea class="round-notes" id="roundNotes" rows="4" placeholder="How it went, what to work on, anything about the course…">${esc(round.notes ?? '')}</textarea>
       <p class="note notes-state" id="notesState" aria-live="polite"></p>
@@ -106,6 +174,8 @@ export async function cardView(root, { roundId }) {
         <button class="btn ghost danger-text" data-a="delete">Delete round</button>
       </div>
     </section>`;
+
+  await drawStats();
 
   // Notes save as you type (after a short pause) and when you leave the box.
   const notesEl = root.querySelector('#roundNotes');
@@ -131,6 +201,14 @@ export async function cardView(root, { roundId }) {
       setCondition(round, cb.dataset.cond, cb.dataset.v);
       await db.put('rounds', round);
       root.querySelector('.conditions').innerHTML = conditionsPicker(round);
+      return;
+    }
+    const cmpBtn = e.target.closest('[data-cmp]');
+    if (cmpBtn) {
+      cmpRange = cmpBtn.dataset.cmp;
+      root.querySelectorAll('[data-cmp]').forEach((b) => { b.classList.toggle('on', b === cmpBtn); b.setAttribute('aria-pressed', b === cmpBtn); });
+      await db.setSetting('roundCompare', cmpRange);
+      await drawStats();
       return;
     }
     const a = e.target.closest('[data-a]')?.dataset.a;
@@ -159,7 +237,7 @@ export async function cardView(root, { roundId }) {
       toast(round.noHandicap ? 'Removed from the handicap estimate' : 'Added back to the handicap estimate');
       e.target.closest('[data-a]').textContent = round.noHandicap ? 'Add back to handicap estimate' : 'Remove from handicap estimate';
       const head = root.querySelector('.hc-out');
-      if (round.noHandicap && !head) root.querySelector('.total').insertAdjacentHTML('afterend', '<p class="note hc-out">Removed from the handicap estimate.</p>');
+      if (round.noHandicap && !head) root.querySelector('#totalCmp').insertAdjacentHTML('afterend', '<p class="note hc-out">Removed from the handicap estimate.</p>');
       if (!round.noHandicap) head?.remove();
     } else if (a === 'csv') {
       await saveFile(`round-${round.date.slice(0, 10)}.csv`, roundCsv(course, round, shots), 'text/csv');

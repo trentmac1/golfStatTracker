@@ -20,7 +20,7 @@ async function overpass(q, label) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
         console.log(`${label}: ${srv} answered in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${(text.length / 1024).toFixed(0)} KB`);
-        return JSON.parse(text);
+        try { return JSON.parse(text); } catch { throw new Error(`not JSON (HTTP ${res.status}): ${text.replace(/\s+/g, ' ').slice(0, 500)}`); }
       } catch (err) {
         console.log(`${label}: ${srv} failed after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${err.message}`);
       }

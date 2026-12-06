@@ -56,3 +56,21 @@ for (const e of trees.elements.filter((x) => x.type === 'relation')) {
   console.log('relation', e.id, JSON.stringify(e.tags), 'members', e.members?.length, 'with geometry', e.members?.filter((m) => m.geometry?.length).length,
     'nulls', e.members?.reduce((a, m) => a + (m.geometry ?? []).filter((g) => g == null).length, 0));
 }
+
+// How up to date each mirror is (the app uses all three), and when the hole
+// lines were last edited, to spot a mirror running behind.
+const meta = await overpass(`[out:json][timeout:60];way["golf"="hole"](${b.minlat - pad},${b.minlon - pad},${b.maxlat + pad},${b.maxlon + pad});out meta;`, 'hole edits').catch((e) => ({ elements: [], error: e.message }));
+const newest = meta.elements.map((e) => e.timestamp).sort().at(-1);
+console.log('hole lines edited', meta.elements.map((e) => `${e.tags?.ref}:${e.timestamp?.slice(0, 16)}`).join(' '), meta.error ?? '');
+console.log('newest hole line edit', newest);
+for (const srv of SERVERS) {
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`${srv}?${new URLSearchParams({ data: '[out:json][timeout:20];node(1);out ids;' })}`, { headers: { 'User-Agent': UA['User-Agent'] }, signal: AbortSignal.timeout(60000) });
+    const j = await res.json();
+    const base = j.osm3s?.timestamp_osm_base;
+    console.log('mirror', srv, 'data as of', base, newest && base < newest ? 'BEHIND the newest hole edit' : 'up to date', `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  } catch (err) {
+    console.log('mirror', srv, 'failed:', err.message);
+  }
+}

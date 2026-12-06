@@ -58,13 +58,22 @@ export async function statsView(root) {
 
     // Trend: to-par per 18 holes, so 9-hole rounds compare fairly.
     const trend = items.map((x) => ({ v: (x.r.toPar / x.r.holesPlayed) * 18, x }));
-    const maxAbs = Math.max(5, ...trend.map((t) => Math.abs(t.v)));
+    // The axis runs from a few strokes below the lowest round to just above the
+    // highest, taking in par only when the rounds come near it. Bars grow from
+    // par when it's on the chart, otherwise from the bottom.
+    const vals = trend.map((t) => t.v);
+    let lo = Math.floor(Math.min(...vals)) - 3;
+    let hi = Math.max(Math.ceil(Math.max(...vals)) + 1, lo + 6);
+    if (hi < 0) hi = 0;
     const W = 320, H = 120, bw = Math.min(W / Math.max(trend.length, 1), 32);
+    const top = 16, bottom = H - 4;
+    const y = (v) => top + ((hi - v) / (hi - lo)) * (bottom - top);
+    const base = Math.min(hi, Math.max(lo, 0));
     const bars = trend.map((t, i) => {
-      const h = (Math.abs(t.v) / maxAbs) * (H / 2 - 8);
-      const y = t.v >= 0 ? H / 2 - h : H / 2;
-      return `<rect x="${i * bw + bw * 0.18}" y="${y}" width="${bw * 0.64}" height="${Math.max(h, 1)}" class="${t.v > 0 ? 'over' : 'under'}"><title>${fmtDate(t.x.round.date)}: ${signed(Math.round(t.v))} per 18</title></rect>`;
+      const y1 = y(Math.max(t.v, base)), y2 = y(Math.min(t.v, base));
+      return `<rect x="${i * bw + bw * 0.18}" y="${y1}" width="${bw * 0.64}" height="${Math.max(y2 - y1, 1)}" class="${t.v > 0 ? 'over' : 'under'}"><title>${fmtDate(t.x.round.date)}: ${signed(Math.round(t.v))} per 18</title></rect>`;
     }).join('');
+    const axisText = (v) => signed(v).replace('-', '−');
 
     const misses = Object.values(missCounts).reduce((a, b) => a + b, 0);
     const approaches = misses + hits;
@@ -152,8 +161,8 @@ export async function statsView(root) {
 
       <h2>Score to par, per 18</h2>
       <svg class="trend tappable" data-metric="toPar" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score to par by round">
-        <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="axis"/>${bars}
-        <text x="${W - 3}" y="12" class="axis-t end">+${Math.round(maxAbs)}</text><text x="${W - 3}" y="${H - 3}" class="axis-t end">−${Math.round(maxAbs)}</text>
+        <line x1="0" x2="${W}" y1="${y(base)}" y2="${y(base)}" class="axis"/>${bars}
+        <text x="${W - 3}" y="12" class="axis-t end">${axisText(hi)}</text><text x="${W - 3}" y="${H - 6}" class="axis-t end">${axisText(lo)}</text>
       </svg>
 
       <p class="note tap-hint">Tap a stat to see how it has changed over these rounds.</p>

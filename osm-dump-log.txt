@@ -1,0 +1,40 @@
+course: https://overpass-api.de/api/interpreter answered in 25.0 s, 1 KB
+course way 38459377 Keperra Golf Course {"minlat":-27.4118429,"minlon":152.9397907,"maxlat":-27.4012909,"maxlon":152.9578784}
+golf: https://overpass-api.de/api/interpreter answered in 29.8 s, 203 KB
+trees: https://overpass-api.de/api/interpreter answered in 32.7 s, 138 KB
+outline: https://overpass-api.de/api/interpreter failed after 0.1 s: HTTP 502
+outline: https://overpass.private.coffee/api/interpreter answered in 0.8 s, 1 KB
+outline: https://overpass.private.coffee/api/interpreter failed after 0.8 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass.kumi.systems/api/interpreter answered in 1.3 s, 1 KB
+outline: https://overpass.kumi.systems/api/interpreter failed after 1.3 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass-api.de/api/interpreter failed after 0.3 s: HTTP 502
+outline: https://overpass.private.coffee/api/interpreter answered in 0.3 s, 1 KB
+outline: https://overpass.private.coffee/api/interpreter failed after 0.3 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass.kumi.systems/api/interpreter answered in 0.3 s, 1 KB
+outline: https://overpass.kumi.systems/api/interpreter failed after 0.3 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass-api.de/api/interpreter failed after 0.3 s: HTTP 502
+outline: https://overpass.private.coffee/api/interpreter answered in 0.3 s, 1 KB
+outline: https://overpass.private.coffee/api/interpreter failed after 0.3 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass.kumi.systems/api/interpreter answered in 0.3 s, 1 KB
+outline: https://overpass.kumi.systems/api/interpreter failed after 0.3 s: not JSON (HTTP 200): <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.</p> <p><strong style="color:#FF0000">Error</
+outline: https://overpass-api.de/api/interpreter answered in 27.1 s, 7 KB
+{
+  'node tee': 13,
+  'way water_hazard': 10,
+  'way bunker': 52,
+  'way green': 27,
+  'way hole': 27,
+  'way tee': 52,
+  'way fairway': 24,
+  'relation bunker': 1,
+  'node tree': 66,
+  'way wood': 30,
+  'relation wood': 1
+}
+relation 8534563 {"natural":"wood","source":"Esri World Imagery","type":"multipolygon"} members 14 with geometry 4 nulls 1752
+hole edits: https://overpass-api.de/api/interpreter answered in 30.1 s, 8 KB
+hole lines edited 10:2026-12-01T13:19 11:2026-12-01T13:19 12:2026-12-01T13:19 13:2026-12-01T13:19 14:2026-12-01T13:19 15:2026-12-02T13:05 16:2026-12-01T13:19 17:2026-12-01T13:19 18:2026-12-01T13:19 19:2026-12-01T13:19 20:2026-12-01T13:19 21:2026-12-01T13:19 22:2026-12-01T13:19 23:2026-12-01T13:19 24:2026-12-01T13:19 25:2026-12-01T13:19 26:2026-12-01T13:19 27:2026-12-01T13:19 1:2026-12-01T13:19 2:2026-12-01T13:19 3:2026-12-01T13:19 4:2026-12-01T13:19 5:2026-12-01T13:19 6:2026-12-01T13:19 7:2026-12-02T04:46 8:2026-12-01T13:19 9:2026-12-01T13:19 
+newest hole line edit 2026-12-02T13:05:57Z
+mirror https://overpass-api.de/api/interpreter data as of 2026-12-06T06:38:35Z | greens east of the clubhouse: 17 newest edited 2026-12-06T01:13:05Z  34.5 s
+mirror https://overpass.private.coffee/api/interpreter HTTP 200 not JSON: <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.op
+mirror https://overpass.kumi.systems/api/interpreter HTTP 200 not JSON: <?xml version="1.0" encoding="UTF-8"?> <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"> <head> <meta http-equiv="content-type" content="text/html; charset=utf-8" lang="en"/> <title>OSM3S Response</title> </head> <body> <p>The data included in this document is from www.op

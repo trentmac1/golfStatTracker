@@ -66,7 +66,7 @@ export async function statsView(root) {
     let hi = Math.max(Math.ceil(Math.max(...vals)) + 1, lo + 6);
     if (hi < 0) hi = 0;
     const W = 320, H = 120, bw = Math.min(W / Math.max(trend.length, 1), 32);
-    const top = 16, bottom = H - 4;
+    const top = 16, bottom = H - 18; // room above and below the bars for the axis numbers
     const y = (v) => top + ((hi - v) / (hi - lo)) * (bottom - top);
     const base = Math.min(hi, Math.max(lo, 0));
     const bars = trend.map((t, i) => {
@@ -162,7 +162,7 @@ export async function statsView(root) {
       <h2>Score to par, per 18</h2>
       <svg class="trend tappable" data-metric="toPar" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score to par by round">
         <line x1="0" x2="${W}" y1="${y(base)}" y2="${y(base)}" class="axis"/>${bars}
-        <text x="${W - 3}" y="12" class="axis-t end">${axisText(hi)}</text><text x="${W - 3}" y="${H - 6}" class="axis-t end">${axisText(lo)}</text>
+        <text x="${W - 3}" y="12" class="axis-t end">${axisText(hi)}</text><text x="${W - 3}" y="${H - 4}" class="axis-t end">${axisText(lo)}</text>
       </svg>
 
       <p class="note tap-hint">Tap a stat to see how it has changed over these rounds.</p>

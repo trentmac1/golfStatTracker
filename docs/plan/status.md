@@ -18,6 +18,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.10.6 (6 Dec): space below the score-to-par chart's bars so its bottom number isn't covered.
 - App 0.10.5 (6 Dec, on main): the Stats page's score-to-par chart no longer mirrors its scale around par. The axis runs from 3 below the lowest round to just above the highest; bars grow from par when it's on the chart, else from the bottom.
 - App 0.10.4 (6 Dec, on main): a hole opened from the home screen (best/worst play, highlight) has a ‹ Home button that goes straight back to the home screen, landing on the section it came from; a Round button beside it opens the round. Stepping to the next or previous hole keeps the Home button (`?home=<section>` on the review link).
 - App 0.10.3 (6 Dec): round vs average. The round screen's stats have *This round · vs All · vs Last 10 · vs Last 5* (setting `roundCompare`); each tile shows your average over your other rounds (most recent by date, this round left out) in green (better), red (worse) or blue (same at the precision shown), plus score to par under the total and strokes gained. Rates pooled, counts scaled to this round's holes, driving/proximity averaged per round. Logic in `webapp/js/compare.js` (tests in `compare.test.mjs`).

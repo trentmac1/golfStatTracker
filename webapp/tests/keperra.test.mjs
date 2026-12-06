@@ -320,3 +320,82 @@ test('Overpass: a slow mirror gets help from the next, and the fastest answer wi
   await fetchOsm([1, 2, 3, 4], { fetchFn: (url) => { asked.push(new URL(url).host); return Promise.resolve({ ok: true, json: async () => ({ elements: [] }) }); } });
   assert.equal(asked[0], r.host);
 });
+
+// 6 Dec 2026: overpass.private.coffee answered first with data from 31 May,
+// so Keperra's holes 19-27 (mapped 1-2 Dec) never arrived.
+const NOW = Date.parse('2026-12-06T10:00:00Z');
+const stamp = (iso) => ({ osm3s: { timestamp_osm_base: iso } });
+const mirrorFn = (answers, asked = []) => (url, { signal }) => {
+  const host = new URL(url).host;
+  asked.push(host);
+  const a = answers[host];
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => (a ? resolve({ ok: true, json: async () => ({ elements: [], host, ...a.body }) }) : resolve({ ok: false, status: 502 })), a?.ms ?? 5);
+    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('aborted', 'AbortError')); });
+  });
+};
+
+test('Overpass: a mirror with months-old data loses to a slower one with current data', async () => {
+  const { fetchOsm } = await import('../js/greens.js');
+  const answers = {
+    'overpass.private.coffee': { ms: 5, body: stamp('2026-05-31T22:37:44Z') },
+    'overpass-api.de': { ms: 150, body: stamp('2026-12-06T09:50:00Z') },
+    'overpass.kumi.systems': null, // error page
+  };
+  const r = await fetchOsm([1, 2, 3, 4], { fetchFn: mirrorFn(answers), hedgeMs: 20, now: NOW });
+  assert.equal(r.host, 'overpass-api.de');
+  assert.equal(r.stale, undefined);
+  // and the stale mirror doesn't become the preferred one
+  const asked = [];
+  await fetchOsm([1, 2, 3, 4], { fetchFn: mirrorFn(answers, asked), hedgeMs: 20, now: NOW });
+  assert.equal(asked[0], 'overpass-api.de');
+});
+
+test('Overpass: stale data is used only when no mirror has current data, and is flagged', async () => {
+  const { fetchOsm } = await import('../js/greens.js');
+  const answers = { 'overpass.private.coffee': { ms: 5, body: stamp('2026-05-31T22:37:44Z') } };
+  const r = await fetchOsm([1, 2, 3, 4], { fetchFn: mirrorFn(answers), hedgeMs: 20, now: NOW });
+  assert.equal(r.host, 'overpass.private.coffee');
+  assert.equal(r.stale.slice(0, 10), '2026-05-31');
+});
+
+test('Refresh: stale map data never replaces hole maps saved from newer data', async () => {
+  const c = staleCourse();
+  for (const h of c.holes) h.features = { fairway: [], fetchedAt: '2026-12-03T00:00:00Z' };
+  const before = JSON.stringify(c);
+  const stale = { ...osm, osm3s: { timestamp_osm_base: '2026-05-31T22:37:44Z' } };
+  const fetchFn = (url, opts) => {
+    if (url.includes('overpass')) {
+      return Promise.resolve({ ok: true, json: async () => (decodeURIComponent(url).includes('natural') ? stamp('2026-05-31T22:37:44Z') : structuredClone(stale)) });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({}) });
+  };
+  await assert.rejects(buildCourseGreens(c, { fetchFn, now: NOW }), /only have data up to 31 May 2026.*nothing was changed/);
+  assert.equal(JSON.stringify(c), before);
+  // A course with no saved maps takes it, and the result says how old it is.
+  const fresh = staleCourse();
+  for (const h of fresh.holes) { delete h.features; delete h.shape; }
+  const r = await buildCourseGreens(fresh, { fetchFn, now: NOW });
+  assert.equal(r.staleData, '31 May 2026');
+  assert.equal(fresh.holes[0].features.dataAt, '2026-05-31T22:37:44.000Z');
+});
+
+test('Holes 19-27 (mapped 1-2 Dec 2026): a refresh with current data replaces the old estimates', async () => {
+  const dec6 = JSON.parse(fs.readFileSync(new URL('./fixtures/keperra-osm-dec6.json', import.meta.url)));
+  const lines = readOsm(dec6).holes;
+  const c = staleCourse(); // positions from the 1 Dec data
+  const r = await buildCourseGreens(c, { osmData: dec6, fetchFn: offline, trees: false });
+  assert.deepEqual(r.problems, []);
+  for (let n = 19; n <= 27; n++) {
+    const h = c.holes[n - 1];
+    const line = lines.filter((l) => Number(l.ref) === n);
+    assert.equal(line.length, 1, `one line for hole ${n}`);
+    const end = line[0].pts.at(-1);
+    assert.ok(h.shape?.polygon.length > 3, `hole ${n} green outline`);
+    const ring = h.shape.polygon.map(([lat, lon]) => ({ lat, lon }));
+    assert.ok(distance(centre(ring), end) < 40, `hole ${n} green at the end of its line`);
+    assert.ok(h.features.tees.length >= 1, `hole ${n} tee boxes`);
+    assert.ok(h.tee?.fromMap, `hole ${n} tee from the map`);
+    assert.equal(h.features.dataAt, '2026-12-06T00:00:00.000Z');
+  }
+});

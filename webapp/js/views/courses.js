@@ -287,7 +287,7 @@ export async function addCourseFromMap(place, say = () => {}) {
     const holes = holesFromOsm(osm);
     const course = newCourse(db.uid(), place.name, holes ? holes.map((h) => h.par) : Array(18).fill(4), place.centre, holes ? holes.map((h) => h.si) : []);
     if (holes) holes.forEach((h, i) => {
-      course.holes[i].tee = h.tee;
+      course.holes[i].tee = h.tee ? { ...h.tee, fromMap: true } : null;
       if (h.parEstimated) course.holes[i].parEstimated = true;
       if (h.green) course.holes[i].green = { ...h.green, estimated: true, fromHoleLine: true };
     });

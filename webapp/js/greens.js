@@ -9,29 +9,50 @@ import { toLocal, fromLocal, distance } from './geo.js';
 import { matchFeatures, holeLinesFromOsm, osmIssues, readOsm } from './holemap.js';
 
 export const DEM_URL = 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer';
-// Mirrors in order of how reliably they answered (Oct 2026); the main server
-// often times out. Queries go as GET, which needs no CORS preflight.
+// Mirrors. Queries go as GET, which needs no CORS preflight. The main
+// server goes first: on 6 Dec 2026 overpass.private.coffee answered quickly
+// but with data from 31 May 2026, so Keperra's newly mapped holes never
+// arrived. Every answer's data date is checked (see raceMirrors).
 const OVERPASS = [
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
 ];
+// An answer whose data is older than this counts as a failure while another
+// mirror might do better; it's used only if nothing fresher comes.
+export const MAX_DATA_AGE_MS = 3 * 24 * 3600 * 1000;
 
-// The mirror that answered last goes first next time.
+// The mirror that answered last (with fresh data) goes first next time.
 let preferred = 0;
+
+// When a mirror's data was last updated from OpenStreetMap (null if it doesn't say).
+export const dataDate = (json) => {
+  const t = Date.parse(json?.osm3s?.timestamp_osm_base ?? '');
+  return Number.isFinite(t) ? t : null;
+};
 
 // One query to the mirrors, hedged: the first mirror gets `hedgeMs` to
 // answer before the next is tried alongside it (or straight away if it
-// fails), and the first good answer wins; the others are cancelled. At most
-// one request per mirror. Returns the parsed JSON.
-function raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs }) {
+// fails), and the first good answer wins; the others are cancelled. An
+// answer with stale data (a mirror that has stopped updating) doesn't win:
+// the others still get their chance, and the stale one is used only if none
+// of them answers. At most one request per mirror. Returns the parsed JSON;
+// `json.stale` is the data date when only stale data came back.
+function raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs, now = Date.now() }) {
   const order = OVERPASS.map((_, i) => (i + preferred) % OVERPASS.length);
   return new Promise((resolve, reject) => {
     const ctls = [];
-    let next = 0, failed = 0, done = false, last, hedge;
+    let next = 0, failed = 0, done = false, last, hedge, staleBest = null;
     const finish = (fn, v) => { if (done) return; done = true; clearTimeout(hedge); ctls.forEach((c) => c.abort()); signal?.removeEventListener('abort', onAbort); fn(v); };
     const onAbort = () => finish(reject, signal.reason ?? new DOMException('Aborted', 'AbortError'));
     signal?.addEventListener('abort', onAbort);
+    const fail = (err) => {
+      last = err;
+      if (++failed >= order.length) {
+        if (staleBest) finish(resolve, Object.assign(staleBest.json, { stale: new Date(staleBest.date).toISOString() }));
+        else finish(reject, last);
+      } else if (next === failed) start(); // nothing else running: try the next now
+    };
     const start = () => {
       clearTimeout(hedge);
       if (done || next >= order.length) return;
@@ -41,12 +62,16 @@ function raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs }) {
       const timer = setTimeout(() => ctl.abort(), timeoutMs);
       fetchFn(`${OVERPASS[i]}?${new URLSearchParams({ data: q })}`, { signal: ctl.signal })
         .then(async (res) => { if (!res.ok) throw new Error(`server said ${res.status}`); return res.json(); })
-        .then((json) => { preferred = i; finish(resolve, json); })
-        .catch((err) => {
-          last = err;
-          if (++failed >= order.length) finish(reject, last);
-          else if (next === failed) start(); // nothing else running: try the next now
+        .then((json) => {
+          const date = dataDate(json);
+          if (date != null && now - date > MAX_DATA_AGE_MS) {
+            if (!staleBest || date > staleBest.date) staleBest = { json, date };
+            throw new Error(`map data from ${new Date(date).toISOString().slice(0, 10)}`);
+          }
+          preferred = i;
+          finish(resolve, json);
         })
+        .catch(fail)
         .finally(() => clearTimeout(timer));
       hedge = setTimeout(start, hedgeMs);
     };
@@ -54,17 +79,21 @@ function raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs }) {
   });
 }
 
-async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000, once = false, hedgeMs = 8000 } = {}) {
+async function overpass(q, { fetchFn = fetch, signal, timeoutMs = 25000, once = false, hedgeMs = 8000, now } = {}) {
   let last;
   for (let round = 0; round < (once ? 1 : 2); round++) { // a second round: these servers are busy, not down
     if (round) await new Promise((r) => setTimeout(r, 1500));
     try {
-      return await raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs });
+      const json = await raceMirrors(q, { fetchFn, signal, timeoutMs, hedgeMs, now });
+      // Only stale data: one more round may reach a fresh mirror; keep it in case not.
+      if (json.stale && !once && round === 0) { last = Object.assign(new Error(`map data from ${json.stale.slice(0, 10)}`), { json }); continue; }
+      return json;
     } catch (err) {
-      last = err;
+      if (!last?.json) last = err;
       if (signal?.aborted) throw err;
     }
   }
+  if (last?.json) return last.json;
   throw new Error(`Couldn't reach OpenStreetMap's map servers (${last?.name === 'AbortError' ? 'timed out' : last?.message ?? 'no response'}). Try again in a minute.`);
 }
 export const CREDITS = 'Course outlines © OpenStreetMap contributors (ODbL). Heights © State of Queensland (QldDem LiDAR).';
@@ -131,8 +160,8 @@ export function osmQuery(bbox, centre) {
   return `[out:json][timeout:90];${inCourse}(${sel}(${south},${west},${north},${east});${centre ? `${sel}(area.a);` : ''});out geom;`;
 }
 
-export async function fetchOsm(bbox, { fetchFn = fetch, signal, centre, hedgeMs = 10000 } = {}) {
-  return overpass(osmQuery(bbox, centre), { fetchFn, signal, timeoutMs: 45000, hedgeMs });
+export async function fetchOsm(bbox, { fetchFn = fetch, signal, centre, hedgeMs = 10000, now } = {}) {
+  return overpass(osmQuery(bbox, centre), { fetchFn, signal, timeoutMs: 45000, hedgeMs, now });
 }
 
 // Trees for the hole maps (drawing only): woods and forest (ways and
@@ -354,9 +383,12 @@ export function describeFall(plane, play) {
 // A tee nobody placed: none yet, one taken from the map (a tee box, or the
 // start of a hole line, which is how courses from the map got their tees
 // before tee boxes were used), or older ones sitting on a hole line's start.
-function teeFromMapOrNone(h, holeStarts) {
+// Placed tees have had edit times since 0.8.x (Oct 2026), so on a course
+// added from the map a tee without one came from a hole line, maybe one
+// that has since been redrawn (Keperra 21, Dec 2026).
+function teeFromMapOrNone(h, holeStarts, course) {
   if (h.edits?.tee) return false;
-  if (!h.tee || h.tee.fromMap) return true;
+  if (!h.tee || h.tee.fromMap || course.source === 'osm') return true;
   return holeStarts.some((p) => distance(p, h.tee) < 3);
 }
 
@@ -364,7 +396,9 @@ function teeFromMapOrNone(h, holeStarts) {
 // Mutates and returns `course`. `onProgress(done, total, label)`.
 // Greens and tees the player placed (or another player shared) are never
 // replaced; estimated ones and ones from an earlier map download are.
-export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal, trees = true, concurrency = 4 } = {}) {
+const fmtDay = (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onProgress, signal, trees = true, concurrency = 4, now } = {}) {
   const pts = course.holes.flatMap((h) => [h.green, h.tee]).filter(Boolean);
   const ctr = course.centre ?? pts[0];
   if (!ctr) throw new Error('Set the course location first (place one green on the map).');
@@ -379,13 +413,25 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
   const surveyP = fetchSurvey(ctr, { fetchFn });
   const hasTrees = (o) => (o?.elements ?? []).some((e) => e.tags?.natural === 'wood' || e.tags?.landuse === 'forest' || e.tags?.natural === 'tree');
   const treesP = trees && !hasTrees(osmData)
-    ? overpass(treesQuery(osmData ? osmExtent(osmData) ?? box : box, ctr), { fetchFn, signal, timeoutMs: 60000, once: true, hedgeMs: 12000 }).catch((err) => err)
+    ? overpass(treesQuery(osmData ? osmExtent(osmData) ?? box : box, ctr), { fetchFn, signal, timeoutMs: 60000, once: true, hedgeMs: 12000, now }).catch((err) => err)
     : Promise.resolve(null);
   let osm = osmData;
   if (!osm) {
     onProgress?.(0, course.holes.length, 'Getting green outlines');
-    osm = await fetchOsm(box, { fetchFn, signal, centre: ctr });
+    osm = await fetchOsm(box, { fetchFn, signal, centre: ctr, now });
   }
+  // Every mirror that answered had old data. Don't let it replace hole maps
+  // saved from newer data (they'd lose holes mapped since); otherwise use it,
+  // and say so.
+  const staleDate = osm.stale ? Date.parse(osm.stale) : null;
+  if (staleDate) {
+    // dataAt: the map data's own date; saves from before 0.9.9 only have the fetch time.
+    const saved = Math.max(0, ...course.holes.flatMap((h) => [h.features, h.shape]).map((x) => Date.parse(x?.dataAt ?? x?.fetchedAt ?? '') || 0));
+    if (saved > staleDate) {
+      throw new Error(`OpenStreetMap's map servers only have data up to ${fmtDay(staleDate)} right now, older than the hole maps already saved, so nothing was changed. Try again later.`);
+    }
+  }
+  const dataAt = dataDate(osm) ? new Date(dataDate(osm)).toISOString() : undefined;
   const lineMatch = holeLinesFromOsm(course, osm);
   const matched = matchGreens(course, osm, lineMatch);
   const issues = osmIssues(course, lineMatch);
@@ -424,7 +470,7 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
     h.shape = {
       polygon: stored, bunkers: (m?.bunkers ?? []).map((b) => b.map(r7)),
       source, playFrom, grid: same ? h.shape.grid : null,
-      survey: same ? h.shape.survey ?? survey : survey, fetchedAt: new Date().toISOString(),
+      survey: same ? h.shape.survey ?? survey : survey, fetchedAt: new Date().toISOString(), dataAt,
     };
     ok++;
     if (same) { slopes++; reused++; } else needHeights.push({ h, polygon });
@@ -465,14 +511,14 @@ export async function buildCourseGreens(course, { osmData, fetchFn = fetch, onPr
     const f = features[h.n];
     if (!f) continue;
     const { teeFromMap, ...rest } = f;
-    h.features = { ...rest, fetchedAt };
+    h.features = { ...rest, fetchedAt, dataAt };
     // The hole's tee from the map's tee box, unless the player placed one.
-    if (teeFromMap && teeFromMapOrNone(h, holeStarts)) { h.tee = { ...teeFromMap, fromMap: true }; tees++; }
+    if (teeFromMap && teeFromMapOrNone(h, holeStarts, course)) { h.tee = { ...teeFromMap, fromMap: true }; tees++; }
   }
   if (!course.centre && ctr) course.centre = ctr;
   course.osmIssues = issues;
   const fairways = course.holes.filter((h) => h.features?.fairways?.length).length;
-  return { course, ok, slopes, problems, fairways, tees, issues, treesFailed, reused };
+  return { course, ok, slopes, problems, fairways, tees, issues, treesFailed, reused, staleData: staleDate ? fmtDay(staleDate) : null };
 }
 
 // ---------- finding a course ----------

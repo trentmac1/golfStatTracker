@@ -30,5 +30,6 @@ for e in d["elements"]:
                         for m in e.get("members", []) if m["type"] == "way"]
     out.append(x)
 json.dump({"note": "Trimmed from OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright",
-           "source": "osm-dump branch, " + src, "elements": out}, open(dst, "w"), separators=(",", ":"))
+           "source": "osm-dump branch, " + src, "osm3s": {"timestamp_osm_base": d.get("osm3s", {}).get("timestamp_osm_base")},
+           "elements": out}, open(dst, "w"), separators=(",", ":"))
 print(len(out), "elements")

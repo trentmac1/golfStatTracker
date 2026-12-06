@@ -1,4 +1,4 @@
-# Status (updated 2 Dec 2026)
+# Status (updated 6 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -15,6 +15,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.9.9 (6 Dec, on branch): Keperra holes 19–27 not updating on refresh. One Overpass mirror (private.coffee) serves data from 31 May and answered first. The app now checks each answer's data date, prefers current data, never lets old data replace newer saved maps, and says when only old data was available. Old hole-line tees on courses added from the map are replaced by tee boxes. Test fixture from the 6 Dec dump with all 27 holes. Details in [hole-maps.md](hole-maps.md#holes-1927-not-updating-6-dec-2026).
 
 - App 0.9.8 (2 Dec): trees drawn as treetops (Trent's pick "D" of five styles) on the hole tiles and the hole map. 0.9.7 confirmed on Trent's phone: refresh quicker, woods showing but too faint. Details in [hole-maps.md](hole-maps.md#trees-drawing-only-1-dec-2026).
 
@@ -46,8 +48,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: after 0.9.9 reaches the phone, refresh Keperra and check holes 19–27 (and 1–9 still right). Optionally add `par` to Keperra's hole lines 10–27 in OSM.
 - 0.9.6 checked on Trent's phone (1 Dec): mostly working at Keperra; some greens are older OSM outlines that don't quite match the course (retrace in OSM); woods missing (fixed in 0.9.7); refresh slow (0.9.7).
-- Trent: in OSM, retag Keperra hole 6's green (the 401 m² area where the hole 6 line ends, currently `golf=tee`) as `golf=green`. Then Courses → Keperra → Refresh hole maps, and check the tiles (checklist in the 0.9.6 handover).
 - If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.
 - Trent: update the course server on the Pi for app 0.9.5 search.

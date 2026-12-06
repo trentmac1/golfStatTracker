@@ -63,13 +63,19 @@ const meta = await overpass(`[out:json][timeout:60];way["golf"="hole"](${b.minla
 const newest = meta.elements.map((e) => e.timestamp).sort().at(-1);
 console.log('hole lines edited', meta.elements.map((e) => `${e.tags?.ref}:${e.timestamp?.slice(0, 16)}`).join(' '), meta.error ?? '');
 console.log('newest hole line edit', newest);
+// Each mirror's copy of hole 19's green area: its data date, and how many
+// greens it has around holes 19-27 (the app may get any of them).
+const g19 = `[out:json][timeout:60];way["golf"="green"](-27.4105,152.9505,-27.4020,152.9580);out meta;`;
 for (const srv of SERVERS) {
   const t0 = Date.now();
   try {
-    const res = await fetch(`${srv}?${new URLSearchParams({ data: '[out:json][timeout:20];node(1);out ids;' })}`, { headers: { 'User-Agent': UA['User-Agent'] }, signal: AbortSignal.timeout(60000) });
-    const j = await res.json();
+    const res = await fetch(`${srv}?${new URLSearchParams({ data: g19 })}`, { headers: { 'User-Agent': UA['User-Agent'] }, signal: AbortSignal.timeout(90000) });
+    const text = await res.text();
+    let j;
+    try { j = JSON.parse(text); } catch { console.log('mirror', srv, 'HTTP', res.status, 'not JSON:', text.replace(/\s+/g, ' ').slice(0, 400)); continue; }
     const base = j.osm3s?.timestamp_osm_base;
-    console.log('mirror', srv, 'data as of', base, newest && base < newest ? 'BEHIND the newest hole edit' : 'up to date', `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    const newestGreen = j.elements.map((e) => e.timestamp).sort().at(-1);
+    console.log('mirror', srv, 'data as of', base, '| greens east of the clubhouse:', j.elements.length, 'newest edited', newestGreen, newest && base < newest ? '| BEHIND' : '', `${((Date.now() - t0) / 1000).toFixed(1)} s`);
   } catch (err) {
     console.log('mirror', srv, 'failed:', err.message);
   }

@@ -8,6 +8,7 @@ import { holeLayers, holePreview } from './holeart.js';
 import { createMap, pin, line, circle, polygon, frame, fit, hasMap, drawHoleMap } from '../map.js';
 import { esc, signed } from '../ui.js';
 import { scoreClass } from './card.js';
+import { mountPuttTray } from './putttray.js';
 
 const f = (n) => n.toFixed(1);
 
@@ -79,6 +80,9 @@ export function holeGrid(roundId, r, course) {
     </a>`).join('')}</div>`;
 }
 
+const girText = (x) => (x.gir == null ? '–' : x.gir ? 'Yes' : 'No');
+const thenPutts = (p) => (p ? `Then ${p} putt${p === 1 ? '' : 's'}.` : '');
+
 // Full-screen look at one hole of a finished (or in-progress) round.
 export async function reviewView(root, { roundId, hole, home }) {
   // Opened from the home screen (home = the section to land back on): the
@@ -94,7 +98,8 @@ export async function reviewView(root, { roundId, hole, home }) {
   const dh = r.holes[i];
   const ch = holeFor(course, dh.hole);
   const prev = r.holes[i - 1], next = r.holes[i + 1];
-  const name = dh.complete ? (dh.toPar === 0 ? 'Par' : dh.toPar === -1 ? 'Birdie' : dh.toPar === -2 ? 'Eagle' : dh.toPar === 1 ? 'Bogey' : dh.toPar === 2 ? 'Double bogey' : signed(dh.toPar)) : 'Not finished';
+  const nameOf = (x) => (x.complete ? (x.toPar === 0 ? 'Par' : x.toPar === -1 ? 'Birdie' : x.toPar === -2 ? 'Eagle' : x.toPar === 1 ? 'Bogey' : x.toPar === 2 ? 'Double bogey' : signed(x.toPar)) : 'Not finished');
+  const scoreText = (x) => (x.complete ? `${x.score} · ${nameOf(x)}` : nameOf(x));
 
   root.innerHTML = `
   <section class="review">
@@ -102,7 +107,7 @@ export async function reviewView(root, { roundId, hole, home }) {
       <a class="nav-btn" href="#/round/${roundId}/review/${prev?.hole ?? dh.hole}${q}" aria-label="Previous hole" ${prev ? '' : 'aria-disabled="true"'}>‹</a>
       <div class="hole-title">
         <span class="hole-no">${holeLabel(dh.hole)}</span>
-        <span class="hole-meta"><b>Par ${dh.par}${ch?.metres ? ` <small>· ${ch.metres} m</small>` : ''}</b><span>${dh.complete ? `${dh.score} · ${name}` : name}</span></span>
+        <span class="hole-meta"><b>Par ${dh.par}${ch?.metres ? ` <small>· ${ch.metres} m</small>` : ''}</b><span id="rvScore">${scoreText(dh)}</span></span>
       </div>
       <a class="nav-btn" href="#/round/${roundId}/review/${next?.hole ?? dh.hole}${q}" aria-label="Next hole" ${next ? '' : 'aria-disabled="true"'}>›</a>
     </header>
@@ -112,9 +117,9 @@ export async function reviewView(root, { roundId, hole, home }) {
       : `<a class="back-chip" href="#/round/${roundId}/card" data-back="grid">‹ Round</a>`}</div>
     <div class="review-body">
       <div class="review-stats">
-        <span><b>${dh.putts ?? '–'}</b>Putts</span>
+        <span><b id="rvPutts">${dh.putts ?? '–'}</b>Putts</span>
         ${dh.par >= 4 ? `<span><b>${{ hit: 'Hit', left: 'Left', right: 'Right', short: 'Short' }[dh.fairway] ?? '–'}</b>Fairway</span>` : ''}
-        <span><b>${dh.gir == null ? '–' : dh.gir ? 'Yes' : 'No'}</b>Green in reg.</span>
+        <span><b id="rvGir">${girText(dh)}</b>Green in reg.</span>
         <span><b>${dh.penalties || 0}</b>Penalties</span>
       </div>
       <ol class="shot-list">${dh.shots.length ? dh.shots.map((s) => `
@@ -124,14 +129,29 @@ export async function reviewView(root, { roundId, hole, home }) {
           <span class="shot-dist">${s.dist ? `${Math.round(s.dist)} m` : '–'}</span>
           <span class="shot-res ${s.onGreen && s.approach ? 'good' : ''}">${s.endLie ? `<em class="lie lie-${s.endLie}">${LIE_LABEL[s.endLie]}</em> ` : ''}${esc(s.result || '')}${s.penalty ? ' <em class="pen">Penalty</em>' : ''}${s.mishit ? ' <em>Mishit</em>' : ''}</span>
         </li>`).join('') : '<li class="shot-empty">No shots marked on this hole.</li>'}
-        ${dh.putts ? `<li class="shot-empty">Then ${dh.putts} putt${dh.putts === 1 ? '' : 's'}.</li>` : ''}
+        <li class="shot-empty" id="rvThen" ${dh.putts ? '' : 'hidden'}>${thenPutts(dh.putts)}</li>
       </ol>
+      <div class="putt-tray" id="ptray"></div>
       <div class="hole-foot">
         <a class="btn ghost" href="#/round/${roundId}/card">Scorecard</a>
         <a class="btn ghost" href="#/round/${roundId}/hole/${dh.hole}">Edit hole</a>
       </div>
     </div>
   </section>`;
+
+  // The putt tray: edits save the round and update the putt count above.
+  const tray = mountPuttTray(root.querySelector('#ptray'), {
+    round, hole: dh.hole, ch, shots: dh.shots,
+    save: async () => {
+      await db.put('rounds', round);
+      const p = round.holes[dh.hole]?.putts;
+      root.querySelector('#rvPutts').textContent = p ?? '–';
+      const then = root.querySelector('#rvThen');
+      then.hidden = !p; then.textContent = thenPutts(p);
+      const now = deriveRound(course, round, shots).holes.find((x) => x.hole === dh.hole);
+      if (now) { root.querySelector('#rvScore').textContent = scoreText(now); root.querySelector('#rvGir').textContent = girText(now); }
+    },
+  });
 
   let map = null;
   if (hasMap()) {
@@ -168,5 +188,5 @@ export async function reviewView(root, { roundId, hole, home }) {
     const to = back === 'grid' ? 'holeGrid' : back === 'home' && home ? home : null;
     if (to) { try { sessionStorage.setItem('scrollTo', to); } catch { /* fine */ } }
   });
-  return { destroy() { map?.remove(); } };
+  return { destroy() { map?.remove(); tray.destroy(); } };
 }

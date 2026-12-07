@@ -11,6 +11,8 @@ import { smoothed, LIE_LABEL, applyAutoLie, holeMapped } from '../holemap.js';
 import { DEFAULT_BAG, LIES, DEFAULT_CENTRE, PUTTER } from '../config.js';
 import { $, esc, m, signed, toast, vibrate, sheet, confirmSheet } from '../ui.js';
 import { markEdited } from '../coursemerge.js';
+import { mountPuttTray, traySummary } from './putttray.js';
+import { keepTrayInStep, greenCentre } from '../puttline.js';
 
 // First putt length buckets (metres stored at the bucket's middle).
 const FIRST_PUTT = [[0.6, '<1'], [1.5, '1–2'], [3, '2–4'], [5, '4–6'], [8, '6–10'], [12, '10–15'], [18, '15+']];
@@ -414,9 +416,13 @@ export async function holeView(root, { roundId, hole }) {
           ${[0, 1, 2, 3, 4].map((p) => `<button data-a="putts" data-v="${p}" class="${h.putts === p || (p === 4 && (h.putts ?? 0) > 4) ? (h.puttsAuto ? 'auto' : 'on') : ''}">${p === 4 && (h.putts ?? 0) > 4 ? h.putts : p}${p === 4 ? '+' : ''}</button>`).join('')}
         </div>
       </div>
+      ${leftGreen() && greenCentre(ch()) ? `
+      <button class="tray-row" data-a="tray">
+        <span><b>Putts on the green</b><small>${esc(traySummary(h, ch()))}</small></span><i>Show ›</i>
+      </button>` : ''}
       ${(h.putts ?? 0) > 0 ? `
       <div class="stat-block">
-        <span class="sb-label">First putt length <small>(optional, for putting and approach stats)</small></span>
+        <span class="sb-label">First putt length ${h.firstPutt && !FIRST_PUTT.some(([v]) => v === h.firstPutt) ? `<small>(${h.firstPutt} m from the putt tray)</small>` : '<small>(optional, for putting and approach stats)</small>'}</span>
         <div class="seg fp" role="group" aria-label="First putt length in metres">
           ${FIRST_PUTT.map(([v, t]) => `<button data-a="fp" data-v="${v}" class="${h.firstPutt === v ? 'on' : ''}">${t}</button>`).join('')}
         </div>
@@ -438,6 +444,26 @@ export async function holeView(root, { roundId, hole }) {
         <b class="${d.toPar > 0 ? 'over' : d.toPar < 0 ? 'under' : ''}">${d.score ?? '–'}</b>
         <span class="score-name">${d.complete ? name : d.started ? 'enter putts to finish' : ''}${h.score != null ? ' · edited' : ''}</span>
       </button>`;
+  }
+
+  // ---------- putt tray ----------
+  // Once play has left this green: a later hole has been reached, or the
+  // round is finished. Before that it would only be in the way.
+  function leftGreen() {
+    if (round.finishedAt) return true;
+    const later = (k) => order.indexOf(k) > pos;
+    return (round.holeLog ?? []).some((e) => later(e.hole))
+      || shots.some((s) => later(s.hole))
+      || Object.entries(round.holes ?? {}).some(([k, x]) => later(Number(k)) && (x.putts != null || x.score != null));
+  }
+
+  function openTray() {
+    let t = null;
+    sheet('<div class="putt-tray" id="ptsheet"></div><div class="sheet-row"><button class="btn primary" data-g="close">Done</button></div>', (el, close) => {
+      t = mountPuttTray(el.querySelector('#ptsheet'), { round, hole: n, ch: ch(), shots: derived().shots, save: () => save() });
+      el.addEventListener('click', (e) => { if (e.target.closest('[data-g="close"]')) close(); });
+      el.addEventListener('close', () => t?.destroy());
+    });
   }
 
   async function drawRoundScore() {
@@ -724,6 +750,7 @@ export async function holeView(root, { roundId, hole }) {
     else if (a === 'next') go(1);
     else if (a === 'shot') openShot(b.dataset.id);
     else if (a === 'score') editScore();
+    else if (a === 'tray') openTray();
     else if (a === 'fullscreen') {
       const on = !document.body.classList.contains('map-full');
       setFull(on);
@@ -750,6 +777,7 @@ export async function holeView(root, { roundId, hole }) {
       else if (v === 4 && (h.putts ?? 0) >= 4) h.putts += 1;
       else h.putts = h.putts === v ? null : v;
       delete h.puttsAuto;          // the player's now: sync leaves it alone
+      keepTrayInStep(h);           // a saved putt tray gains or loses its last putt
       vibrate(); await save();
     } else if (a === 'fp') {
       const v = Number(b.dataset.v);

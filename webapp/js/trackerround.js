@@ -10,7 +10,8 @@ import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole } from './stats.js';
 import { pointInPolygon } from './greens.js';
-import { planShortGame, countChips, puttEstimate } from './shortgame.js';
+import { planShortGame, countChips, puttEstimate, strokeId } from './shortgame.js';
+import { syncPuttLine } from './puttline.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
 export const shotId = (logId, seq) => `trk-${(logId >>> 0).toString(16)}-${seq}`;
@@ -346,7 +347,8 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
 // (no puttsAuto / chipsAuto flag) is theirs and stays. Holes are only filled
 // once play has reached them; once a hole is finished (`finished`), its putts
 // are puttEstimate() of the putts felt, as the holing tap-in is often missed.
-// Returns true if anything changed.
+// The putts' positions go into the hole's putt tray (puttLine) until the
+// player edits it. Returns true if anything changed.
 export function applyShortGame(round, shortGame, holes, finished = []) {
   if (!shortGame) return false;
   let changed = false;
@@ -363,6 +365,9 @@ export function applyShortGame(round, shortGame, holes, finished = []) {
         changed = true;
       }
     }
+    // Where the putts were (the putt tray), while the player hasn't edited it.
+    const spots = (shortGame.puttSpots?.[h] ?? []).map((p) => ({ lat: p.lat, lon: p.lon, ...(p.c ? { id: strokeId(p.c.logId, p.c.seq) } : {}) }));
+    if (syncPuttLine(hs, spots)) changed = true;
     if (!hs.chips || hs.chipsAuto) {
       if ((hs.chips ?? 0) !== chips || !!hs.chipsAuto !== chips > 0) {
         hs.chips = chips;

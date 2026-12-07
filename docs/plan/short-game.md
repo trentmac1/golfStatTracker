@@ -53,6 +53,18 @@ On a hole the app filled in, chips and putts show like the automatic lie: a dash
 
 Round review gets a putt tray per green, drawn on the green preview: putt positions, the pin, and the line between them. Drag a putt or the pin, add or remove a putt, or slide a distance.
 
+**Built (app 0.11.0, 7 Dec 2026).** Logic in `webapp/js/puttline.js` (tests in `puttline.test.mjs`), drawing and touch in `webapp/js/views/putttray.js` on top of `greenSvg`.
+
+- **Where:** inline under the stats in round review (typed-in past rounds open there too); on the hole screen, a *Putts on the green* row under the putt count once play has moved on from that green (a later hole reached, or the round finished), opening the tray in a sheet.
+- **Saved** per hole as `holes[n].puttLine = { pin, putts: [{ lat, lon, source: 'tracker'|'estimate'|'player', id? }], edited }`. `pin: null` = default. An estimate can have no position (`lat`/`lon` null): the tap-in `puttEstimate` adds, or a putt added with the count. Ids on tracker putts are the candidates' `stk-…` ids.
+- **Sync** (`applyShortGame` → `syncPuttLine`): while the tray is unedited, the felt putts are copied in, fitted to the hole's count (extras off the end, missing ones as positionless estimates). Nothing felt: nothing saved, so the tray is built like any other round's. Never touched once edited.
+- **Other rounds** (`trayFor`): from `greenPos` and the count; the first putt at the ball, the rest spread evenly to the green centre, which is the pin. No ball marked: positionless putts by the pin.
+- **Pin default:** the last putt with a position plus 1 m towards the green centre; the centre with none. Positionless putts before the pin sit 1.2 m apart, turned 60° off the line back to the last putt so they don't hide it.
+- **Editing** (`applyTrayEdit`): the tray is saved with `edited: true` and the pin fixed where it is; `putts` = the tray's count, `puttsAuto` dropped; `firstPutt` = **first putt to the pin**, not to the next putt: the stats read `firstPutt` as the distance from the hole (proximity, strokes gained), and for a one-putt they're the same. Left alone if the first putt has no position; null with no putts.
+- **Count on the hole screen** (`keepTrayInStep`): a saved tray gains a positionless putt or loses its last one.
+- **Touch:** pointer events, `touch-action: none` on the drawing; the nearest putt or pin within 28 px (the pin answers at its hole and its flag); more than 6 px is a drag; a tap on a putt removes it, on empty green adds one in the order that adds least path length. Undo per sheet.
+- **Backups:** the tray is part of the round. Import keeps a tray on the phone when the file's hole has none and the same putt count (`mergeImportedRound`), so an older backup can't remove it. CSV: `proximity_m` already is the first putt length; no new column.
+
 ## Capture mode additions (Phase 3b)
 
 Ground truth for short game, using the button rule already agreed (press 2–5 s after each chip and putt):

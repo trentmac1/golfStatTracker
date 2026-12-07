@@ -1,6 +1,6 @@
 # Short-game capture and detection (capture 14 Nov 2026; beta 27 Nov, firmware 0.7.0 → 0.7.1, app 0.9.0 → 0.9.2)
 
-Replaces two parts of [short-game.md](short-game.md): "Capture mode additions (Phase 3b)" (the 8 s ring buffer saved on a press) and the tracker's pause log. The plan's done-when targets still stand; its putt review tray isn't built yet.
+Replaces two parts of [short-game.md](short-game.md): "Capture mode additions (Phase 3b)" (the 8 s ring buffer saved on a press) and the tracker's pause log. The plan's done-when targets still stand; its putt review tray was built in app 0.11.0 (see short-game.md).
 
 ## Why the design changed
 

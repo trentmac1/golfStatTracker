@@ -1,4 +1,5 @@
 // IndexedDB storage. Everything stays on the phone.
+import { mergeImportedRound } from './puttline.js';
 const DB_NAME = 'golftracker';
 const DB_VERSION = 2;
 // Stores in a backup. The tracker's capture log (training data, a few MB) has
@@ -91,14 +92,17 @@ export async function exportAll() {
 
 // Import merges by id: records in the file replace records with the same id,
 // nothing else is deleted, so importing an old backup never loses a newer round.
+// A round's putt trays on the phone are kept when the file's copy has none
+// (mergeImportedRound).
 export async function importAll(data) {
   if (!data || data.app !== 'golftracker') throw new Error('This file is not a Golf Tracker backup.');
   const counts = {};
+  const have = new Map((await all('rounds')).map((r) => [r.id, r]));
   await tx(STORES, 'readwrite', (t) => {
     for (const s of STORES) {
       const rows = Array.isArray(data[s]) ? data[s] : [];
       counts[s] = rows.length;
-      for (const r of rows) t.objectStore(s).put(r);
+      for (const r of rows) t.objectStore(s).put(s === 'rounds' ? mergeImportedRound(have.get(r?.id), r) : r);
     }
   });
   return counts;

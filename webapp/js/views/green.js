@@ -1,7 +1,7 @@
 // Green preview: the green from above, turned so you're looking at it from
 // where you'll play, with height shading, contour lines and downhill arrows.
 import * as db from '../db.js';
-import { toLocal, distance } from '../geo.js';
+import { toLocal, fromLocal, distance } from '../geo.js';
 import { analyse, describeFall, shapePolygon, buildCourseGreens, CREDITS } from '../greens.js';
 import { previewRing, smoothPathD } from '../holemap.js';
 import { esc, sheet, toast } from '../ui.js';
@@ -48,7 +48,10 @@ function contours(grid, levels, toXY) {
 }
 
 // SVG of a hole's green. `from` = where the player views from (lat/lon).
-export function greenSvg(h, { from, ball } = {}) {
+// include: more points to keep in the frame (putts, the pin); overlay: an
+// empty group on top for them; id: suffix for ids when more than one is on a page.
+// Also returns toXY(p) and fromXY(x, y) between lat/lon and drawing metres.
+export function greenSvg(h, { from, ball, include = [], overlay = false, id = '' } = {}) {
   const shape = h.shape;
   const grid = shape.grid;
   const polygon = shapePolygon(shape);
@@ -71,7 +74,8 @@ export function greenSvg(h, { from, ball } = {}) {
   const xs = sp.map((p) => p[0]), ys = sp.map((p) => p[1]);
   // Frame the green plus any bunker within about 10 m of it.
   const near = bunkers.flat().filter(([x, y]) => x > Math.min(...xs) - 10 && x < Math.max(...xs) + 10 && y > Math.min(...ys) - 10 && y < Math.max(...ys) + 10);
-  const ax = [...xs, ...near.map((p) => p[0])], ay = [...ys, ...near.map((p) => p[1])];
+  const extra = include.filter(Boolean).map(proj);
+  const ax = [...xs, ...near.map((p) => p[0]), ...extra.map((p) => p[0])], ay = [...ys, ...near.map((p) => p[1]), ...extra.map((p) => p[1])];
   const minX = Math.min(...ax) - PAD, maxX = Math.max(...ax) + PAD, minY = Math.min(...ay) - PAD, maxY = Math.max(...ay) + PAD + 3;
   const vbW = maxX - minX, vbH = maxY - minY;
   const f = (n) => n.toFixed(2);
@@ -120,15 +124,18 @@ export function greenSvg(h, { from, ball } = {}) {
 
   const svg = `<svg class="gp-svg" viewBox="${f(minX)} ${f(minY)} ${f(vbW)} ${f(vbH)}" role="img"
       aria-label="Green for hole ${holeLabel(h.n)}: ${esc(a ? describeFall(a.plane, v) : 'outline only')}">
-    <defs><clipPath id="gclip${h.n}"><path d="${path(sp)}"/></clipPath></defs>
+    <defs><clipPath id="gclip${h.n}${id}"><path d="${path(sp)}"/></clipPath></defs>
     ${bunkers.map((b) => `<path d="${path(b)}" class="gp-bunker"/>`).join('')}
     <path d="${path(sp)}" class="gp-base"/>
-    <g clip-path="url(#gclip${h.n})">${cells}<path d="${contourPath}" class="gp-contour"/></g>
+    <g clip-path="url(#gclip${h.n}${id})">${cells}<path d="${contourPath}" class="gp-contour"/></g>
     <path d="${path(sp)}" class="gp-edge"/>
-    ${arrows}${ballMark}
+    ${arrows}${ballMark}${overlay ? '<g class="pt-layer"></g>' : ''}
     <path d="M${f((minX + maxX) / 2 - 1.4)},${f(maxY - 0.6)}L${f((minX + maxX) / 2)},${f(maxY - 2.6)}L${f((minX + maxX) / 2 + 1.4)},${f(maxY - 0.6)}Z" class="gp-you"/>
   </svg>`;
-  return { svg, a, fall: a ? describeFall(a.plane, v) : 'No slope data for this green', depth, width };
+  // Drawing metres back to lat/lon (S turned round).
+  const fromXY = (X, Y) => fromLocal(o, { x: X * cos - Y * sin + oc.x, y: -X * sin - Y * cos + oc.y });
+  return { svg, a, fall: a ? describeFall(a.plane, v) : 'No slope data for this green', depth, width,
+    toXY: proj, fromXY, viewBox: { minX, minY, w: vbW, h: vbH } };
 }
 
 // Bottom sheet with the preview, or a prompt to fetch the data.

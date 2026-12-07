@@ -1,4 +1,4 @@
-# Status (updated 6 Dec 2026)
+# Status (updated 7 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -18,6 +18,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.11.0 (7 Dec): putt tray. Each green's putts on the green preview, numbered, with lines to the next and to the pin and lengths in metres; drag putts and the pin, tap to add or remove, Undo. In round review and on the hole screen once you've left the green. Saved as `holes[n].puttLine`; beta rounds start from the felt putts (copied in at sync until edited), others from On green + the count. Editing sets putts and first putt length (first putt to the pin) and makes them the player's. Details in [short-game.md](short-game.md#putt-review).
 - App 0.10.6 (6 Dec): space below the score-to-par chart's bars so its bottom number isn't covered.
 - App 0.10.5 (6 Dec, on main): the Stats page's score-to-par chart no longer mirrors its scale around par. The axis runs from 3 below the lowest round to just above the highest; bars grow from par when it's on the chart, else from the bottom.
 - App 0.10.4 (6 Dec, on main): a hole opened from the home screen (best/worst play, highlight) has a ‹ Home button that goes straight back to the home screen, landing on the section it came from; a Round button beside it opens the round. Stepping to the next or previous hole keeps the Home button (`?home=<section>` on the review link).
@@ -63,7 +64,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.
 - Trent: update the course server on the Pi for app 0.9.5 search.
-- Claude: check tap-ins now appear as candidates and tune the tap-in rule on real ones; then the putt review tray.
+- Trent: try the putt tray (0.11.0): checklist in the handover. Feedback wanted on the 1 m pin step and whether first putt length should be to the pin (as built) or to the next putt.
+- Claude: check tap-ins now appear as candidates and tune the tap-in rule on real ones.
 - Optional: outdoor practice recording of tap-ins.
 - Possible: battery % recorded at each sync, warning at round start.
 

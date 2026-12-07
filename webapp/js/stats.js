@@ -224,6 +224,7 @@ export function deriveRound(course, round, shots) {
   const driverOnly = drives.filter((s) => s.club === 'Dr');
   const driveSet = driverOnly.length ? driverOnly : drives;
   const prox = played.map((h) => h.proximity).filter((v) => v != null);
+  const leaves = missedFirstPutts(played);
 
   return {
     holes,
@@ -260,9 +261,49 @@ export function deriveRound(course, round, shots) {
     drivingDistance: driveSet.length ? driveSet.reduce((a, s) => a + s.dist, 0) / driveSet.length : null,
     drivingUsesDriverOnly: driverOnly.length > 0,
     proximity: prox.length ? prox.reduce((a, b) => a + b, 0) / prox.length : null,
+    puttLeave: leaves.length ? leaves.reduce((a, h) => a + h.puttLeave, 0) / leaves.length : null,
+    puttLeaveHoles: leaves.length,
     missCounts,
     approachHits,
     commonMiss: Object.entries(missCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+  };
+}
+
+// ---------- putting ----------
+// Holes where the first putt missed and we know how close it finished (from
+// the putt tray): two or more putts and a leave recorded.
+export const missedFirstPutts = (holes) => holes.filter((h) => (h.putts ?? 0) >= 2 && h.puttLeave != null);
+
+// First putt length bands, in metres.
+export const PUTT_BANDS = [[0, 2, 'Under 2 m'], [2, 4, '2–4 m'], [4, 7, '4–7 m'], [7, 12, '7–12 m'], [12, Infinity, '12 m+']];
+
+// Putting by first putt length, over derived holes: for each band, holes,
+// putts per hole, one-putt and 3-putt rates, and how close the first putt
+// finished when it missed (leave). Only holes with a first putt length
+// (proximity). Also the totals over every such hole.
+export function puttingByDistance(holes) {
+  const putted = holes.filter((h) => h.complete && (h.putts ?? 0) > 0 && h.proximity != null);
+  const row = (hs, label, lo = null, hi = null) => {
+    const missed = missedFirstPutts(hs);
+    return {
+      label, lo, hi, holes: hs.length,
+      puttsPerHole: hs.length ? hs.reduce((a, h) => a + h.putts, 0) / hs.length : null,
+      onePuttPct: pct(hs.filter((h) => h.putts === 1).length, hs.length),
+      threePuttPct: pct(hs.filter((h) => h.putts >= 3).length, hs.length),
+      leave: missed.length ? missed.reduce((a, h) => a + h.puttLeave, 0) / missed.length : null,
+      leaveHoles: missed.length,
+    };
+  };
+  const bands = PUTT_BANDS.map(([lo, hi, label]) => row(putted.filter((h) => h.proximity >= lo && h.proximity < hi), label, lo, hi));
+  // Leave over every hole that has one, including those without a first putt length.
+  const allMissed = missedFirstPutts(holes.filter((h) => h.complete));
+  return {
+    bands, total: row(putted, 'All'),
+    leave: allMissed.length ? allMissed.reduce((a, h) => a + h.puttLeave, 0) / allMissed.length : null,
+    leaveHoles: allMissed.length,
+    // Share of missed first putts left inside 1 m (a tap-in) and outside 2 m.
+    leaveInside1: pct(allMissed.filter((h) => h.puttLeave < 1).length, allMissed.length),
+    leaveOutside2: pct(allMissed.filter((h) => h.puttLeave > 2).length, allMissed.length),
   };
 }
 

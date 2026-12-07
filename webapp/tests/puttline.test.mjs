@@ -222,3 +222,32 @@ test('how close the first putt finished: from the second putt to the pin', () =>
   hs.putts = 2; keepTrayInStep(hs);
   assert.equal(hs.firstPuttLeave, null);
 });
+
+test('putting stats: first putt left and putting by first putt length', async () => {
+  const { puttingByDistance, deriveRound } = await import('../js/stats.js');
+  const { METRICS } = await import('../js/trends.js');
+  const H = (putts, firstPutt, firstPuttLeave) => deriveHole(h1, { putts, firstPutt, firstPuttLeave }, []);
+  const holes = [
+    H(2, 9, 1.5), H(2, 10, 0.5), H(3, 14, 3),     // missed first putts: left 1.5, 0.5, 3
+    H(1, 3, 0), H(2, 3, null),                    // a one-putt; a two-putt with putt 2 unplaced
+    H(2, null, 1),                                // a leave without a first putt length (an old bucket-less hole)
+    H(null, null, null),                          // not finished
+  ];
+  const p = puttingByDistance(holes);
+  assert.equal(p.leaveHoles, 4);
+  assert.equal(p.leave, (1.5 + 0.5 + 3 + 1) / 4);
+  assert.equal(p.leaveInside1, 25);
+  assert.equal(p.leaveOutside2, 25);
+  assert.equal(p.total.holes, 5);                 // only holes with a first putt length
+  const band = (label) => p.bands.find((b) => b.label === label);
+  assert.deepEqual([band('2–4 m').holes, band('2–4 m').onePuttPct, band('2–4 m').leave], [2, 50, null]);
+  assert.deepEqual([band('7–12 m').holes, band('7–12 m').puttsPerHole, band('7–12 m').leave], [2, 2, 1]);
+  assert.deepEqual([band('12 m+').threePuttPct, band('12 m+').leave], [100, 3]);
+  assert.equal(band('Under 2 m').holes, 0);
+  // Per round, for the trend on the Stats page.
+  const c = { holes: [h1, h2] };
+  const r = deriveRound(c, { holeList: [1, 2], holes: { 1: { putts: 2, firstPutt: 8, firstPuttLeave: 1.2 }, 2: { putts: 3, firstPutt: 12, firstPuttLeave: 2.4 } } }, []);
+  assert.ok(Math.abs(r.puttLeave - 1.8) < 1e-9);
+  assert.equal(r.puttLeaveHoles, 2);
+  assert.ok(Math.abs(METRICS.puttLeave.value({ r }) - 1.8) < 1e-9);
+});

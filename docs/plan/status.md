@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 7 Dec: putting stats (first putt left, by first putt length) on the Stats page.
 - 7 Dec: the putt tray is always on the hole screen; first putt length comes from the tray (the length buttons are gone), plus how close the first putt finished.
 - 6 Dec: a round's stats can be compared with Trent's average over all, the last 10 or the last 5 other rounds: green better than average, red worse, blue the same.
 - 4 Dec: the home screen shows the home course (chosen under Courses), or the nearest course when none is set, with Start round, Start a round at another course and that course's stats (nines, best/worst holes with previews and shots, highlights, lowest rounds).
@@ -19,6 +20,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.11.2 (7 Dec): putting stats on the Stats page: *First putt left* tile with its trend, and a *Putting* section (leave, inside 1 m / outside 2 m, table by first putt length with putts per hole, 1- and 3-putt rates and leave). `puttingByDistance` in stats.js.
 - App 0.11.1 (7 Dec): putt tray always on the hole screen (*Putts on the green*, under the putt count); first putt length buttons removed, length from the tray; how close the first putt finished (`firstPuttLeave`, CSV `first_putt_left_m`); tray list shows each putt's distance from the hole.
 - App 0.11.0 (7 Dec): putt tray. Each green's putts on the green preview, numbered, with lines to the next and to the pin and lengths in metres; drag putts and the pin, tap to add or remove, Undo. In round review and on the hole screen once you've left the green. Saved as `holes[n].puttLine`; beta rounds start from the felt putts (copied in at sync until edited), others from On green + the count. Editing sets putts and first putt length (first putt to the pin) and makes them the player's. Details in [short-game.md](short-game.md#putt-review).
 - App 0.10.6 (6 Dec): space below the score-to-par chart's bars so its bottom number isn't covered.

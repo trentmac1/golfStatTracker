@@ -39,6 +39,8 @@ export const METRICS = {
     value: (x) => x.r.drivingDistance ?? null },
   proximity: { label: 'Approach proximity', sub: 'average first putt length', unit: ' m', better: 'down', fmt: mFmt, min: 0,
     value: (x) => x.r.proximity ?? null },
+  puttLeave: { label: 'First putt left', sub: 'how close a missed first putt finished, from the putt tray', unit: ' m', better: 'down', fmt: oneMFmt, min: 0, minSpan: 2,
+    value: (x) => x.r.puttLeave ?? null },
   ...Object.fromEntries(CATEGORIES.map(([k, label]) => [`sg-${k}`, {
     label: `Strokes gained: ${label}`, sub: 'per 18 holes, against a tour pro', better: 'up', fmt: signedOne, zero: true,
     value: (x) => { const s = sgRound(x); return s.holes ? per18(s.by[k], s.holes) : null; },
@@ -47,6 +49,7 @@ export const METRICS = {
 
 function oneFmt(v) { return v == null ? '–' : v.toFixed(1); }
 function pctFmt(v) { return v == null ? '–' : `${Math.round(v)}%`; }
+function oneMFmt(v) { return v == null ? '–' : `${v.toFixed(1)} m`; }
 function mFmt(v) { return v == null ? '–' : `${Math.round(v)} m`; }
 function signedOne(v) {
   if (v == null) return '–';

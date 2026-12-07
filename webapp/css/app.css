@@ -855,3 +855,14 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .tray-row span { display: flex; flex-direction: column; }
 .tray-row small { color: var(--muted); }
 .tray-row i { font-style: normal; color: var(--turf); font-weight: 700; }
+
+/* Stats: putting by first putt length (0.11.2). */
+.putt-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 10px; }
+.putt-sum span { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; font-size: 13px; color: var(--muted); line-height: 1.25; }
+.putt-sum b { display: block; font: 700 26px/1.1 var(--num); color: var(--ink); margin-bottom: 2px; }
+.putt-table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--card); border-radius: var(--r); overflow: hidden; }
+.putt-table th, .putt-table td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.putt-table th:first-child { text-align: left; white-space: nowrap; }
+.putt-table thead th { font-size: 13px; color: var(--muted); font-weight: 600; }
+.putt-table tfoot th, .putt-table tfoot td { font-weight: 700; border-bottom: none; }
+.putt-table tr.none td { color: var(--muted); }

@@ -1,6 +1,6 @@
 // Stats across rounds: trends, averages, club distances and miss pattern.
 import * as db from '../db.js';
-import { deriveRound, clubDistances, countsForDistance, holeFor, holeLabel } from '../stats.js';
+import { deriveRound, clubDistances, countsForDistance, holeFor, holeLabel, puttingByDistance } from '../stats.js';
 import { DEFAULT_BAG } from '../config.js';
 import { roundRating } from './pastround.js';
 import { sgSummary, clubReport, CATEGORIES } from '../sg.js';
@@ -49,6 +49,10 @@ export async function statsView(root) {
       const hs = items.flatMap((x) => x.r.holes.filter((h) => h.complete && h.par === p));
       return hs.length ? hs.reduce((a, h) => a + h.score, 0) / hs.length : null;
     };
+    // Putting by first putt length, pooled over the holes of these rounds.
+    const putting = puttingByDistance(items.flatMap((x) => x.r.holes));
+    const m1 = (v) => (v == null ? '–' : `${v.toFixed(1)} m`);
+    const pc = (v) => (v == null ? '–' : `${v}%`);
     const missCounts = {};
     for (const x of items) for (const [k, v] of Object.entries(x.r.missCounts)) missCounts[k] = (missCounts[k] ?? 0) + v;
     const hits = sum((r) => r.approachHits);
@@ -178,7 +182,25 @@ export async function statsView(root) {
         <button class="tile" data-metric="parAvg"><b>${one(parAvg(3))} · ${one(parAvg(4))} · ${one(parAvg(5))}</b><span>Avg on par 3 · 4 · 5</span></button>
         <button class="tile" data-metric="driving"><b>${avgOf((r) => r.drivingDistance) ? `${m(avgOf((r) => r.drivingDistance))} m` : '–'}</b><span>Driving distance</span></button>
         <button class="tile" data-metric="proximity"><b>${avgOf((r) => r.proximity) != null ? `${m(avgOf((r) => r.proximity))} m` : '–'}</b><span>Approach proximity</span></button>
+        <button class="tile" data-metric="puttLeave"><b>${m1(putting.leave)}</b><span>First putt left</span><small>${putting.leaveHoles ? `from the hole, ${putting.leaveHoles} missed first putt${putting.leaveHoles === 1 ? '' : 's'}` : 'set putts on the green'}</small></button>
       </div>
+
+      <h2>Putting</h2>
+      ${putting.total.holes ? `
+      <div class="putt-sum">
+        <span><b>${m1(putting.leave)}</b>First putt left from the hole</span>
+        <span><b>${pc(putting.leaveInside1)}</b>Left inside 1 m</span>
+        <span><b>${pc(putting.leaveOutside2)}</b>Left outside 2 m</span>
+      </div>
+      <table class="putt-table">
+        <thead><tr><th>First putt</th><th>Holes</th><th>Putts</th><th>1-putt</th><th>3-putt</th><th>Left</th></tr></thead>
+        <tbody>${putting.bands.map((b) => `
+          <tr${b.holes ? '' : ' class="none"'}><th>${b.label}</th><td>${b.holes}</td><td>${b.holes ? b.puttsPerHole.toFixed(2) : '–'}</td><td>${pc(b.onePuttPct)}</td><td>${pc(b.threePuttPct)}</td><td>${m1(b.leave)}</td></tr>`).join('')}
+        </tbody>
+        <tfoot><tr><th>All</th><td>${putting.total.holes}</td><td>${putting.total.puttsPerHole.toFixed(2)}</td><td>${pc(putting.total.onePuttPct)}</td><td>${pc(putting.total.threePuttPct)}</td><td>${m1(putting.total.leave)}</td></tr></tfoot>
+      </table>
+      <p class="note">By how far your first putt was from the hole. <b>Left</b> is how close the first putt finished when it missed (from where you hit the second putt). Both come from <b>Putts on the green</b> on the hole screen; drag the pin to the hole and the second putt to where it was played. GPS is good to about 2–3 m, so short distances are rough.</p>`
+        : `<p class="empty">Putting by distance needs first putt lengths. Open <b>Putts on the green</b> on the hole screen, put the pin where the hole was and check your putts.</p>`}
 
       <h2>Strokes gained</h2>
       ${sg.holes ? `
@@ -186,7 +208,7 @@ export async function statsView(root) {
         <div class="sg-axis"><span></span><span class="sg-axis-mid">${zero === 100 ? '<i>← Strokes lost</i><i>0</i>' : zero === 0 ? '<i>0</i><i>Strokes gained →</i>' : '<i>Lost</i><i>0</i><i>Gained</i>'}</span><span></span></div>
       </div>
       <p class="note">Per round, against a PGA Tour player from the same spots (Broadie baseline), so every area will show a loss. Compare the areas with each other: the biggest bar is where you give away the most. ${worst ? `Biggest gap: <b>${worst.label}</b> (${Math.abs(worst.v).toFixed(1)} per round). Closest to tour: <b>${best.label}</b>.` : ''}
-        Putting uses your first-putt length when you enter it, otherwise an estimate from where your ball sat on the green.</p>`
+        Putting uses your first putt length from the putt tray, otherwise an estimate from where your ball sat on the green.</p>`
         : '<p class="empty">Strokes gained needs finished holes with a green set and every shot marked.</p>'}
 
       <h2>Clubs to work on</h2>
@@ -380,7 +402,7 @@ function lineChart(metric, series, items) {
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (metric.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   // Keep a sensible minimum height so flat lines don't get labels like 20% · 20% · 20%.
-  const minSpan = metric.max === 100 || metric.unit === ' m' ? 10 : 1;
+  const minSpan = metric.minSpan ?? (metric.max === 100 || metric.unit === ' m' ? 10 : 1);
   if (hi - lo < minSpan) { const mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
   const span = hi - lo;
   lo -= span * 0.12; hi += span * 0.12;

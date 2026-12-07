@@ -1,6 +1,6 @@
 // Stats across rounds: trends, averages, club distances and miss pattern.
 import * as db from '../db.js';
-import { deriveRound, clubDistances, countsForDistance, holeFor, holeLabel, puttingByDistance } from '../stats.js';
+import { deriveRound, clubDistances, countsForDistance, holeFor, holeLabel, puttingByDistance, extraStats, rate } from '../stats.js';
 import { DEFAULT_BAG } from '../config.js';
 import { roundRating } from './pastround.js';
 import { sgSummary, clubReport, CATEGORIES } from '../sg.js';
@@ -16,6 +16,11 @@ const GRID = [
   ['short-left', 'short', 'short-right'],
 ];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
+
+// The page's categories, in order: [id, name]. Each is a heading the nav jumps to.
+const GROUPS = [['scoring', 'Scoring'], ['tee', 'Off the tee'], ['approach', 'Approach'], ['short', 'Short game'], ['putting', 'Putting'], ['clubs', 'Clubs']];
+// A stat tile that opens its trend (metric: a METRICS key).
+const tile = (metric, value, label, sub = '') => `<button class="tile${String(value).includes(' · ') ? ' multi' : ''}" data-metric="${metric}"><b>${value}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
 
 export async function statsView(root) {
   const [rounds, courses, bag] = await Promise.all([db.all('rounds'), db.all('courses'), db.getSetting('bag', DEFAULT_BAG)]);
@@ -147,15 +152,37 @@ export async function statsView(root) {
     ].filter(Boolean).join(' · ');
 
 
+    // ---------- more stats ----------
+    const ex = extraStats(items.map((x) => x.r.holes));
+    const rateText = (c) => (c.of ? `${Math.round(rate(c))}%` : '–');
+    // Several rates in one tile: "75 · 82 · 79%", with – for any that has none.
+    const rates = (cs) => (cs.some((c) => c.of) ? `${cs.map((c) => (c.of ? Math.round(rate(c)) : '–')).join(' · ')}%` : '–');
+    const perPutt18 = (v) => (ex.puttHoles ? (v / ex.puttHoles) * 18 : null);
+    const mix18 = (k) => (ex.holes ? ((ex.mix[k] + (k === 'birdie' ? ex.mix.eagle : 0)) / ex.holes) * 18 : null);
+    const full = items.filter((x) => x.r.holes.length >= 18 && x.r.holesPlayed >= 18);
+    const bestRound = full.length ? full.reduce((a, x) => (x.r.score < a.r.score ? x : a)) : null;
+    const parTo = (p) => { const v = parAvg(p); return v == null ? '' : `${signed(Math.round((v - p) * 10) / 10)}`.replace('-', '−'); };
+    const sgVal = (k) => (sg.holes ? sgPer18(sg.by[k]) : null);
+    const sgText = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`);
+    const sgTile = (k) => tile(`sg-${k}`, sgText(sgVal(k)), 'Strokes gained', 'per 18, against a tour pro');
+    const approachRows = ex.approach.map((b) => ({ ...b, pct: b.shots ? Math.round((100 * b.green) / b.shots) : null,
+      prox: b.prox.length ? b.prox.reduce((x, y) => x + y, 0) / b.prox.length : null }));
+    const approachShots = approachRows.reduce((x, b) => x + b.shots, 0);
+
     root.innerHTML = `
-    <section class="page">
+    <section class="page stats-page">
       <header class="page-head"><h1>Stats</h1>
         <div class="seg small" role="group" aria-label="Rounds included">
           ${[[5, 'Last 5'], [10, 'Last 10'], [0, 'All']].map(([v, t]) => `<button data-range="${v}" class="${range === v ? 'on' : ''}">${t}</button>`).join('')}
         </div>
         <p class="sub">${items.length} ${items.length === 1 ? 'round' : 'rounds'}, ${holes} holes</p>
       </header>
+      <nav class="stat-nav" aria-label="Stat categories">
+        ${GROUPS.map(([id, label]) => `<button data-jump="${id}">${label}</button>`).join('')}
+      </nav>
+      <p class="note tap-hint">Tap a stat to see how it has changed over these rounds.</p>
 
+      <h2 class="grp-title" id="grp-scoring">Scoring</h2>
       <button class="hc-card" data-metric="hcDiff">
         <div class="hc-num">${hc.index != null ? `<b>${hc.index.toFixed(1)}</b><span>Handicap estimate</span>`
           : hc.usable ? `<b>${hc.diffs.at(-1).toFixed(1)}</b><span>Latest differential</span>` : '<b class="none">–</b><span>Handicap estimate</span>'}</div>
@@ -163,29 +190,87 @@ export async function statsView(root) {
       </button>
       ${hcMissing}${hcNine}${hcRemoved}
 
-      <h2>Score to par, per 18</h2>
+      <h3>Score to par, per 18</h3>
       <svg class="trend tappable" data-metric="toPar" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score to par by round">
         <line x1="0" x2="${W}" y1="${y(base)}" y2="${y(base)}" class="axis"/>${bars}
         <text x="${W - 3}" y="12" class="axis-t end">${axisText(hi)}</text><text x="${W - 3}" y="${H - 4}" class="axis-t end">${axisText(lo)}</text>
       </svg>
-
-      <p class="note tap-hint">Tap a stat to see how it has changed over these rounds.</p>
       <div class="tiles">
-        <button class="tile" data-metric="toPar"><b>${signed(Math.round(per18(sum((r) => r.toPar))))}</b><span>Avg to par</span><small>per 18 holes</small></button>
-        <button class="tile" data-metric="fairways"><b>${ratio(sum((r) => r.fairwaysHit), sum((r) => r.fairwayChances))}</b><span>Fairways</span><small>L ${fw.left} · R ${fw.right} · Short ${fw.short}</small></button>
-        <button class="tile" data-metric="gir"><b>${ratio(sum((r) => r.gir), sum((r) => r.girChances))}</b><span>Greens in reg.</span></button>
-        <button class="tile" data-metric="putts"><b>${one(perPuttHole(sum((r) => r.putts)))}</b><span>Putts</span><small>per 18</small></button>
-        <button class="tile" data-metric="threePutts"><b>${one(perPuttHole(sum((r) => r.threePutts)))}</b><span>3-putts</span><small>per 18</small></button>
-        <button class="tile" data-metric="scrambling"><b>${ratio(sum((r) => r.scrambles), sum((r) => r.scrambleChances))}</b><span>Scrambling</span></button>
-        <button class="tile" data-metric="sand"><b>${ratio(sum((r) => r.sandSaves), sum((r) => r.sandChances))}</b><span>Sand saves</span></button>
-        <button class="tile" data-metric="penalties"><b>${one(per18(sum((r) => r.penalties)))}</b><span>Penalties</span><small>per 18</small></button>
-        <button class="tile" data-metric="parAvg"><b>${one(parAvg(3))} · ${one(parAvg(4))} · ${one(parAvg(5))}</b><span>Avg on par 3 · 4 · 5</span></button>
-        <button class="tile" data-metric="driving"><b>${avgOf((r) => r.drivingDistance) ? `${m(avgOf((r) => r.drivingDistance))} m` : '–'}</b><span>Driving distance</span></button>
-        <button class="tile" data-metric="proximity"><b>${avgOf((r) => r.proximity) != null ? `${m(avgOf((r) => r.proximity))} m` : '–'}</b><span>Approach proximity</span></button>
-        <button class="tile" data-metric="puttLeave"><b>${m1(putting.leave)}</b><span>First putt left</span><small>${putting.leaveHoles ? `from the hole, ${putting.leaveHoles} missed first putt${putting.leaveHoles === 1 ? '' : 's'}` : 'set putts on the green'}</small></button>
+        ${tile('toPar', signed(Math.round(per18(sum((r) => r.toPar)))), 'Avg to par', 'per 18 holes')}
+        ${tile('scoreAvg', one(per18(sum((r) => r.score))), 'Scoring average', 'strokes per 18 holes')}
+        ${bestRound ? `<a class="tile" href="#/round/${bestRound.round.id}/card"><b>${bestRound.r.score}</b><span>Best 18</span><small>${signed(bestRound.r.toPar)} · ${esc(bestRound.course.name)} · ${fmtDate(bestRound.round.date)}</small></a>`
+          : '<div class="tile"><b>–</b><span>Best 18</span><small>needs a full 18-hole round</small></div>'}
+        ${tile('parAvg', `${one(parAvg(3))} · ${one(parAvg(4))} · ${one(parAvg(5))}`, 'Par 3 · 4 · 5', [3, 4, 5].map(parTo).filter(Boolean).length ? `average score, to par ${[3, 4, 5].map((p) => parTo(p) || '–').join(' · ')}` : 'average score')}
+        ${tile('bounceBack', rateText(ex.bounce), 'Bounce back', ex.bounce.of ? `par or better after a bogey+, ${ex.bounce.made} of ${ex.bounce.of}` : 'par or better after a bogey+')}
+        ${tile('penalties', one(per18(sum((r) => r.penalties))), 'Penalties', 'per 18')}
+      </div>
+      <h3>Score mix, per 18</h3>
+      <button class="score-mix tappable" data-metric="scoreMix">${[['birdie', 'Birdie+'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Double+']]
+        .map(([k, label]) => `<span class="${k}"><b>${one(mix18(k))}</b>${label}</span>`).join('')}</button>
+
+      <h3>Where you gain and lose strokes</h3>
+      ${sg.holes ? `
+      <div class="sg-chart" role="table" aria-label="Strokes gained per round by area against a tour pro">${sgBars}
+        <div class="sg-axis"><span></span><span class="sg-axis-mid">${zero === 100 ? '<i>← Strokes lost</i><i>0</i>' : zero === 0 ? '<i>0</i><i>Strokes gained →</i>' : '<i>Lost</i><i>0</i><i>Gained</i>'}</span><span></span></div>
+      </div>
+      <p class="note">Per round, against a PGA Tour player from the same spots (Broadie baseline), so every area will show a loss. Compare the areas with each other: the biggest bar is where you give away the most. ${worst ? `Biggest gap: <b>${worst.label}</b> (${Math.abs(worst.v).toFixed(1)} per round). Closest to tour: <b>${best.label}</b>.` : ''}
+        Putting uses your first putt length from the putt tray, otherwise an estimate from where your ball sat on the green.</p>`
+        : '<p class="empty">Strokes gained needs finished holes with a green set and every shot marked.</p>'}
+
+      <h2 class="grp-title" id="grp-tee">Off the tee</h2>
+      <div class="tiles">
+        ${tile('fairways', ratio(sum((r) => r.fairwaysHit), sum((r) => r.fairwayChances)), 'Fairways', `L ${fw.left} · R ${fw.right} · Short ${fw.short}`)}
+        ${tile('driving', avgOf((r) => r.drivingDistance) ? `${m(avgOf((r) => r.drivingDistance))} m` : '–', 'Driving distance', 'average, par 4s and 5s')}
+        ${tile('longestDrive', ex.longestDrive ? `${m(ex.longestDrive)} m` : '–', 'Longest drive')}
+        ${tile('girAfterTee', rates([ex.girFromFairway, ex.girFromMiss]), 'GIR after the tee shot', 'fairway hit · fairway missed')}
+        ${sgTile('tee')}
       </div>
 
-      <h2>Putting</h2>
+      <h2 class="grp-title" id="grp-approach">Approach</h2>
+      <div class="tiles">
+        ${tile('gir', ratio(sum((r) => r.gir), sum((r) => r.girChances)), 'Greens in reg.')}
+        ${tile('girByPar', rates([3, 4, 5].map((p) => ex.girByPar[p])), 'GIR, par 3 · 4 · 5')}
+        ${tile('proximity', avgOf((r) => r.proximity) != null ? `${m(avgOf((r) => r.proximity))} m` : '–', 'Approach proximity', 'first putt length')}
+        ${tile('approachGreen', approaches ? `${Math.round((100 * hits) / approaches)}%` : '–', 'Approaches on the green', approaches ? `${hits} of ${approaches}` : '')}
+        ${sgTile('approach')}
+      </div>
+      <h3>By distance</h3>
+      ${approachShots ? `
+      <table class="putt-table">
+        <thead><tr><th>Hit from</th><th>Shots</th><th>On green</th><th>First putt</th></tr></thead>
+        <tbody>${approachRows.map((b) => `
+          <tr${b.shots ? '' : ' class="none"'}><th>${b.label}</th><td>${b.shots}</td><td>${b.pct == null ? '–' : `${b.pct}%`}</td><td>${b.prox == null ? '–' : `${b.prox.toFixed(1)} m`}</td></tr>`).join('')}
+        </tbody>
+      </table>
+      <p class="note">Shots aimed at the green from 40 m or more, by how far from the green they were hit. <b>First putt</b> is the average first putt length after greens hit from that distance.</p>`
+        : '<p class="empty">Needs shots marked with a green set on the hole.</p>'}
+      <h3>Approach misses</h3>
+      ${approaches ? `
+      <div class="miss-grid tappable" data-metric="approach" role="table" aria-label="Where approach shots finished: ${hits} on the green, ${misses} missed">${missGrid}</div>
+      <p class="miss-note">${topMiss ? `Most common miss: <b>${cap(topMiss[0])}</b>, ${topMiss[1]} of ${approaches} approaches.` : 'Every approach found the green.'}
+        Shots aimed at the green, seen from where each was hit, so long is past the flag and left is left of your line. Tap the grid to see the trend.</p>`
+        : '<p class="empty">No approaches recorded yet. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>'}
+
+      <h2 class="grp-title" id="grp-short">Short game</h2>
+      <div class="tiles">
+        ${tile('scrambling', ratio(sum((r) => r.scrambles), sum((r) => r.scrambleChances)), 'Scrambling', 'par or better after missing the green')}
+        ${tile('sand', ratio(sum((r) => r.sandSaves), sum((r) => r.sandChances)), 'Sand saves')}
+        ${tile('chipOnePutt', rateText(ex.chipOnePutt), 'Chip and one-putt', ex.chipOnePutt.of ? `${ex.chipOnePutt.made} of ${ex.chipOnePutt.of} holes with a chip` : 'holes with a chip')}
+        ${tile('chips', one(per18(sum((r) => r.chips))), 'Chips & pitches', 'per 18')}
+        ${tile('chipsPerMiss', ex.missedGreens ? (ex.chipsMissed / ex.missedGreens).toFixed(2) : '–', 'Chips per missed green')}
+        ${sgTile('around')}
+      </div>
+
+      <h2 class="grp-title" id="grp-putting">Putting</h2>
+      <div class="tiles">
+        ${tile('putts', one(perPuttHole(sum((r) => r.putts))), 'Putts', 'per 18')}
+        ${tile('puttsPerGir', ex.girHoles ? (ex.girPutts / ex.girHoles).toFixed(2) : '–', 'Putts per GIR')}
+        ${tile('onePutts', one(perPutt18(ex.onePutts)), '1-putts', 'per 18')}
+        ${tile('threePutts', one(perPuttHole(sum((r) => r.threePutts))), '3-putts', 'per 18')}
+        ${tile('puttLeave', m1(putting.leave), 'First putt left', putting.leaveHoles ? `from the hole, ${putting.leaveHoles} missed first putt${putting.leaveHoles === 1 ? '' : 's'}` : 'set putts on the green')}
+        ${sgTile('putting')}
+      </div>
+      <h3>By first putt length</h3>
       ${putting.total.holes ? `
       <div class="putt-sum">
         <span><b>${m1(putting.leave)}</b>First putt left from the hole</span>
@@ -202,30 +287,15 @@ export async function statsView(root) {
       <p class="note">By how far your first putt was from the hole. <b>Left</b> is how close the first putt finished when it missed (from where you hit the second putt). Both come from <b>Putts on the green</b> on the hole screen; drag the pin to the hole and the second putt to where it was played. GPS is good to about 2–3 m, so short distances are rough.</p>`
         : `<p class="empty">Putting by distance needs first putt lengths. Open <b>Putts on the green</b> on the hole screen, put the pin where the hole was and check your putts.</p>`}
 
-      <h2>Strokes gained</h2>
-      ${sg.holes ? `
-      <div class="sg-chart" role="table" aria-label="Strokes gained per round by area against a tour pro">${sgBars}
-        <div class="sg-axis"><span></span><span class="sg-axis-mid">${zero === 100 ? '<i>← Strokes lost</i><i>0</i>' : zero === 0 ? '<i>0</i><i>Strokes gained →</i>' : '<i>Lost</i><i>0</i><i>Gained</i>'}</span><span></span></div>
-      </div>
-      <p class="note">Per round, against a PGA Tour player from the same spots (Broadie baseline), so every area will show a loss. Compare the areas with each other: the biggest bar is where you give away the most. ${worst ? `Biggest gap: <b>${worst.label}</b> (${Math.abs(worst.v).toFixed(1)} per round). Closest to tour: <b>${best.label}</b>.` : ''}
-        Putting uses your first putt length from the putt tray, otherwise an estimate from where your ball sat on the green.</p>`
-        : '<p class="empty">Strokes gained needs finished holes with a green set and every shot marked.</p>'}
-
-      <h2>Clubs to work on</h2>
+      <h2 class="grp-title" id="grp-clubs">Clubs</h2>
+      <h3>Clubs to work on</h3>
       ${workOn.length ? `
       <ol class="work-list">${workOn.map((c) => `<li><b>${esc(c.club)}</b><span>${why(c)}</span><small>${c.count} shots</small></li>`).join('')}</ol>
       ${strongest ? `<p class="note">Strongest club: <b>${esc(strongest.club)}</b>, ${strongest.perShot >= 0 ? 'gaining' : 'losing only'} ${Math.abs(strongest.perShot).toFixed(2)} per shot.</p>` : ''}
       <p class="note">Ranked by strokes lost per shot against the same tour baseline, for clubs with 3 or more shots. Your average across all clubs is ${Math.abs(avgPerShot).toFixed(2)} lost per shot.</p>`
         : `<p class="empty">${sg.shots.some((x) => x.club) ? 'Not enough shots per club yet. Clubs need 3 or more tagged shots.' : 'Tag the club on your shots (tap a shot on the hole screen) to see which clubs cost you the most.'}</p>`}
 
-      <h2>Approach misses</h2>
-      ${approaches ? `
-      <div class="miss-grid tappable" data-metric="approach" role="table" aria-label="Where approach shots finished: ${hits} on the green, ${misses} missed">${missGrid}</div>
-      <p class="miss-note">${topMiss ? `Most common miss: <b>${cap(topMiss[0])}</b>, ${topMiss[1]} of ${approaches} approaches.` : 'Every approach found the green.'}
-        Shots aimed at the green, seen from where each was hit, so long is past the flag and left is left of your line. Tap the grid to see the trend.</p>`
-        : '<p class="empty">No approaches recorded yet. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>'}
-
-      <h2>Club distances</h2>
+      <h3>Club distances</h3>
       ${clubs.length ? `<p class="club-key"><span><i class="ck-box"></i>middle half of shots</span><span><i class="ck-avg"></i>average</span><span>lowest and highest shots at each end</span></p>
         <ul class="club-list">${clubs.map(clubRow).join('')}</ul>
         <p class="note">Tap a club for its distances over time and to leave shots out (a layup or punch-out, say). Mishits and penalty shots are always left out. Set a shot's club by tapping it on the hole screen.</p>`
@@ -281,6 +351,8 @@ export async function statsView(root) {
   }
 
   root.addEventListener('click', async (e) => {
+    const j = e.target.closest('[data-jump]');
+    if (j) { root.querySelector(`#grp-${j.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     const t = e.target.closest('[data-metric]');
     if (t) { openTrend(t.dataset.metric); return; }
     const c = e.target.closest('[data-club]');

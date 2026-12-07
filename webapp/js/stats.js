@@ -307,6 +307,83 @@ export function puttingByDistance(holes) {
   };
 }
 
+// ---------- more stats for the Stats page ----------
+// Approach shot distance bands (metres from the green when hit). Inside 40 m
+// counts as short game.
+export const APPROACH_BANDS = [[40, 80, '40–80 m'], [80, 120, '80–120 m'], [120, 160, '120–160 m'], [160, Infinity, '160 m+']];
+export const SHORT_GAME_RANGE = 40;
+
+// Pooled stats over rounds. `rounds` is an array of each round's derived holes
+// (deriveRound(...).holes, in play order), kept apart so bounce-backs don't
+// run from one round into the next. Counts come with what they're out of, so
+// the page can show rates and the trend sheets can work one round at a time.
+export function extraStats(rounds) {
+  const played = rounds.flatMap((hs) => hs.filter((h) => h.complete));
+  const out = {
+    holes: played.length,
+    mix: { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0 },
+    bounce: { made: 0, of: 0 },
+    onePutts: 0, puttHoles: 0,
+    girPutts: 0, girHoles: 0,
+    girByPar: { 3: { hit: 0, of: 0 }, 4: { hit: 0, of: 0 }, 5: { hit: 0, of: 0 } },
+    girFromFairway: { hit: 0, of: 0 }, girFromMiss: { hit: 0, of: 0 },
+    longestDrive: null,
+    chipsMissed: 0, missedGreens: 0,
+    chipOnePutt: { made: 0, of: 0 },
+    approach: APPROACH_BANDS.map(([lo, hi, label]) => ({ lo, hi, label, shots: 0, green: 0, prox: [] })),
+  };
+  for (const hs of rounds) {
+    hs.forEach((h, i) => {
+      if (!h.complete) return;
+      const tp = h.toPar;
+      if (tp != null) out.mix[tp <= -2 ? 'eagle' : tp === -1 ? 'birdie' : tp === 0 ? 'par' : tp === 1 ? 'bogey' : 'double'] += 1;
+      // Bounce back: a bogey or worse, then par or better on the next hole.
+      const next = hs[i + 1];
+      if (tp != null && tp >= 1 && next?.complete && next.toPar != null) {
+        out.bounce.of += 1;
+        if (next.toPar <= 0) out.bounce.made += 1;
+      }
+    });
+  }
+  for (const h of played) {
+    if (h.putts != null) { out.puttHoles += 1; if (h.putts === 1) out.onePutts += 1; }
+    if (h.gir) { out.girHoles += 1; out.girPutts += h.putts ?? 0; }
+    if (h.gir != null && out.girByPar[h.par]) {
+      out.girByPar[h.par].of += 1;
+      if (h.gir) out.girByPar[h.par].hit += 1;
+    }
+    if (h.par >= 4 && h.fairway && h.gir != null) {
+      const g = h.fairway === 'hit' ? out.girFromFairway : out.girFromMiss;
+      g.of += 1;
+      if (h.gir) g.hit += 1;
+    }
+    if (h.gir === false) { out.missedGreens += 1; out.chipsMissed += h.chips ?? 0; }
+    // Chipped (or pitched) on and holed in one putt or fewer.
+    if ((h.chips ?? 0) > 0 && h.putts != null) {
+      out.chipOnePutt.of += 1;
+      if (h.putts <= 1) out.chipOnePutt.made += 1;
+    }
+    for (const s of h.shots) {
+      if (s.isTee && h.par >= 4 && s.dist && s.endKind === 'shot' && !s.penalty && !s.mishit && !s.noDist) {
+        out.longestDrive = Math.max(out.longestDrive ?? 0, s.dist);
+      }
+      // Approaches: aimed at the green from 40 m or more out.
+      if (s.targetKind !== 'green' || !h.green) continue;
+      const from = distance(s.start, h.green);
+      const band = out.approach.find((b) => from >= b.lo && from < b.hi);
+      if (!band) continue;
+      band.shots += 1;
+      if (s.onGreen) {
+        band.green += 1;
+        if (s.isLast && h.proximity != null) band.prox.push(h.proximity);
+      }
+    }
+  }
+  return out;
+}
+
+export const rate = (c) => (c.of ? (100 * (c.hit ?? c.made)) / c.of : null);
+
 // Club distances across many derived holes: median and IQR, mishits and left-out shots excluded.
 // Shots with a club and a real measured distance (putts and green-centre guesses aren't).
 export const hasClubDistance = (s) => !!(s.club && s.dist && s.club !== 'Putter' && s.endKind !== 'green-centre');

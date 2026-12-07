@@ -3,7 +3,7 @@
 // to show (no fairway chances, no putts entered…). Values are per 18 holes
 // where a count would otherwise favour longer rounds.
 import { sgSummary, CATEGORIES } from './sg.js';
-import { countsForDistance } from './stats.js';
+import { countsForDistance, extraStats, rate } from './stats.js';
 
 const pct = (a, b) => (b ? (100 * a) / b : null);
 const per18 = (v, holes) => (holes ? (v / holes) * 18 : null);
@@ -11,6 +11,10 @@ const parAvg = (r, p) => {
   const hs = r.holes.filter((h) => h.complete && h.par === p);
   return hs.length ? hs.reduce((a, h) => a + h.score, 0) / hs.length : null;
 };
+// The round's extra stats (bounce backs, one-putts…), worked out once per round.
+const extras = new WeakMap();
+const ex = (x) => { if (!extras.has(x.r)) extras.set(x.r, extraStats([x.r.holes])); return extras.get(x.r); };
+const mix18 = (k) => (x) => { const e = ex(x); return e.holes ? per18(e.mix[k] + (k === 'birdie' ? e.mix.eagle : 0), e.holes) : null; };
 const sgRound = (x) => sgSummary(x.r.holes.map((dh) => [dh, x.round.holes?.[dh.hole]]));
 
 // better: which way is good ('down' = lower is better). fmt: value -> text.
@@ -41,6 +45,29 @@ export const METRICS = {
     value: (x) => x.r.proximity ?? null },
   puttLeave: { label: 'First putt left', sub: 'how close a missed first putt finished, from the putt tray', unit: ' m', better: 'down', fmt: oneMFmt, min: 0, minSpan: 2,
     value: (x) => x.r.puttLeave ?? null },
+  scoreAvg: { label: 'Scoring average', sub: 'strokes per 18 holes', better: 'down', fmt: oneFmt,
+    value: (x) => (x.r.holesPlayed ? per18(x.r.score, x.r.holesPlayed) : null) },
+  approachGreen: { label: 'Approaches on the green', sub: 'shots aimed at the green that finished on it', unit: '%', better: 'up', fmt: pctFmt, min: 0, max: 100,
+    value: (x) => approachSplit(x.r)?.green ?? null },
+  scoreMix: { label: 'Score mix', sub: 'holes per 18', better: null, fmt: oneFmt, min: 0,
+    series: [['Birdie or better', mix18('birdie')], ['Par', mix18('par')], ['Bogey', mix18('bogey')], ['Double bogey or worse', mix18('double')]] },
+  bounceBack: { label: 'Bounce back', sub: 'par or better straight after a bogey or worse', unit: '%', better: 'up', fmt: pctFmt, min: 0, max: 100,
+    value: (x) => rate(ex(x).bounce) },
+  longestDrive: { label: 'Longest drive', unit: ' m', better: 'up', fmt: mFmt, value: (x) => ex(x).longestDrive },
+  girAfterTee: { label: 'Greens in reg. after the tee shot', sub: 'par 4s and 5s, after hitting or missing the fairway', unit: '%', better: 'up', fmt: pctFmt, min: 0, max: 100,
+    series: [['Hit', (x) => rate(ex(x).girFromFairway)], ['Missed', (x) => rate(ex(x).girFromMiss)]] },
+  girByPar: { label: 'Greens in reg. by par', unit: '%', better: 'up', fmt: pctFmt, min: 0, max: 100,
+    series: [3, 4, 5].map((p) => [`Par ${p}`, (x) => rate(ex(x).girByPar[p])]) },
+  chips: { label: 'Chips & pitches', sub: 'per 18 holes', better: 'down', fmt: oneFmt, min: 0,
+    value: (x) => per18(x.r.chips, x.r.holesPlayed) },
+  chipsPerMiss: { label: 'Chips per missed green', better: 'down', fmt: (v) => (v == null ? '–' : v.toFixed(2)), min: 0,
+    value: (x) => { const e = ex(x); return e.missedGreens ? e.chipsMissed / e.missedGreens : null; } },
+  chipOnePutt: { label: 'Chip and one-putt', sub: 'holes with a chip finished in one putt or fewer', unit: '%', better: 'up', fmt: pctFmt, min: 0, max: 100,
+    value: (x) => rate(ex(x).chipOnePutt) },
+  onePutts: { label: '1-putts', sub: 'per 18 holes', better: 'up', fmt: oneFmt, min: 0,
+    value: (x) => { const e = ex(x); return per18(e.onePutts, e.puttHoles); } },
+  puttsPerGir: { label: 'Putts per green in reg.', better: 'down', fmt: (v) => (v == null ? '–' : v.toFixed(2)),
+    value: (x) => { const e = ex(x); return e.girHoles ? e.girPutts / e.girHoles : null; } },
   ...Object.fromEntries(CATEGORIES.map(([k, label]) => [`sg-${k}`, {
     label: `Strokes gained: ${label}`, sub: 'per 18 holes, against a tour pro', better: 'up', fmt: signedOne, zero: true,
     value: (x) => { const s = sgRound(x); return s.holes ? per18(s.by[k], s.holes) : null; },

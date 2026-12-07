@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 7 Dec: the Stats page is grouped into Scoring, Off the tee, Approach, Short game, Putting and Clubs.
 - 7 Dec: putting stats (first putt left, by first putt length) on the Stats page.
 - 7 Dec: the putt tray is always on the hole screen; first putt length comes from the tray (the length buttons are gone), plus how close the first putt finished.
 - 6 Dec: a round's stats can be compared with Trent's average over all, the last 10 or the last 5 other rounds: green better than average, red worse, blue the same.
@@ -20,6 +21,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.12.0 (7 Dec): Stats page in categories (Scoring, Off the tee, Approach, Short game, Putting, Clubs) with a sticky bar to jump between them. New stats: scoring average, best 18, bounce back, score mix per 18, longest drive, GIR after fairway hit/missed, GIR by par, approaches on the green (tile), approaches by distance band, chip and one-putt, chips per missed green, putts per GIR, 1-putts, a strokes gained tile in each area. Pooled in `extraStats` (stats.js, tests in `extrastats.test.mjs`); each new tile has a trend (trends.js).
 - App 0.11.2 (7 Dec): putting stats on the Stats page: *First putt left* tile with its trend, and a *Putting* section (leave, inside 1 m / outside 2 m, table by first putt length with putts per hole, 1- and 3-putt rates and leave). `puttingByDistance` in stats.js.
 - App 0.11.1 (7 Dec): putt tray always on the hole screen (*Putts on the green*, under the putt count); first putt length buttons removed, length from the tray; how close the first putt finished (`firstPuttLeave`, CSV `first_putt_left_m`); tray list shows each putt's distance from the hole.
 - App 0.11.0 (7 Dec): putt tray. Each green's putts on the green preview, numbered, with lines to the next and to the pin and lengths in metres; drag putts and the pin, tap to add or remove, Undo. In round review and on the hole screen once you've left the green. Saved as `holes[n].puttLine`; beta rounds start from the felt putts (copied in at sync until edited), others from On green + the count. Editing sets putts and first putt length (first putt to the pin) and makes them the player's. Details in [short-game.md](short-game.md#putt-review).
@@ -59,6 +61,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - Rounds 15, 20 and 23 Nov have motion tracks in the 26 Nov export but no backup/CSV yet (no putt labels).
 
 ## Next
+
+- Trent: try the grouped Stats page (0.12.0): checklist in the handover.
 
 - Trent: try round vs average (0.10.3): checklist in the handover.
 

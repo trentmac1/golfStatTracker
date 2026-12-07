@@ -136,6 +136,17 @@ export function firstPuttLength(tray) {
   return round1(distance(p, tray.pin));
 }
 
+// How close the first putt finished to the hole: from where the second putt
+// was played to the pin. 0 for a one-putt (holed); null with no putts, or
+// when the second putt has no position (drag it to where it was played).
+export function firstPuttLeave(tray) {
+  if (!tray.putts.length) return null;
+  if (tray.putts.length === 1) return 0;
+  const p = tray.putts[1];
+  if (!placed(p) || !tray.pin) return null;
+  return round1(distance(p, tray.pin));
+}
+
 // ---------- edits (each returns a new tray) ----------
 const copy = (t) => ({ ...t, pin: t.pin ? ll(t.pin) : null, putts: t.putts.map((p) => ({ ...p })) });
 
@@ -185,7 +196,8 @@ export function addEstimate(tray) {
 const saveable = (p) => ({ lat: placed(p) ? p.lat : null, lon: placed(p) ? p.lon : null, source: p.source ?? 'estimate', ...(p.id ? { id: p.id } : {}) });
 
 // An edited tray onto the hole: it's saved (pin fixed where it is), the putt
-// count is the tray's, and the first putt length comes from it. From now on
+// count is the tray's, and the first putt length and how close it finished
+// (firstPuttLeave) come from it. From now on
 // both are the player's: puttsAuto goes and sync leaves them alone.
 export function applyTrayEdit(hs, tray) {
   hs.puttLine = { pin: tray.pin ? ll(tray.pin) : null, putts: tray.putts.map(saveable), edited: true };
@@ -194,6 +206,7 @@ export function applyTrayEdit(hs, tray) {
   const fp = firstPuttLength(tray);
   if (tray.putts.length === 0) hs.firstPutt = null;
   else if (fp != null) hs.firstPutt = fp;
+  hs.firstPuttLeave = firstPuttLeave(tray);
   return hs;
 }
 
@@ -205,6 +218,8 @@ export function keepTrayInStep(hs) {
   const before = hs.puttLine.putts.length;
   if (before === want) return false;
   hs.puttLine = { ...hs.puttLine, putts: fitPutts(hs.puttLine.putts, want).map(saveable) };
+  // An edited tray's pin is saved, so its leave still adds up.
+  if (hs.puttLine.edited) hs.firstPuttLeave = firstPuttLeave({ pin: hs.puttLine.pin, putts: hs.puttLine.putts });
   return true;
 }
 
@@ -237,7 +252,9 @@ export function mergeImportedRound(have, incoming) {
     const inc = out.holes[n];
     if (!hs?.puttLine || !inc || inc.puttLine) continue;
     if ((inc.putts ?? null) !== (hs.putts ?? null)) continue;
-    out.holes[n] = { ...inc, puttLine: hs.puttLine, ...(hs.puttLine.edited && hs.firstPutt != null && inc.firstPutt == null ? { firstPutt: hs.firstPutt } : {}) };
+    out.holes[n] = { ...inc, puttLine: hs.puttLine,
+      ...(hs.puttLine.edited && hs.firstPutt != null && inc.firstPutt == null ? { firstPutt: hs.firstPutt } : {}),
+      ...(hs.puttLine.edited && hs.firstPuttLeave != null && inc.firstPuttLeave == null ? { firstPuttLeave: hs.firstPuttLeave } : {}) };
     if (hs.puttLine.edited) delete out.holes[n].puttsAuto;
   }
   return out;

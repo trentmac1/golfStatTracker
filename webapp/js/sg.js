@@ -8,8 +8,8 @@
 //   tee shot uses the fairway result (Left/Right = rough); a hole's bunker count
 //   goes to its last shots from inside 45 m; anything else unknown uses the
 //   average of fairway and rough.
-// - First putt length is the optional "1st putt" entry; without it, it's
-//   estimated from where the ball sat on the green (On green) to the centre.
+// - First putt length comes from the putt tray (first putt to the pin, once
+//   edited); without it, it's estimated from where the ball sat on the green (On green) to the centre.
 import { distance } from './geo.js';
 
 const M_TO_YD = 1.0936133;

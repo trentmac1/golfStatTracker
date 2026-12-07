@@ -14,8 +14,6 @@ import { markEdited } from '../coursemerge.js';
 import { mountPuttTray, traySummary } from './putttray.js';
 import { keepTrayInStep, greenCentre } from '../puttline.js';
 
-// First putt length buckets (metres stored at the bucket's middle).
-const FIRST_PUTT = [[0.6, '<1'], [1.5, '1–2'], [3, '2–4'], [5, '4–6'], [8, '6–10'], [12, '10–15'], [18, '15+']];
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
 const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
 
@@ -416,17 +414,10 @@ export async function holeView(root, { roundId, hole }) {
           ${[0, 1, 2, 3, 4].map((p) => `<button data-a="putts" data-v="${p}" class="${h.putts === p || (p === 4 && (h.putts ?? 0) > 4) ? (h.puttsAuto ? 'auto' : 'on') : ''}">${p === 4 && (h.putts ?? 0) > 4 ? h.putts : p}${p === 4 ? '+' : ''}</button>`).join('')}
         </div>
       </div>
-      ${leftGreen() && greenCentre(ch()) ? `
+      ${greenCentre(ch()) ? `
       <button class="tray-row" data-a="tray">
-        <span><b>Putts on the green</b><small>${esc(traySummary(h, ch()))}</small></span><i>Show ›</i>
+        <span><b>Putts on the green</b><small>${esc(traySummary(h, ch()))}</small></span><i>${(h.putts ?? 0) > 0 ? 'Edit ›' : 'Add ›'}</i>
       </button>` : ''}
-      ${(h.putts ?? 0) > 0 ? `
-      <div class="stat-block">
-        <span class="sb-label">First putt length ${h.firstPutt && !FIRST_PUTT.some(([v]) => v === h.firstPutt) ? `<small>(${h.firstPutt} m from the putt tray)</small>` : '<small>(optional, for putting and approach stats)</small>'}</span>
-        <div class="seg fp" role="group" aria-label="First putt length in metres">
-          ${FIRST_PUTT.map(([v, t]) => `<button data-a="fp" data-v="${v}" class="${h.firstPutt === v ? 'on' : ''}">${t}</button>`).join('')}
-        </div>
-      </div>` : ''}
       ${par >= 4 ? `
       <div class="stat-block">
         <span class="sb-label">Tee shot${d.fairwayAuto ? ' <small>(from target)</small>' : ''}</span>
@@ -447,16 +438,7 @@ export async function holeView(root, { roundId, hole }) {
   }
 
   // ---------- putt tray ----------
-  // Once play has left this green: a later hole has been reached, or the
-  // round is finished. Before that it would only be in the way.
-  function leftGreen() {
-    if (round.finishedAt) return true;
-    const later = (k) => order.indexOf(k) > pos;
-    return (round.holeLog ?? []).some((e) => later(e.hole))
-      || shots.some((s) => later(s.hole))
-      || Object.entries(round.holes ?? {}).some(([k, x]) => later(Number(k)) && (x.putts != null || x.score != null));
-  }
-
+  // Always on the hole screen, so putts can be set as you finish the hole.
   function openTray() {
     let t = null;
     sheet('<div class="putt-tray" id="ptsheet"></div><div class="sheet-row"><button class="btn primary" data-g="close">Done</button></div>', (el, close) => {
@@ -778,10 +760,6 @@ export async function holeView(root, { roundId, hole }) {
       else h.putts = h.putts === v ? null : v;
       delete h.puttsAuto;          // the player's now: sync leaves it alone
       keepTrayInStep(h);           // a saved putt tray gains or loses its last putt
-      vibrate(); await save();
-    } else if (a === 'fp') {
-      const v = Number(b.dataset.v);
-      h.firstPutt = h.firstPutt === v ? null : v;
       vibrate(); await save();
     } else if (a === 'fw') { h.fairway = h.fairway === b.dataset.v ? null : b.dataset.v; vibrate(); await save(); }
     else if (a === 'inc' || a === 'dec') {

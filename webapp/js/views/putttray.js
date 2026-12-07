@@ -6,7 +6,7 @@ import { distance } from '../geo.js';
 import { greenRadius, emptyHoleStat, holeLabel } from '../stats.js';
 import { esc, vibrate } from '../ui.js';
 import { greenSvg, viewPoint } from './green.js';
-import { trayFor, displaySpots, puttLengths, firstPuttLength, movePutt, movePin, removePutt, addPutt, addEstimate, applyTrayEdit, greenCentre } from '../puttline.js';
+import { trayFor, displaySpots, puttLengths, firstPuttLength, firstPuttLeave, movePutt, movePin, removePutt, addPutt, addEstimate, applyTrayEdit, greenCentre } from '../puttline.js';
 import { CREDITS } from '../greens.js';
 
 const HIT_PX = 28;      // a putt or the pin answers to a touch this close (thumb-sized)
@@ -42,8 +42,9 @@ const SOURCE = { tracker: 'from the tracker', player: 'yours', estimate: 'estima
 export function traySummary(hs, ch) {
   const t = trayFor(hs, ch);
   if (!t.putts.length) return 'No putts recorded';
-  const fp = firstPuttLength(t);
-  return `${t.putts.length} putt${t.putts.length === 1 ? '' : 's'}${fp != null ? ` · first ${fp < 10 ? fp.toFixed(1) : Math.round(fp)} m` : ''}${t.edited ? '' : t.saved ? ' · from the tracker' : ''}`;
+  const fp = firstPuttLength(t), lv = firstPuttLeave(t);
+  const mm = (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)} m`;
+  return `${t.putts.length} putt${t.putts.length === 1 ? '' : 's'}${fp != null ? ` · first ${mm(fp)}` : ''}${lv ? `, left ${mm(lv)}` : lv === 0 && fp != null ? ', holed' : ''}${t.edited ? '' : t.saved ? ' · from the tracker' : ' · estimate'}`;
 }
 
 // Draws the tray into el and handles editing. round.holes[hole] is changed in
@@ -121,19 +122,22 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
 
   function drawText() {
     const spots = displaySpots(tray, from);
-    const lens = puttLengths(tray, spots);
     el.querySelector('.pt-sum').textContent = traySummary(hs(), ch);
-    el.querySelector('.pt-msg').textContent = tray.putts.length ? '' : 'No putts recorded. Tap the green where you putted from to add one, or use Add a putt.';
+    const lv = firstPuttLeave(tray);
+    el.querySelector('.pt-msg').textContent = !tray.putts.length ? 'No putts recorded. Tap the green where you putted from to add one, or use Add a putt.'
+      : tray.putts.length > 1 && lv == null ? 'Drag putt 2 to where your first putt finished to see how close it got.' : '';
     el.querySelector('.pt-list').innerHTML = tray.putts.map((p, i) => {
+      // Each putt's distance from the hole (the lines on the green show how far each one went).
       const src = !spots[i]?.placed ? 'estimate, no position' : SOURCE[p.source] ?? p.source;
-      return `<li><b>${i + 1}</b> ${fmt(lens[i])}${i === tray.putts.length - 1 ? ' to the pin' : ''} <small>${src}</small></li>`;
+      const out = spots[i] && tray.pin ? { m: distance(spots[i], tray.pin), approx: !spots[i].placed } : null;
+      return `<li><b>${i + 1}</b> ${fmt(out)} out <small>${src}</small></li>`;
     }).join('');
     el.querySelector('[data-pt="undo"]').disabled = !undo.length;
   }
 
   async function commit(next) {
     const h = hs();
-    undo.push({ puttLine: h.puttLine ?? null, putts: h.putts, puttsAuto: h.puttsAuto, firstPutt: h.firstPutt });
+    undo.push({ puttLine: h.puttLine ?? null, putts: h.putts, puttsAuto: h.puttsAuto, firstPutt: h.firstPutt, firstPuttLeave: h.firstPuttLeave });
     applyTrayEdit(h, next);
     tray = trayFor(h, ch);
     vibrate();
@@ -149,6 +153,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     h.putts = s.putts;
     if (s.puttsAuto) h.puttsAuto = true; else delete h.puttsAuto;
     h.firstPutt = s.firstPutt;
+    h.firstPuttLeave = s.firstPuttLeave;
     tray = trayFor(h, ch);
     draw(); drawText();
     await save?.();

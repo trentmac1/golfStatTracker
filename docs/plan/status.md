@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 7 Dec: the putt tray is always on the hole screen; first putt length comes from the tray (the length buttons are gone), plus how close the first putt finished.
 - 6 Dec: a round's stats can be compared with Trent's average over all, the last 10 or the last 5 other rounds: green better than average, red worse, blue the same.
 - 4 Dec: the home screen shows the home course (chosen under Courses), or the nearest course when none is set, with Start round, Start a round at another course and that course's stats (nines, best/worst holes with previews and shots, highlights, lowest rounds).
 - 16 Oct: full swings automatic; chips and putts by button or in the app. 22 Oct: automatic chips and putts wanted ([short-game.md](short-game.md)).
@@ -18,6 +19,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.11.1 (7 Dec): putt tray always on the hole screen (*Putts on the green*, under the putt count); first putt length buttons removed, length from the tray; how close the first putt finished (`firstPuttLeave`, CSV `first_putt_left_m`); tray list shows each putt's distance from the hole.
 - App 0.11.0 (7 Dec): putt tray. Each green's putts on the green preview, numbered, with lines to the next and to the pin and lengths in metres; drag putts and the pin, tap to add or remove, Undo. In round review and on the hole screen once you've left the green. Saved as `holes[n].puttLine`; beta rounds start from the felt putts (copied in at sync until edited), others from On green + the count. Editing sets putts and first putt length (first putt to the pin) and makes them the player's. Details in [short-game.md](short-game.md#putt-review).
 - App 0.10.6 (6 Dec): space below the score-to-par chart's bars so its bottom number isn't covered.
 - App 0.10.5 (6 Dec, on main): the Stats page's score-to-par chart no longer mirrors its scale around par. The axis runs from 3 below the lowest round to just above the highest; bars grow from par when it's on the chart, else from the bottom.
@@ -64,7 +66,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.
 - Trent: update the course server on the Pi for app 0.9.5 search.
-- Trent: try the putt tray (0.11.0): checklist in the handover. Feedback wanted on the 1 m pin step and whether first putt length should be to the pin (as built) or to the next putt.
+- Trent: try the putt tray (0.11.1): checklist in the handover. Feedback wanted on the 1 m pin step and whether first putt length should be to the pin (as built) or to the next putt.
 - Claude: check tap-ins now appear as candidates and tune the tap-in rule on real ones.
 - Optional: outdoor practice recording of tap-ins.
 - Possible: battery % recorded at each sync, warning at round start.

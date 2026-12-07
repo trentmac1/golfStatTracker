@@ -175,16 +175,18 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
     threePutt = (putts ?? 0) >= 3;
   }
 
-  // Approach proximity: the hole's first putt length, whenever one was entered
-  // and the hole was putted (whatever came before it).
+  // Approach proximity: the hole's first putt length (from the putt tray, or
+  // a length entered before 0.11.1), whenever the hole was putted (whatever came before it).
   const proximity = hs.firstPutt && (putts ?? 0) > 0 ? hs.firstPutt : null;
+  // How close the first putt finished (from the putt tray): 0 when holed.
+  const puttLeave = (putts ?? 0) > 0 && hs.firstPuttLeave != null ? hs.firstPuttLeave : null;
 
   return {
     hole: courseHole?.n, par, green, radius, shots: out, putts, score, started, complete,
     toPar: score != null ? score - par : null,
     fairway, fairwayAuto, gir, scramble, upDownChance, sandSave, threePutt,
     chips: hs.chips ?? 0, bunker: hs.bunker ?? 0, penalties: hs.penalties ?? 0,
-    proximity, greenPos: hs.greenPos,
+    proximity, puttLeave, greenPos: hs.greenPos,
   };
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromLocal, toLocal, distance } from '../js/geo.js';
 import {
-  trayFor, defaultPin, displaySpots, puttLengths, firstPuttLength, applyTrayEdit, keepTrayInStep, syncPuttLine,
+  trayFor, defaultPin, displaySpots, puttLengths, firstPuttLength, firstPuttLeave, applyTrayEdit, keepTrayInStep, syncPuttLine,
   movePutt, movePin, removePutt, addPutt, addEstimate, mergeImportedRound, PIN_STEP_M,
 } from '../js/puttline.js';
 import { planTrackerShots, applyShortGame } from '../js/trackerround.js';
@@ -197,4 +197,28 @@ test('backup round trip carries the tray; older backups load and never lose it',
   assert.equal(mergeImportedRound(round, other).holes[1].puttLine, undefined);
   // A backup from before trays: the tray is built from the count.
   assert.equal(trayFor(old.holes[1], h1).putts.length, 2);
+});
+
+test('how close the first putt finished: from the second putt to the pin', () => {
+  // Two putts: first from 9 m, finished 1.5 m away.
+  let t = trayFor({ putts: 2, greenPos: at(0, 341) }, h1);
+  t = movePin(movePutt(t, 1, at(0, 348.5)), at(0, 350));
+  assert.equal(firstPuttLeave(t), 1.5);
+  const hs = {};
+  applyTrayEdit(hs, t);
+  assert.equal(hs.firstPutt, 9);
+  assert.equal(hs.firstPuttLeave, 1.5);
+  assert.equal(deriveHole(h1, hs, []).puttLeave, 1.5);
+  // One-putt: holed. No putts: nothing.
+  assert.equal(firstPuttLeave(removePutt(t, 1)), 0);
+  assert.equal(firstPuttLeave(removePutt(removePutt(t, 1), 0)), null);
+  // The second putt with no position (the tap-in the tracker can't feel): unknown until it's placed.
+  const hs2 = { putts: 2, puttsAuto: true };
+  syncPuttLine(hs2, [{ ...at(0, 342) }]);
+  assert.equal(firstPuttLeave(trayFor(hs2, h1)), null);
+  // The count stepper keeps it in step on an edited tray.
+  hs.putts = 1; keepTrayInStep(hs);
+  assert.equal(hs.firstPuttLeave, 0);
+  hs.putts = 2; keepTrayInStep(hs);
+  assert.equal(hs.firstPuttLeave, null);
 });

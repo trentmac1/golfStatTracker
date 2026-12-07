@@ -242,7 +242,6 @@ body[data-view="full"] .tabbar { display: none; }
 .seg button.auto { background: #dfe9dc; }
 .seg.putts button.auto { outline: 2px dashed var(--turf); outline-offset: -4px; color: var(--turf-deep); font-weight: 800; }
 .seg.fw button { font-size: 20px; }
-.seg.fp button { font-size: 17px; min-height: 46px; padding: 0 2px; }
 .sb-label small { font-weight: 400; }
 .seg.small { margin-top: 10px; }
 .seg.small button { min-height: 40px; font-size: 18px; }

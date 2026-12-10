@@ -6,7 +6,7 @@ import { distance } from '../geo.js';
 import { greenRadius, emptyHoleStat, holeLabel } from '../stats.js';
 import { esc, vibrate } from '../ui.js';
 import { greenSvg, viewPoint } from './green.js';
-import { trayFor, displaySpots, puttLengths, firstPuttLength, firstPuttLeave, movePutt, movePin, removePutt, addPutt, addEstimate, applyTrayEdit, greenCentre } from '../puttline.js';
+import { trayFor, displaySpots, puttLengths, firstPuttLength, firstPuttLeave, firstPuttLong, movePutt, movePin, removePutt, addPutt, addEstimate, applyTrayEdit, greenCentre } from '../puttline.js';
 import { CREDITS } from '../greens.js';
 
 const HIT_PX = 28;      // a putt or the pin answers to a touch this close (thumb-sized)
@@ -43,9 +43,9 @@ const SOURCE = { tracker: 'from the tracker', player: 'yours', estimate: 'estima
 export function traySummary(hs, ch) {
   const t = trayFor(hs, ch);
   if (!t.putts.length) return 'No putts recorded';
-  const fp = firstPuttLength(t), lv = firstPuttLeave(t);
+  const fp = firstPuttLength(t), lv = firstPuttLeave(t), lg = firstPuttLong(t);
   const mm = (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)} m`;
-  return `${t.putts.length} putt${t.putts.length === 1 ? '' : 's'}${fp != null ? ` · first ${mm(fp)}` : ''}${lv ? `, left ${mm(lv)}` : lv === 0 && fp != null ? ', holed' : ''}${t.edited ? '' : t.saved ? ' · from the tracker' : ' · estimate'}`;
+  return `${t.putts.length} putt${t.putts.length === 1 ? '' : 's'}${fp != null ? ` · first ${mm(fp)}` : ''}${lv ? `, left ${mm(lv)}${lg == null ? '' : lg < 0 ? ' short' : ' long'}` : lv === 0 && fp != null ? ', holed' : ''}${t.edited ? '' : t.saved ? ' · from the tracker' : ' · estimate'}`;
 }
 
 // Draws the tray into el and handles editing. round.holes[hole] is changed in
@@ -155,7 +155,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
 
   async function commit(next) {
     const h = hs();
-    undo.push({ puttLine: h.puttLine ?? null, putts: h.putts, puttsAuto: h.puttsAuto, firstPutt: h.firstPutt, firstPuttLeave: h.firstPuttLeave });
+    undo.push({ puttLine: h.puttLine ?? null, putts: h.putts, puttsAuto: h.puttsAuto, firstPutt: h.firstPutt, firstPuttLeave: h.firstPuttLeave, firstPuttLong: h.firstPuttLong });
     applyTrayEdit(h, next);
     tray = trayFor(h, ch);
     vibrate();
@@ -172,6 +172,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     if (s.puttsAuto) h.puttsAuto = true; else delete h.puttsAuto;
     h.firstPutt = s.firstPutt;
     h.firstPuttLeave = s.firstPuttLeave;
+    h.firstPuttLong = s.firstPuttLong;
     tray = trayFor(h, ch);
     draw(); drawText();
     await save?.();

@@ -8,7 +8,7 @@ const cell = (v) => {
 };
 const row = (arr) => arr.map(cell).join(',');
 
-const HOLE_COLS = ['date', 'course', 'round_id', 'hole', 'par', 'score', 'to_par', 'putts', 'chips', 'bunker', 'penalties', 'fairway', 'gir', 'scramble', 'sand_save', 'proximity_m', 'first_putt_left_m'];
+const HOLE_COLS = ['date', 'course', 'round_id', 'hole', 'par', 'score', 'to_par', 'putts', 'chips', 'bunker', 'penalties', 'fairway', 'gir', 'scramble', 'sand_save', 'proximity_m', 'first_putt_left_m', 'first_putt_long_m'];
 const SHOT_COLS = ['date', 'course', 'round_id', 'hole', 'shot', 'club', 'lie', 'distance_m', 'result', 'long_m', 'right_m', 'penalty', 'mishit', 'source', 'lat', 'lon', 'accuracy_m', 'time'];
 
 function roundRows(course, round, shots) {
@@ -16,7 +16,7 @@ function roundRows(course, round, shots) {
   const date = round.date.slice(0, 10);
   const holes = r.holes.filter((h) => h.started).map((h) => row([
     date, course.name, round.id, holeLabel(h.hole), h.par, h.score, h.toPar, h.putts, h.chips, h.bunker, h.penalties,
-    h.par >= 4 ? h.fairway : '', h.gir, h.scramble, h.sandSave, h.proximity, h.puttLeave,
+    h.par >= 4 ? h.fairway : '', h.gir, h.scramble, h.sandSave, h.proximity, h.puttLeave, h.puttLong,
   ]));
   const shotRows = r.holes.flatMap((h) => h.shots.map((s) => row([
     date, course.name, round.id, holeLabel(h.hole), s.index + 1, s.club, s.lie, s.dist, s.result, s.miss?.long, s.miss?.right,

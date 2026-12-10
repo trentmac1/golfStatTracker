@@ -315,3 +315,37 @@ test('a double press of the button marks the pin', async () => {
   assert.ok(near(trayFor(old, h1).pin, at(0, 348)));
   assert.deepEqual(pinMarks(course3, r3, [], []), {});
 });
+
+test('first putts short or long', async () => {
+  const { firstPuttLong } = await import('../js/puttline.js');
+  const { shortLong, puttingByDistance } = await import('../js/stats.js');
+  // From 9 m out, straight at the pin: stopped 1.5 m short, or ran 1 m past (and a bit right).
+  const pin = at(0, 350);
+  const short = { pin, putts: [{ ...at(0, 341), source: 'player' }, { ...at(0, 348.5), source: 'player' }] };
+  const long = { pin, putts: [{ ...at(0, 341), source: 'player' }, { ...at(0.4, 351), source: 'player' }] };
+  assert.equal(firstPuttLong(short), -1.5);
+  assert.equal(firstPuttLong(long), 1);
+  assert.equal(firstPuttLong({ pin, putts: [short.putts[0]] }), null);                       // one-putt
+  assert.equal(firstPuttLong({ pin, putts: [short.putts[0], { lat: null, lon: null, source: 'estimate' }] }), null);
+  // Saved with the edit, kept in step, undone with the count.
+  const hs = {};
+  applyTrayEdit(hs, short);
+  assert.equal(hs.firstPuttLong, -1.5);
+  hs.putts = 1; keepTrayInStep(hs);
+  assert.equal(hs.firstPuttLong, null);
+  // The stats.
+  const H = (putts, firstPutt, firstPuttLong) => deriveHole(h1, { putts, firstPutt, firstPuttLeave: Math.abs(firstPuttLong ?? 0), firstPuttLong }, []);
+  const holes = [H(2, 9, -1.5), H(2, 4, -0.5), H(3, 14, 2), H(1, 3, null), H(2, 6, null)];
+  const sl = shortLong(holes);
+  assert.deepEqual([sl.puttMisses, sl.puttShort, sl.puttLongN, sl.puttShortPct, sl.puttLongPct], [3, 2, 1, 67, 33]);
+  assert.equal(sl.puttShortBy, 1);
+  assert.equal(sl.puttLongBy, 2);
+  const p = puttingByDistance(holes);
+  assert.equal(p.puttShortPct, 67);
+  assert.equal(p.bands.find((b) => b.label === '12 m+').shortPct, 0);
+  assert.equal(p.bands.find((b) => b.label === '7–12 m').shortPct, 100);
+  const { deriveRound } = await import('../js/stats.js');
+  const { METRICS } = await import('../js/trends.js');
+  const r = deriveRound({ holes: [h1, h2] }, { holeList: [1, 2], holes: { 1: { putts: 2, firstPuttLong: -1 }, 2: { putts: 2, firstPuttLong: 0.5 } } }, []);
+  assert.equal(METRICS.puttShort.value({ r }), 50);
+});

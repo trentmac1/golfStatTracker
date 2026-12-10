@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 10 Dec: Stats page shows whether missed first putts finish short or long.
 - 10 Dec: the pin is marked by a double press of the tracker's button when taking the ball out (app only). Automatic hole-out detection later, tuned on those presses.
 - 7 Dec: the Stats page is grouped into Scoring, Off the tee, Approach, Short game, Putting and Clubs.
 - 7 Dec: putting stats (first putt left, by first putt length) on the Stats page.
@@ -22,6 +23,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.12.3 (10 Dec): first putts short or long. `firstPuttLong` from the putt tray (along the line to the pin, negative short); Stats page Putting tile with trend, short/long bar with average distances, *Short* column by first putt length; CSV `first_putt_long_m`.
 - App 0.12.2 (10 Dec): pin from a double press. The tracker's double-press labels (firmware 0.4.0+) become the hole's pin at sync (`pinMarks`/`applyPinMark`, `holes[n].pinMark`), in any tracker round; the putt tray uses it, an edited tray takes it unless the player placed the pin. Double presses no longer label swings or count as chip/putt presses.
 - App 0.12.1 (10 Dec): zoom on the putt tray: pinch, + / − and *Whole green*, one-finger pan when zoomed; markers keep their size on screen for finer placement.
 - App 0.12.0 (7 Dec): Stats page in categories (Scoring, Off the tee, Approach, Short game, Putting, Clubs) with a sticky bar to jump between them. New stats: scoring average, best 18, bounce back, score mix per 18, longest drive, GIR after fairway hit/missed, GIR by par, approaches on the green (tile), approaches by distance band, chip and one-putt, chips per missed green, putts per GIR, 1-putts, a strokes gained tile in each area. Pooled in `extraStats` (stats.js, tests in `extrastats.test.mjs`); each new tile has a trend (trends.js).

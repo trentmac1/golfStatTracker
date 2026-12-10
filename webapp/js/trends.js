@@ -43,6 +43,8 @@ export const METRICS = {
     value: (x) => x.r.drivingDistance ?? null },
   proximity: { label: 'Approach proximity', sub: 'average first putt length', unit: ' m', better: 'down', fmt: mFmt, min: 0,
     value: (x) => x.r.proximity ?? null },
+  puttShort: { label: 'First putts left short', sub: 'share of missed first putts that finished short of the hole', unit: '%', better: 'down', fmt: pctFmt, min: 0, max: 100,
+    value: (x) => x.r.puttShortPct ?? null },
   puttLeave: { label: 'First putt left', sub: 'how close a missed first putt finished, from the putt tray', unit: ' m', better: 'down', fmt: oneMFmt, min: 0, minSpan: 2,
     value: (x) => x.r.puttLeave ?? null },
   scoreAvg: { label: 'Scoring average', sub: 'strokes per 18 holes', better: 'down', fmt: oneFmt,

@@ -861,7 +861,7 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .putt-sum span { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; font-size: 13px; color: var(--muted); line-height: 1.25; }
 .putt-sum b { display: block; font: 700 26px/1.1 var(--num); color: var(--ink); margin-bottom: 2px; }
 .putt-table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--card); border-radius: var(--r); overflow: hidden; }
-.putt-table th, .putt-table td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.putt-table th, .putt-table td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .putt-table th:first-child { text-align: left; white-space: nowrap; }
 .putt-table thead th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .putt-table tfoot th, .putt-table tfoot td { font-weight: 700; border-bottom: none; }
@@ -888,3 +888,12 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .pt-pin.guess .pt-flag { opacity: .6; }
 .pt-pinnote { margin: 4px 0; font-size: 15px; color: var(--muted); }
 .pt-pinnote b { color: var(--ink); }
+/* First putts short or long (0.12.3). */
+.sl-wrap { margin: 0 0 12px; }
+.sl-bar { display: flex; height: 30px; border-radius: 10px; overflow: hidden; background: var(--line); }
+.sl-bar i { display: flex; align-items: center; justify-content: center; font: 700 15px/1 var(--num); font-style: normal; color: #fff; min-width: 34px; }
+.sl-bar i.s { background: var(--blue); }
+.sl-bar i.l { background: var(--red); }
+.sl-key { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 14px; color: var(--muted); }
+.sl-key span:last-child { text-align: right; }
+.sl-key b { color: var(--ink); }

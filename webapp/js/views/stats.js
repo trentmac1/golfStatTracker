@@ -268,6 +268,7 @@ export async function statsView(root) {
         ${tile('onePutts', one(perPutt18(ex.onePutts)), '1-putts', 'per 18')}
         ${tile('threePutts', one(perPuttHole(sum((r) => r.threePutts))), '3-putts', 'per 18')}
         ${tile('puttLeave', m1(putting.leave), 'First putt left', putting.leaveHoles ? `from the hole, ${putting.leaveHoles} missed first putt${putting.leaveHoles === 1 ? '' : 's'}` : 'set putts on the green')}
+        ${tile('puttShort', putting.puttMisses ? `${putting.puttShortPct}% short` : '–', 'First putts short or long', putting.puttMisses ? `${putting.puttLongPct}% long · of ${putting.puttMisses} missed` : 'set putts on the green')}
         ${sgTile('putting')}
       </div>
       <h3>By first putt length</h3>
@@ -277,14 +278,19 @@ export async function statsView(root) {
         <span><b>${pc(putting.leaveInside1)}</b>Left inside 1 m</span>
         <span><b>${pc(putting.leaveOutside2)}</b>Left outside 2 m</span>
       </div>
+      ${putting.puttMisses ? `
+      <div class="sl-wrap tappable" data-metric="puttShort" role="img" aria-label="Missed first putts: ${putting.puttShortPct}% short, ${putting.puttLongPct}% long">
+        <div class="sl-bar">${putting.puttShort ? `<i class="s" style="flex:${putting.puttShort}">${putting.puttShortPct}%</i>` : ''}${putting.puttLongN ? `<i class="l" style="flex:${putting.puttLongN}">${putting.puttLongPct}%</i>` : ''}</div>
+        <div class="sl-key"><span><b>Short</b> ${putting.puttShort}${putting.puttShortBy != null ? ` · by ${m1(putting.puttShortBy)} on average` : ''}</span><span><b>Long</b> ${putting.puttLongN}${putting.puttLongBy != null ? ` · by ${m1(putting.puttLongBy)} on average` : ''}</span></div>
+      </div>` : ''}
       <table class="putt-table">
-        <thead><tr><th>First putt</th><th>Holes</th><th>Putts</th><th>1-putt</th><th>3-putt</th><th>Left</th></tr></thead>
+        <thead><tr><th>First putt</th><th>Holes</th><th>Putts</th><th>1-putt</th><th>3-putt</th><th>Left</th><th>Short</th></tr></thead>
         <tbody>${putting.bands.map((b) => `
-          <tr${b.holes ? '' : ' class="none"'}><th>${b.label}</th><td>${b.holes}</td><td>${b.holes ? b.puttsPerHole.toFixed(2) : '–'}</td><td>${pc(b.onePuttPct)}</td><td>${pc(b.threePuttPct)}</td><td>${m1(b.leave)}</td></tr>`).join('')}
+          <tr${b.holes ? '' : ' class="none"'}><th>${b.label}</th><td>${b.holes}</td><td>${b.holes ? b.puttsPerHole.toFixed(2) : '–'}</td><td>${pc(b.onePuttPct)}</td><td>${pc(b.threePuttPct)}</td><td>${m1(b.leave)}</td><td>${pc(b.shortPct)}</td></tr>`).join('')}
         </tbody>
-        <tfoot><tr><th>All</th><td>${putting.total.holes}</td><td>${putting.total.puttsPerHole.toFixed(2)}</td><td>${pc(putting.total.onePuttPct)}</td><td>${pc(putting.total.threePuttPct)}</td><td>${m1(putting.total.leave)}</td></tr></tfoot>
+        <tfoot><tr><th>All</th><td>${putting.total.holes}</td><td>${putting.total.puttsPerHole.toFixed(2)}</td><td>${pc(putting.total.onePuttPct)}</td><td>${pc(putting.total.threePuttPct)}</td><td>${m1(putting.total.leave)}</td><td>${pc(putting.total.shortPct)}</td></tr></tfoot>
       </table>
-      <p class="note">By how far your first putt was from the hole. <b>Left</b> is how close the first putt finished when it missed (from where you hit the second putt). Both come from <b>Putts on the green</b> on the hole screen; drag the pin to the hole and the second putt to where it was played. GPS is good to about 2–3 m, so short distances are rough.</p>`
+      <p class="note">By how far your first putt was from the hole. <b>Left</b> is how close the first putt finished when it missed (from where you hit the second putt); <b>Short</b> is the share of those misses that stopped short of the hole rather than going past, measured along the line from the first putt to the pin. Both come from <b>Putts on the green</b> on the hole screen; drag the pin to the hole and the second putt to where it was played. GPS is good to about 2–3 m, so short distances are rough.</p>`
         : `<p class="empty">Putting by distance needs first putt lengths. Open <b>Putts on the green</b> on the hole screen, put the pin where the hole was and check your putts.</p>`}
 
       <h2 class="grp-title" id="grp-clubs">Clubs</h2>

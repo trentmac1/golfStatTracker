@@ -18,7 +18,7 @@
 //   firstPutt are theirs and sync never touches the tray.
 // Holes without a saved tray (rounds without the beta, or before any putt was
 // felt) get one built from the ball on the green and the putt count (trayFor).
-import { distance, toLocal, fromLocal } from './geo.js';
+import { distance, toLocal, fromLocal, miss } from './geo.js';
 
 export const PIN_STEP_M = 1;     // pin: this far past the last putt, towards the green centre
 export const NEAR_PIN_M = 1.2;   // putts with no position sit this far apart, short of the pin
@@ -155,6 +155,27 @@ export function firstPuttLeave(tray) {
   return round1(distance(p, tray.pin));
 }
 
+// Whether a missed first putt finished short of the hole or past it: metres
+// along the line from the first putt to the pin, negative short, positive
+// long (the plan's miss formula, as for approaches). null for a one-putt, or
+// when either putt has no position.
+export function firstPuttLong(tray) {
+  if (tray.putts.length < 2) return null;
+  const [a, b] = tray.putts;
+  if (!placed(a) || !placed(b) || !tray.pin) return null;
+  const m = miss(a, tray.pin, b);
+  return m ? round1(m.long) : null;
+}
+
+// The hole's putting figures from a tray: first putt length (left alone if
+// unknown), how close it finished and whether short or long.
+function setFigures(hs, tray) {
+  if (!tray.putts.length) hs.firstPutt = null;
+  else { const fp = firstPuttLength(tray); if (fp != null) hs.firstPutt = fp; }
+  hs.firstPuttLeave = firstPuttLeave(tray);
+  hs.firstPuttLong = firstPuttLong(tray);
+}
+
 // ---------- edits (each returns a new tray) ----------
 const copy = (t) => ({ ...t, pin: t.pin ? ll(t.pin) : null, putts: t.putts.map((p) => ({ ...p })) });
 
@@ -211,10 +232,7 @@ export function applyTrayEdit(hs, tray) {
   hs.puttLine = { pin: tray.pin ? ll(tray.pin) : null, pinSource: tray.pinSource ?? 'player', putts: tray.putts.map(saveable), edited: true };
   hs.putts = tray.putts.length;
   delete hs.puttsAuto;
-  const fp = firstPuttLength(tray);
-  if (tray.putts.length === 0) hs.firstPutt = null;
-  else if (fp != null) hs.firstPutt = fp;
-  hs.firstPuttLeave = firstPuttLeave(tray);
+  setFigures(hs, tray);
   return hs;
 }
 
@@ -227,7 +245,11 @@ export function keepTrayInStep(hs) {
   if (before === want) return false;
   hs.puttLine = { ...hs.puttLine, putts: fitPutts(hs.puttLine.putts, want).map(saveable) };
   // An edited tray's pin is saved, so its leave still adds up.
-  if (hs.puttLine.edited) hs.firstPuttLeave = firstPuttLeave({ pin: hs.puttLine.pin, putts: hs.puttLine.putts });
+  if (hs.puttLine.edited) {
+    const t = { pin: hs.puttLine.pin, putts: hs.puttLine.putts };
+    hs.firstPuttLeave = firstPuttLeave(t);
+    hs.firstPuttLong = firstPuttLong(t);
+  }
   return true;
 }
 
@@ -265,9 +287,7 @@ export function applyPinMark(hs, mark) {
     if (!line.pin || line.pin.lat !== next.lat || line.pin.lon !== next.lon || line.pinSource !== 'tracker') {
       line.pin = { lat: next.lat, lon: next.lon };
       line.pinSource = 'tracker';
-      const t = { pin: line.pin, putts: line.putts };
-      if (line.putts.length) { const fp = firstPuttLength(t); if (fp != null) hs.firstPutt = fp; }
-      hs.firstPuttLeave = firstPuttLeave(t);
+      setFigures(hs, { pin: line.pin, putts: line.putts });
       changed = true;
     }
   }
@@ -286,7 +306,8 @@ export function mergeImportedRound(have, incoming) {
     if ((inc.putts ?? null) !== (hs.putts ?? null)) continue;
     out.holes[n] = { ...inc, puttLine: hs.puttLine,
       ...(hs.puttLine.edited && hs.firstPutt != null && inc.firstPutt == null ? { firstPutt: hs.firstPutt } : {}),
-      ...(hs.puttLine.edited && hs.firstPuttLeave != null && inc.firstPuttLeave == null ? { firstPuttLeave: hs.firstPuttLeave } : {}) };
+      ...(hs.puttLine.edited && hs.firstPuttLeave != null && inc.firstPuttLeave == null ? { firstPuttLeave: hs.firstPuttLeave } : {}),
+      ...(hs.puttLine.edited && hs.firstPuttLong != null && inc.firstPuttLong == null ? { firstPuttLong: hs.firstPuttLong } : {}) };
     if (hs.puttLine.edited) delete out.holes[n].puttsAuto;
   }
   return out;

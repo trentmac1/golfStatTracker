@@ -180,13 +180,15 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
   const proximity = hs.firstPutt && (putts ?? 0) > 0 ? hs.firstPutt : null;
   // How close the first putt finished (from the putt tray): 0 when holed.
   const puttLeave = (putts ?? 0) > 0 && hs.firstPuttLeave != null ? hs.firstPuttLeave : null;
+  // ...and whether short (negative, metres) or past the hole: missed first putts only.
+  const puttLong = (putts ?? 0) >= 2 && hs.firstPuttLong != null ? hs.firstPuttLong : null;
 
   return {
     hole: courseHole?.n, par, green, radius, shots: out, putts, score, started, complete,
     toPar: score != null ? score - par : null,
     fairway, fairwayAuto, gir, scramble, upDownChance, sandSave, threePutt,
     chips: hs.chips ?? 0, bunker: hs.bunker ?? 0, penalties: hs.penalties ?? 0,
-    proximity, puttLeave, greenPos: hs.greenPos,
+    proximity, puttLeave, puttLong, greenPos: hs.greenPos,
   };
 }
 
@@ -263,6 +265,7 @@ export function deriveRound(course, round, shots) {
     proximity: prox.length ? prox.reduce((a, b) => a + b, 0) / prox.length : null,
     puttLeave: leaves.length ? leaves.reduce((a, h) => a + h.puttLeave, 0) / leaves.length : null,
     puttLeaveHoles: leaves.length,
+    ...shortLong(played),
     missCounts,
     approachHits,
     commonMiss: Object.entries(missCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
@@ -273,6 +276,16 @@ export function deriveRound(course, round, shots) {
 // Holes where the first putt missed and we know how close it finished (from
 // the putt tray): two or more putts and a leave recorded.
 export const missedFirstPutts = (holes) => holes.filter((h) => (h.putts ?? 0) >= 2 && h.puttLeave != null);
+
+// Missed first putts short of the hole or past it (from the putt tray):
+// how many of each, the share short and long, and how far on average.
+export function shortLong(holes) {
+  const m = holes.filter((h) => (h.putts ?? 0) >= 2 && h.puttLong != null);
+  const sh = m.filter((h) => h.puttLong < 0), lg = m.filter((h) => h.puttLong >= 0);
+  const avg = (a) => (a.length ? a.reduce((x, h) => x + Math.abs(h.puttLong), 0) / a.length : null);
+  return { puttMisses: m.length, puttShort: sh.length, puttLongN: lg.length, puttShortPct: pct(sh.length, m.length), puttLongPct: pct(lg.length, m.length),
+    puttShortBy: avg(sh), puttLongBy: avg(lg) };
+}
 
 // First putt length bands, in metres.
 export const PUTT_BANDS = [[0, 2, 'Under 2 m'], [2, 4, '2–4 m'], [4, 7, '4–7 m'], [7, 12, '7–12 m'], [12, Infinity, '12 m+']];
@@ -292,6 +305,7 @@ export function puttingByDistance(holes) {
       threePuttPct: pct(hs.filter((h) => h.putts >= 3).length, hs.length),
       leave: missed.length ? missed.reduce((a, h) => a + h.puttLeave, 0) / missed.length : null,
       leaveHoles: missed.length,
+      shortPct: shortLong(hs).puttShortPct,
     };
   };
   const bands = PUTT_BANDS.map(([lo, hi, label]) => row(putted.filter((h) => h.proximity >= lo && h.proximity < hi), label, lo, hi));
@@ -304,6 +318,7 @@ export function puttingByDistance(holes) {
     // Share of missed first putts left inside 1 m (a tap-in) and outside 2 m.
     leaveInside1: pct(allMissed.filter((h) => h.puttLeave < 1).length, allMissed.length),
     leaveOutside2: pct(allMissed.filter((h) => h.puttLeave > 2).length, allMissed.length),
+    ...shortLong(holes.filter((h) => h.complete)),
   };
 }
 

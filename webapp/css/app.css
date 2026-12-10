@@ -876,3 +876,10 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .stats-page .score-mix { grid-template-columns: repeat(4, 1fr); width: 100%; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .stats-page .tiles + h3 { margin-top: 18px; }
 .stats-page .tile.multi b { font-size: 25px; white-space: nowrap; }
+/* Putt tray zoom (0.12.1). */
+.pt-wrap { position: relative; }
+.pt-zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.pt-zoom button { min-width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.5); background: rgba(14,33,22,.75); color: #fff; font: 700 24px/1 var(--num); padding: 0 10px; }
+.pt-zoom button.fit { font: 600 14px/1 var(--body); }
+.pt-zoom button:disabled { opacity: .35; }
+.pt-zoom button[hidden] { display: none; }

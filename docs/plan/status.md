@@ -1,4 +1,4 @@
-# Status (updated 7 Dec 2026)
+# Status (updated 10 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -21,6 +21,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.12.1 (10 Dec): zoom on the putt tray: pinch, + / − and *Whole green*, one-finger pan when zoomed; markers keep their size on screen for finer placement.
 - App 0.12.0 (7 Dec): Stats page in categories (Scoring, Off the tee, Approach, Short game, Putting, Clubs) with a sticky bar to jump between them. New stats: scoring average, best 18, bounce back, score mix per 18, longest drive, GIR after fairway hit/missed, GIR by par, approaches on the green (tile), approaches by distance band, chip and one-putt, chips per missed green, putts per GIR, 1-putts, a strokes gained tile in each area. Pooled in `extraStats` (stats.js, tests in `extrastats.test.mjs`); each new tile has a trend (trends.js).
 - App 0.11.2 (7 Dec): putting stats on the Stats page: *First putt left* tile with its trend, and a *Putting* section (leave, inside 1 m / outside 2 m, table by first putt length with putts per hole, 1- and 3-putt rates and leave). `puttingByDistance` in stats.js.
 - App 0.11.1 (7 Dec): putt tray always on the hole screen (*Putts on the green*, under the putt count); first putt length buttons removed, length from the tray; how close the first putt finished (`firstPuttLeave`, CSV `first_putt_left_m`); tray list shows each putt's distance from the hole.

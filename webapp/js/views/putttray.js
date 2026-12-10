@@ -11,6 +11,7 @@ import { CREDITS } from '../greens.js';
 
 const HIT_PX = 28;      // a putt or the pin answers to a touch this close (thumb-sized)
 const MOVE_PX = 6;      // more than this and a touch is a drag, not a tap
+const MAX_ZOOM = 8;     // closest zoom: an eighth of the green's frame across
 
 // The hole's green to draw on: its own shape, or for a green with only a
 // point (Virginia), a plain circle of the green's size round it.
@@ -67,12 +68,22 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
   const g = greenSvg(g0.h, { from, include: [...spots0, tray.pin], overlay: true, id: `pt${hole}` });
   const vb = g.viewBox;
   const u = Math.max(vb.w, vb.h);            // sizes in drawing metres, relative to the frame
-  const R = u * 0.032, FS = u * 0.042;
+  // Zoom: the part of the frame on screen. Markers and labels keep their size
+  // on screen, so zooming in places them more finely.
+  const view = { s: 1, cx: vb.minX + vb.w / 2, cy: vb.minY + vb.h / 2 };
+  let R = u * 0.032, FS = u * 0.042;
   const f = (n) => n.toFixed(2);
+  let shown = tray;    // what's drawn (a drag in progress, or the tray)
 
   el.innerHTML = `
     <div class="pt-head"><h3>Putts on the green</h3><span class="pt-sum"></span></div>
-    <div class="pt-wrap gp-wrap">${g.svg}</div>
+    <div class="pt-wrap gp-wrap">${g.svg}
+      <div class="pt-zoom" role="group" aria-label="Zoom">
+        <button data-pt="zin" aria-label="Zoom in">+</button>
+        <button data-pt="zout" aria-label="Zoom out" disabled>−</button>
+        <button data-pt="zfit" class="fit" hidden>Whole green</button>
+      </div>
+    </div>
     <p class="pt-msg"></p>
     <ol class="pt-list"></ol>
     <div class="pt-bar">
@@ -80,13 +91,14 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       <button class="btn ghost small" data-pt="undo" disabled>Undo</button>
     </div>
     <p class="pt-key"><span><i class="pt-k trk"></i>from the tracker</span><span><i class="pt-k est"></i>estimate</span><span><i class="pt-k nopos"></i>no position (near the pin)</span><span><i class="pt-k you"></i>yours</span><span><i class="pt-k pin"></i>pin</span></p>
-    <p class="sheet-note">Drag a putt or the pin. Tap the green to add a putt where you putted from; tap a putt to remove it. Lengths are approximate: GPS is good to about 2–3 m.${g0.circle ? ' No outline on the map for this green, so it\'s drawn as a circle round its point.' : ''} ${g0.circle ? '' : esc(CREDITS)}</p>`;
+    <p class="sheet-note">Drag a putt or the pin. Tap the green to add a putt where you putted from; tap a putt to remove it. Pinch or use + to zoom in, and drag the green with one finger to move round it. Lengths are approximate: GPS is good to about 2–3 m.${g0.circle ? ' No outline on the map for this green, so it\'s drawn as a circle round its point.' : ''} ${g0.circle ? '' : esc(CREDITS)}</p>`;
   const svg = el.querySelector('svg');
   const layer = el.querySelector('.pt-layer');
   svg.classList.add('pt-svg');
   svg.setAttribute('aria-label', `Putts on green ${holeLabel(hole)}`);
 
   function draw(live = tray) {
+    shown = live;
     const spots = displaySpots(live, from);
     const lens = puttLengths(live, spots);
     const xy = spots.map((s) => (s ? g.toXY(s) : null));
@@ -159,6 +171,37 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     await save?.();
   }
 
+  // ---------- zoom ----------
+  function setView(s, cx, cy) {
+    s = Math.min(MAX_ZOOM, Math.max(1, s));
+    const w = vb.w / s, h = vb.h / s;
+    view.s = s;
+    view.cx = Math.min(vb.minX + vb.w - w / 2, Math.max(vb.minX + w / 2, cx));
+    view.cy = Math.min(vb.minY + vb.h - h / 2, Math.max(vb.minY + h / 2, cy));
+    svg.setAttribute('viewBox', `${f(view.cx - w / 2)} ${f(view.cy - h / 2)} ${f(w)} ${f(h)}`);
+    R = (u * 0.032) / s; FS = (u * 0.042) / s;
+    el.querySelector('[data-pt="zin"]').disabled = s >= MAX_ZOOM - 1e-6;
+    el.querySelector('[data-pt="zout"]').disabled = s <= 1 + 1e-6;
+    el.querySelector('[data-pt="zfit"]').hidden = s <= 1 + 1e-6;
+  }
+  // Zoom by k keeping the drawing point under (sx, sy) on screen where it is.
+  function zoomAt(k, sx, sy) {
+    const before = toSvg({ clientX: sx, clientY: sy });
+    setView(view.s * k, view.cx, view.cy);
+    const after = toSvg({ clientX: sx, clientY: sy });
+    if (before && after) setView(view.s, view.cx + before[0] - after[0], view.cy + before[1] - after[1]);
+    draw(shown);
+  }
+  // Zoom from the buttons: about the middle of the putts and pin, else the view's middle.
+  function zoomStep(k) {
+    const pts = [...displaySpots(tray, from), tray.pin].filter(Boolean).map((p) => g.toXY(p));
+    const inView = pts.filter(([x, y]) => Math.abs(x - view.cx) <= vb.w / view.s / 2 && Math.abs(y - view.cy) <= vb.h / view.s / 2);
+    const use = inView.length ? inView : pts;
+    const c = k > 1 && use.length ? [use.reduce((a, p) => a + p[0], 0) / use.length, use.reduce((a, p) => a + p[1], 0) / use.length] : [view.cx, view.cy];
+    setView(view.s * k, c[0], c[1]);
+    draw(shown);
+  }
+
   // ---------- touch ----------
   const toSvg = (e) => {
     const m = svg.getScreenCTM();
@@ -168,9 +211,26 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
   };
   const toScreen = ([x, y]) => { const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()); return [p.x, p.y]; };
   const clamp = ([x, y]) => [Math.min(vb.minX + vb.w, Math.max(vb.minX, x)), Math.min(vb.minY + vb.h, Math.max(vb.minY, y))];
+  const fingers = new Map();   // pointerId -> [clientX, clientY]
+  let pinch = null;            // { d0, s0, anchor }
+  let gesture = false;         // a pinch happened: nothing else until every finger is up
+  const mid = () => { const v = [...fingers.values()]; return [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2]; };
+  const spread = () => { const v = [...fingers.values()]; return Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]) || 1; };
 
   svg.addEventListener('pointerdown', (e) => {
-    if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    try { svg.setPointerCapture?.(e.pointerId); } catch { /* not a live pointer */ }
+    if (fingers.size === 2) {
+      // Two fingers: pinch to zoom. Whatever the first finger was doing stops.
+      drag = null; gesture = true;
+      const [mx, my] = mid();
+      pinch = { d0: spread(), s0: view.s, anchor: toSvg({ clientX: mx, clientY: my }) };
+      draw();
+      return;
+    }
+    if (fingers.size > 2 || drag || gesture) return;
     const at = toSvg(e);
     if (!at) return;
     e.preventDefault();
@@ -185,15 +245,33 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     }
     for (const c of cands) { const [sx, sy] = toScreen(c.p); c.d = Math.hypot(sx - e.clientX, sy - e.clientY); }
     const best = cands.filter((c) => c.d <= HIT_PX).sort((a, b) => a.d - b.d)[0] ?? null;
-    drag = { kind: best?.kind ?? 'empty', i: best?.i, x0: e.clientX, y0: e.clientY, moved: false, at };
-    svg.setPointerCapture?.(e.pointerId);
+    drag = { kind: best?.kind ?? 'empty', i: best?.i, x0: e.clientX, y0: e.clientY, moved: false, at, cx: view.cx, cy: view.cy, id: e.pointerId };
     if (best) draw();
   });
   svg.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!fingers.has(e.pointerId)) return;
     e.preventDefault();
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && fingers.size >= 2) {
+      const [mx, my] = mid();
+      setView(pinch.s0 * (spread() / pinch.d0), view.cx, view.cy);
+      const now = toSvg({ clientX: mx, clientY: my });
+      if (now && pinch.anchor) setView(view.s, view.cx + pinch.anchor[0] - now[0], view.cy + pinch.anchor[1] - now[1]);
+      draw(shown);
+      return;
+    }
+    if (!drag || e.pointerId !== drag.id) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > MOVE_PX) drag.moved = true;
-    if (!drag.moved || drag.kind === 'empty') return;
+    if (!drag.moved) return;
+    if (drag.kind === 'empty') {
+      // One finger on the green, zoomed in: move round it.
+      if (view.s > 1) {
+        const ppu = svg.getScreenCTM()?.a || 1;
+        setView(view.s, drag.cx - (e.clientX - drag.x0) / ppu, drag.cy - (e.clientY - drag.y0) / ppu);
+        draw(shown);
+      }
+      return;
+    }
     const at = toSvg(e);
     if (!at) return;
     drag.at = clamp(at);
@@ -201,7 +279,10 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     draw(drag.kind === 'pin' ? movePin(tray, p) : movePutt(tray, drag.i, p));
   });
   const end = async (e, cancelled = false) => {
-    if (!drag) return;
+    fingers.delete(e.pointerId);
+    if (fingers.size < 2) pinch = null;
+    if (!fingers.size) gesture = false;
+    if (!drag || e.pointerId !== drag.id) return;
     const d = drag;
     drag = null;
     if (cancelled) { draw(); return; }
@@ -213,6 +294,8 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
   };
   svg.addEventListener('pointerup', (e) => end(e));
   svg.addEventListener('pointercancel', (e) => end(e, true));
+  // A mouse or trackpad: the wheel zooms.
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
   // Safari: stop the page scrolling under a drag (touch-action covers the rest).
   svg.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
@@ -221,6 +304,9 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
     if (!b) return;
     if (b.dataset.pt === 'add') commit(addEstimate(tray));
     if (b.dataset.pt === 'undo') back();
+    if (b.dataset.pt === 'zin') zoomStep(2);
+    if (b.dataset.pt === 'zout') zoomStep(0.5);
+    if (b.dataset.pt === 'zfit') { setView(1, 0, 0); draw(shown); }
   });
 
   draw(); drawText();

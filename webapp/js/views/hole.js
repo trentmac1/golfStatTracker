@@ -408,6 +408,7 @@ export async function holeView(root, { roundId, hole }) {
     $('#hstats', root).innerHTML = `
       ${round.tracker && round.shortGame ? `<p class="trk-hint">Chips and putts from the tracker <b>(beta)</b>. A value with a dashed outline came from it: tap it to confirm, or tap the right one. It can't feel short tap-ins, so once you've left a green it allows for one (one putt felt counts as two). A wrong chip on the map can be deleted.</p>`
         : round.tracker ? `<p class="trk-hint">${pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole (your chips and putts). ` : ''}Enter chips and putts here after the hole.</p>` : ''}
+      ${round.tracker ? `<p class="trk-hint">Double press the tracker's button as you take the ball out of the hole to mark the pin.${h.pinMark ? ' <b>Pin marked on this hole.</b>' : ''}</p>` : ''}
       <div class="stat-block">
         <span class="sb-label">Putts</span>
         <div class="seg putts" role="group" aria-label="Putts">

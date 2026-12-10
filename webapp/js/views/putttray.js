@@ -85,6 +85,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       </div>
     </div>
     <p class="pt-msg"></p>
+    <p class="pt-pinnote"></p>
     <ol class="pt-list"></ol>
     <div class="pt-bar">
       <button class="btn ghost small" data-pt="add">Add a putt</button>
@@ -117,7 +118,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       out += `<text class="pt-len" x="${f(mx + ox)}" y="${f(my + oy + FS * 0.35)}" font-size="${f(FS)}" stroke-width="${f(FS * 0.28)}">${fmt(lens[i])}</text>`;
     });
     if (pin) {
-      out += `<g class="pt-pin${drag?.kind === 'pin' ? ' drag' : ''}"><path d="M${f(pin[0])},${f(pin[1])}V${f(pin[1] - R * 2.6)}" class="pt-pole"/><path d="M${f(pin[0])},${f(pin[1] - R * 2.6)}l${f(R * 1.5)},${f(R * 0.55)}l${f(-R * 1.5)},${f(R * 0.55)}Z" class="pt-flag"/><circle cx="${f(pin[0])}" cy="${f(pin[1])}" r="${f(R * 0.45)}" class="pt-hole"/></g>`;
+      out += `<g class="pt-pin${live.pinSource === 'tracker' ? ' trk' : live.pinSource === 'default' ? ' guess' : ''}${drag?.kind === 'pin' ? ' drag' : ''}"><path d="M${f(pin[0])},${f(pin[1])}V${f(pin[1] - R * 2.6)}" class="pt-pole"/><path d="M${f(pin[0])},${f(pin[1] - R * 2.6)}l${f(R * 1.5)},${f(R * 0.55)}l${f(-R * 1.5)},${f(R * 0.55)}Z" class="pt-flag"/><circle cx="${f(pin[0])}" cy="${f(pin[1])}" r="${f(R * 0.45)}" class="pt-hole"/></g>`;
     }
     // Putts on top, numbered, the first last so it's never hidden.
     for (let i = xy.length - 1; i >= 0; i--) {
@@ -145,6 +146,11 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       return `<li><b>${i + 1}</b> ${fmt(out)} out <small>${src}</small></li>`;
     }).join('');
     el.querySelector('[data-pt="undo"]').disabled = !undo.length;
+    el.querySelector('.pt-pinnote').innerHTML = tray.pinSource === 'tracker'
+      ? '<b>Pin</b> from your double press of the tracker\'s button. Drag it if it\'s off.'
+      : tray.pinSource === 'default'
+        ? `<b>Pin</b> is a guess: drag it to the hole.${round.tracker ? ' Next time, double press the tracker\'s button as you take the ball out and it\'s marked for you.' : ''}`
+        : '<b>Pin</b> placed by you.';
   }
 
   async function commit(next) {

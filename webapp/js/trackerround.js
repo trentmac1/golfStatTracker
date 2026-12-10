@@ -10,8 +10,8 @@ import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole } from './stats.js';
 import { pointInPolygon } from './greens.js';
-import { planShortGame, countChips, puttEstimate, strokeId } from './shortgame.js';
-import { syncPuttLine } from './puttline.js';
+import { planShortGame, countChips, puttEstimate, strokeId, greenPlace } from './shortgame.js';
+import { syncPuttLine, applyPinMark } from './puttline.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
 export const shotId = (logId, seq) => `trk-${(logId >>> 0).toString(16)}-${seq}`;
@@ -335,12 +335,51 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   for (const p of possible) p.hole = holeFor(course, round, p, p.time, played);
   possible.sort((a, b) => a.time - b.time);
 
+  // Single presses: chips and putts ("Enter them" rounds show the count).
+  // Double presses: holed out, the pin (pinMarks).
   const pressHoles = {};
   for (const p of presses) {
+    if (p.double) continue;
     const h = holeFor(course, round, p.pos, p.time * 1000, played);
     pressHoles[h] = (pressHoles[h] ?? 0) + 1;
   }
-  return { add, remove, presses: pressHoles, possible, shortGame };
+  return { add, remove, presses: pressHoles, possible, shortGame, pins: pinMarks(course, round, presses, played) };
+}
+
+// A double press of the button when taking the ball out of the hole marks the
+// pin (app 0.12.2; the tracker has written double presses since firmware
+// 0.4.0). It's the pin of the hole in play then, or, if the app had already
+// moved on, the hole before, whichever green it was pressed on or within
+// PIN_NEAR_M of (GPS is 2-3 m; a circle round a green point is only a guess).
+// The last one on a hole counts. Returns { hole: { lat, lon, time, id } }.
+export const PIN_NEAR_M = 8;
+export const pinId = (logId, seq) => `pin-${(logId >>> 0).toString(16)}-${seq}`;
+export function pinMarks(course, round, presses, played = []) {
+  const order = playOrder(course, round);
+  const out = {};
+  for (const p of presses) {
+    if (!p.double || !p.pos) continue;
+    const t = p.time * 1000;
+    const h = holeFor(course, round, p.pos, t, played);
+    const i = order.indexOf(h);
+    const hole = [h, order[i - 1]].filter((x) => x != null).find((x) => {
+      const g = greenPlace(roundHole(course, x), p.pos);
+      return g && (g.inside || g.edge <= PIN_NEAR_M);
+    });
+    if (hole == null) continue;
+    if (!out[hole] || out[hole].time <= t) out[hole] = { lat: p.pos.lat, lon: p.pos.lon, time: t, id: pinId(p.logId, p.seq) };
+  }
+  return out;
+}
+
+// Pin marks onto the round's holes. Returns true if anything changed.
+export function applyPins(round, pins) {
+  let changed = false;
+  for (const [h, mark] of Object.entries(pins ?? {})) {
+    const hs = (round.holes[h] ??= { putts: null, chips: 0, bunker: 0, penalties: 0, fairway: null, score: null, greenPos: null });
+    if (applyPinMark(hs, mark)) changed = true;
+  }
+  return changed;
 }
 
 // The beta's counts into the round's hole stats. A count the player set
@@ -393,8 +432,9 @@ export async function reconcileTrackerShots(round, course) {
     const reached = order.slice(0, order.indexOf(now) + 1);
     const finished = round.finishedAt ? reached : reached.slice(0, -1);
     holesChanged = applyShortGame(round, plan.shortGame, reached, finished);
-    if (holesChanged) await db.put('rounds', round);
   }
+  if (applyPins(round, plan.pins)) holesChanged = true;
+  if (holesChanged) await db.put('rounds', round);
   return { added: plan.add.length, removed: plan.remove.length, presses: plan.presses, possible: plan.possible,
     shortGame: plan.shortGame, holesChanged };
 }

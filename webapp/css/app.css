@@ -883,3 +883,8 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .pt-zoom button.fit { font: 600 14px/1 var(--body); }
 .pt-zoom button:disabled { opacity: .35; }
 .pt-zoom button[hidden] { display: none; }
+/* Pin from a double press (0.12.2): dashed like other tracker values; a guessed pin is fainter. */
+.pt-pin.trk .pt-hole { stroke: var(--flag); stroke-width: 2.5; stroke-dasharray: 3 2; }
+.pt-pin.guess .pt-flag { opacity: .6; }
+.pt-pinnote { margin: 4px 0; font-size: 15px; color: var(--muted); }
+.pt-pinnote b { color: var(--ink); }

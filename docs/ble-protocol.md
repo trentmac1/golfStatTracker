@@ -120,7 +120,7 @@ Every record starts with an 8-byte header and is a whole number of 4-byte words 
 
 **Session start / end** (kinds 2, 3; 32 bytes): context, trigger uint16, sound_gate uint16 (0 before firmware 0.3.0).
 
-**Label** (kind 5, 32 bytes), one per accepted short button press during a session. Since firmware 0.4.0 a press is decided 2.5 s after it: alone, it's a label; two within 0.7 s with nothing else within 2.5 s are one label with the double-press flag; anything busier is ignored as walking (counted in Capture). Fields: context (time of the press), ref_seq uint16 (the swing saved before the press, if its peak was at most 20 s earlier; 0xFFFF none), gap_ms uint16 (that swing's peak to the press; 0xFFFF none). A label with no ref is a shot the trigger missed.
+**Label** (kind 5, 32 bytes), one per accepted short button press during a session. Since firmware 0.4.0 a press is decided 2.5 s after it: alone, it's a label; two within 0.7 s with nothing else within 2.5 s are one label with the double-press flag; anything busier is ignored as walking (counted in Capture). Fields: context (time of the press), ref_seq uint16 (the swing saved before the press, if its peak was at most 20 s earlier; 0xFFFF none), gap_ms uint16 (that swing's peak to the press; 0xFFFF none). A label with no ref is a shot the trigger missed. In a round, the app reads a double-press label as holing out: its position is the hole's pin (app 0.12.2), and it never labels a swing as a shot. In a practice recording a double press still labels a chip.
 
 **Swing** (kind 4, 7548 bytes; 7040 before firmware 0.3.3): a candidate is any rotation whose gyro magnitude reaches the trigger; the window is centred on its peak (the highest rotation up to 0.5 s after it).
 

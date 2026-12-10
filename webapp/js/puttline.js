@@ -2,13 +2,18 @@
 // Pure functions, no DOM or storage, so they can be tested in Node.
 //
 // Saved on the round per hole as holes[n].puttLine:
-//   { pin: {lat, lon} | null, putts: [{ lat, lon, source, id? }], edited }
+//   { pin: {lat, lon} | null, pinSource?, putts: [{ lat, lon, source, id? }], edited }
 // - source: 'tracker' (felt by the beta), 'player' (placed or moved by the
 //   player, or the ball marked with On green), 'estimate' (worked out: the
 //   holing tap-in the pocket can't feel, a putt added with the count, or
 //   the extra putts spread towards the pin). An estimate can have no
 //   position (lat/lon null): it's drawn near the pin.
-// - pin null: the default (defaultPin), worked out when drawn.
+// - pin null: the tracker's pin mark (hs.pinMark: a double press of the
+//   button when taking the ball out, app 0.12.2), else the default
+//   (defaultPin), worked out when drawn. pinSource says where a saved pin came
+//   from: 'player' (dragged), 'tracker' (the press) or 'default' (the default,
+//   fixed when the tray was edited). Trays saved before 0.12.2 have none:
+//   taken as the player's.
 // - edited: the player changed the tray. From then on the hole's putts and
 //   firstPutt are theirs and sync never touches the tray.
 // Holes without a saved tray (rounds without the beta, or before any putt was
@@ -66,19 +71,22 @@ export function fitPutts(putts, count) {
 // ball, the rest spread along the line to the green centre.
 export function trayFor(hs, courseHole) {
   const line = hs?.puttLine;
+  const mark = placed(hs?.pinMark) ? ll(hs.pinMark) : null;
   if (line) {
     const putts = (line.putts ?? []).map((p) => ({ ...p }));
-    return { pin: line.pin ? ll(line.pin) : defaultPin(putts, courseHole), pinSet: !!line.pin, putts, edited: !!line.edited, saved: true };
+    const [pin, pinSource] = line.pin ? [ll(line.pin), line.pinSource ?? 'player'] : mark ? [mark, 'tracker'] : [defaultPin(putts, courseHole), 'default'];
+    return { pin, pinSource, putts, edited: !!line.edited, saved: true };
   }
   const n = hs?.putts ?? 0;
-  const pin = greenCentre(courseHole);
+  const pin = mark ?? greenCentre(courseHole);
+  const pinSource = mark ? 'tracker' : 'default';
   const putts = [];
   if (n > 0 && placed(hs.greenPos) && pin) {
     putts.push({ ...ll(hs.greenPos), source: 'player' });
     const v = toLocal(hs.greenPos, pin);
     for (let i = 1; i < n; i++) putts.push({ ...fromLocal(hs.greenPos, { x: v.x * i / n, y: v.y * i / n }), source: 'estimate' });
   } else for (let i = 0; i < n; i++) putts.push(estimate());
-  return { pin, pinSet: false, putts, edited: false, saved: false };
+  return { pin, pinSource, putts, edited: false, saved: false };
 }
 
 // Where to draw each putt: its own spot, or for putts with no position, near
@@ -160,7 +168,7 @@ export function movePutt(tray, i, p) {
 export function movePin(tray, p) {
   const t = copy(tray);
   t.pin = ll(p);
-  t.pinSet = true;
+  t.pinSource = 'player';
   return t;
 }
 
@@ -200,7 +208,7 @@ const saveable = (p) => ({ lat: placed(p) ? p.lat : null, lon: placed(p) ? p.lon
 // (firstPuttLeave) come from it. From now on
 // both are the player's: puttsAuto goes and sync leaves them alone.
 export function applyTrayEdit(hs, tray) {
-  hs.puttLine = { pin: tray.pin ? ll(tray.pin) : null, putts: tray.putts.map(saveable), edited: true };
+  hs.puttLine = { pin: tray.pin ? ll(tray.pin) : null, pinSource: tray.pinSource ?? 'player', putts: tray.putts.map(saveable), edited: true };
   hs.putts = tray.putts.length;
   delete hs.puttsAuto;
   const fp = firstPuttLength(tray);
@@ -240,6 +248,30 @@ export function syncPuttLine(hs, spots = []) {
   if (JSON.stringify(next) === JSON.stringify(hs.puttLine ?? null)) return false;
   if (next) hs.puttLine = next; else delete hs.puttLine;
   return true;
+}
+
+// The tracker's pin mark onto a hole (sync): mark = { lat, lon, time, id },
+// the hole's last double press near its green. Kept as hs.pinMark, which an
+// unedited tray uses as its pin. An edited tray takes it too unless the
+// player placed the pin (dragging it is how a wrong press is overruled); its
+// first putt length and leave follow. Returns true if anything changed.
+export function applyPinMark(hs, mark) {
+  if (!placed(mark)) return false;
+  const next = { lat: mark.lat, lon: mark.lon, ...(mark.time != null ? { time: mark.time } : {}), ...(mark.id ? { id: mark.id } : {}) };
+  let changed = false;
+  if (JSON.stringify(next) !== JSON.stringify(hs.pinMark ?? null)) { hs.pinMark = next; changed = true; }
+  const line = hs.puttLine;
+  if (line?.edited && line.pinSource && line.pinSource !== 'player') {
+    if (!line.pin || line.pin.lat !== next.lat || line.pin.lon !== next.lon || line.pinSource !== 'tracker') {
+      line.pin = { lat: next.lat, lon: next.lon };
+      line.pinSource = 'tracker';
+      const t = { pin: line.pin, putts: line.putts };
+      if (line.putts.length) { const fp = firstPuttLength(t); if (fp != null) hs.firstPutt = fp; }
+      hs.firstPuttLeave = firstPuttLeave(t);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 // Importing a backup replaces a round with the file's copy. A putt tray on

@@ -251,3 +251,67 @@ test('putting stats: first putt left and putting by first putt length', async ()
   assert.equal(r.puttLeaveHoles, 2);
   assert.ok(Math.abs(METRICS.puttLeave.value({ r }) - 1.8) < 1e-9);
 });
+
+test('a double press of the button marks the pin', async () => {
+  const { encodeLogStart, encodeSession, encodeSwing, encodeLabel, decodeRecord, sessions } = await import('../js/capturelog.js');
+  const { roundTrackerData, pinMarks, pinId, applyPins } = await import('../js/trackerround.js');
+  const { applyPinMark } = await import('../js/puttline.js');
+  const logId = 0x52;
+  const ctx = (ms, p, x = {}) => ({ time: Math.floor((t0 + ms) / 1000), deviceMs: 100000 + ms, pos: p, hdop: 1, sats: 9, ...x });
+  const bytes = [
+    encodeLogStart(0, logId),
+    encodeSession(1, true, ctx(0, at(0, 0)), 250, 1000),
+    encodeSwing(2, ctx(60000, at(0, 1))),                         // tee shot
+    encodeSwing(3, ctx(400000, at(2, 210))),                      // approach
+    encodeLabel(4, ctx(700000, at(0, 340))),                      // a single press (a chip, "Enter them")
+    encodeSwing(5, ctx(895000, at(1, 349))),                      // a bend for the ball, saved as a swing
+    encodeLabel(6, ctx(900000, at(1.5, 349.5), { double: true })), // holed out: double press 5 s after it
+    encodeLabel(7, ctx(1300000, at(57, 62), { double: true })),   // hole 2, pressed after the app moved to hole 3
+    encodeLabel(8, ctx(1400000, at(0, 200), { double: true })),   // in the middle of a fairway: no green near
+  ];
+  const r = mkRound({ holeList: [1, 2], shortGame: false,
+    holeLog: [{ hole: 1, at: t0 }, { hole: 2, at: t0 + 1000000 }, { hole: 2, at: t0 + 1000001 }] });
+  const course3 = { holes: [...course.holes, { n: 3, par: 3, tee: at(80, 40), green: at(200, 40) }] };
+  const r3 = { ...r, holeList: [1, 2, 3], holeLog: [{ hole: 1, at: t0 }, { hole: 2, at: t0 + 1000000 }, { hole: 3, at: t0 + 1250000 }] };
+  const rows = bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId }));
+  const data = roundTrackerData(r3, rows, t0 + 3600000);
+  // The double press doesn't label the bend as a real shot, and isn't a chip or putt press.
+  const ses = sessions(rows.filter((x) => x.kind !== undefined))[0];
+  assert.equal(ses.labelledSeqs.has(5), false);
+  assert.equal(ses.missed, 1);                                  // only the single press
+  assert.equal(data.presses.filter((p) => p.double).length, 3);
+  const plan = planTrackerShots({ round: r3, course: course3, shots: [], ...data });
+  assert.deepEqual(plan.presses, { 1: 1 });
+  assert.deepEqual(Object.keys(plan.pins).map(Number), [1, 2]);
+  assert.ok(near(plan.pins[1], at(1.5, 349.5), 0.01));
+  assert.equal(plan.pins[1].id, pinId(logId, 6));
+  assert.ok(near(plan.pins[2], at(57, 62), 0.01));               // went to the hole before, by its green
+  // Onto the round: an unedited tray's pin is the mark.
+  r3.holes = { 1: { putts: 2, greenPos: at(-3, 342) } };
+  assert.equal(applyPins(r3, plan.pins), true);
+  assert.equal(applyPins(r3, plan.pins), false);
+  let t = trayFor(r3.holes[1], h1);
+  assert.equal(t.pinSource, 'tracker');
+  assert.ok(near(t.pin, at(1.5, 349.5), 0.01));
+  assert.ok(near(t.putts[1], fromLocal(at(-3, 342), { x: 4.5 / 2, y: 7.5 / 2 }), 0.05));   // spread towards the mark
+  // Edited with the default pin before the press synced: the press replaces it, first putt follows.
+  const hs = { putts: 1 };
+  applyTrayEdit(hs, addPutt(trayFor({ putts: 0 }, h1), at(0, 344)));
+  assert.equal(hs.puttLine.pinSource, 'default');
+  assert.equal(hs.firstPutt, 6);
+  assert.equal(applyPinMark(hs, { ...at(0, 346), id: 'p1', time: 1 }), true);
+  assert.equal(hs.puttLine.pinSource, 'tracker');
+  assert.equal(hs.firstPutt, 2);
+  assert.equal(hs.firstPuttLeave, 0);
+  // The player drags the pin: a later press doesn't move it.
+  applyTrayEdit(hs, movePin(trayFor(hs, h1), at(0, 347)));
+  assert.equal(hs.puttLine.pinSource, 'player');
+  applyPinMark(hs, { ...at(0, 349), id: 'p2', time: 2 });
+  assert.ok(near(hs.puttLine.pin, at(0, 347)));
+  assert.equal(hs.firstPutt, 3);
+  // Trays edited before 0.12.2 (no pinSource) are the player's.
+  const old = { putts: 1, puttLine: { pin: at(0, 348), putts: [{ ...at(0, 344), source: 'player' }], edited: true } };
+  applyPinMark(old, { ...at(0, 349), id: 'p3' });
+  assert.ok(near(trayFor(old, h1).pin, at(0, 348)));
+  assert.deepEqual(pinMarks(course3, r3, [], []), {});
+});

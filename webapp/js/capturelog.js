@@ -254,7 +254,7 @@ function ctxBytes(c) {
   dv.setInt32(12, c.pos ? Math.round(c.pos.lon * 1e7) : 0, true);
   dv.setUint16(16, c.hdop == null ? 0xffff : Math.round(c.hdop * 100), true);
   dv.setUint8(18, c.sats ?? 0);
-  dv.setUint8(19, (c.pos ? 1 : 0) | (c.time ? 2 : 0) | 8);
+  dv.setUint8(19, (c.pos ? 1 : 0) | (c.time ? 2 : 0) | 8 | (c.double ? 16 : 0));
   return b;
 }
 
@@ -507,14 +507,15 @@ export function sessions(rows) {
   for (const s of out) {
     const labelled = new Map();
     for (const l of s.labels) {
-      l.swingSeq = labelTarget(l, s.swings);
+      // A double press marks holing out (the pin), not a shot (app 0.12.2).
+      l.swingSeq = l.double ? null : labelTarget(l, s.swings);
       if (l.swingSeq != null && !labelled.has(l.swingSeq)) labelled.set(l.swingSeq, l.deviceMs - s.swings.find((w) => w.seq === l.swingSeq).deviceMs);
     }
     s.labelledSeqs = labelled;
     s.pressSeqs = new Set(s.swings.filter((w) => !labelled.has(w.seq) && isPressSnippet(w, s.labels)).map((w) => w.seq));
     s.notShot = s.soundGate ? notShots(s.swings.filter((w) => !s.pressSeqs.has(w.seq)), labelled) : new Map();
     s.real = s.swings.filter((w) => labelled.has(w.seq)).length;
-    s.missed = s.labels.filter((l) => l.swingSeq == null).length;
+    s.missed = s.labels.filter((l) => l.swingSeq == null && !l.double).length;
     s.start ??= s.swings[0]?.time ?? s.labels[0]?.time ?? null;
     // A practice recording: one press after a putt, a double press after a chip.
     s.practice = s.streams.length > 0;

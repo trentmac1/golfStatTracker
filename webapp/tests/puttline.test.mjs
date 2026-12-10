@@ -349,3 +349,17 @@ test('first putts short or long', async () => {
   const r = deriveRound({ holes: [h1, h2] }, { holeList: [1, 2], holes: { 1: { putts: 2, firstPuttLong: -1 }, 2: { putts: 2, firstPuttLong: 0.5 } } }, []);
   assert.equal(METRICS.puttShort.value({ r }), 50);
 });
+
+test('trays edited before short/long was saved still count', () => {
+  // A hole edited in 0.11.0: tray saved, no firstPuttLeave or firstPuttLong.
+  const pin = at(0, 350);
+  const hs = { putts: 2, firstPutt: 9, puttLine: { pin, putts: [{ ...at(0, 341), source: 'player' }, { ...at(0, 348.5), source: 'player' }], edited: true } };
+  const d = deriveHole(h1, hs, []);
+  assert.equal(d.puttLeave, 1.5);
+  assert.equal(d.puttLong, -1.5);
+  // Not from an unedited tray (the pin's a guess), nor a tray out of step with the count.
+  assert.equal(deriveHole(h1, { ...hs, puttLine: { ...hs.puttLine, edited: false } }, []).puttLong, null);
+  assert.equal(deriveHole(h1, { ...hs, putts: 3 }, []).puttLong, null);
+  // A saved figure wins.
+  assert.equal(deriveHole(h1, { ...hs, firstPuttLong: 0.4 }, []).puttLong, 0.4);
+});

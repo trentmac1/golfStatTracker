@@ -3,6 +3,7 @@
 import { distance, miss, missLabel, missBucket, median, quantile } from './geo.js';
 import { pointInPolygon } from './greens.js';
 import { lieAt } from './holemap.js';
+import { firstPuttLeave, firstPuttLong } from './puttline.js';
 
 export const DEFAULT_GREEN_RADIUS = 12; // m, used until front/back are known
 export const FAIRWAY_HALF_WIDTH = 15;   // m, for auto fairway result from a tee target
@@ -179,9 +180,14 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
   // a length entered before 0.11.1), whenever the hole was putted (whatever came before it).
   const proximity = hs.firstPutt && (putts ?? 0) > 0 ? hs.firstPutt : null;
   // How close the first putt finished (from the putt tray): 0 when holed.
-  const puttLeave = (putts ?? 0) > 0 && hs.firstPuttLeave != null ? hs.firstPuttLeave : null;
+  // Trays edited before these figures were saved (leave 0.11.1, short/long
+  // 0.12.3) have them worked out from the saved tray instead.
+  const line = hs.puttLine?.edited && hs.puttLine.pin && (hs.puttLine.putts?.length ?? 0) === putts ? { pin: hs.puttLine.pin, putts: hs.puttLine.putts } : null;
+  const leaveV = hs.firstPuttLeave ?? (line ? firstPuttLeave(line) : null);
+  const longV = hs.firstPuttLong ?? (line ? firstPuttLong(line) : null);
+  const puttLeave = (putts ?? 0) > 0 && leaveV != null ? leaveV : null;
   // ...and whether short (negative, metres) or past the hole: missed first putts only.
-  const puttLong = (putts ?? 0) >= 2 && hs.firstPuttLong != null ? hs.firstPuttLong : null;
+  const puttLong = (putts ?? 0) >= 2 && longV != null ? longV : null;
 
   return {
     hole: courseHole?.n, par, green, radius, shots: out, putts, score, started, complete,

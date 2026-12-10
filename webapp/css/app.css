@@ -430,22 +430,29 @@ dialog.sheet::backdrop { background: rgba(10,25,15,.55); }
 .trend .axis-t { font: 600 11px var(--num); fill: var(--muted); }
 .trend .axis-t.end { text-anchor: end; }
 .miss-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 6px;
 }
-.mg-cell {
-  aspect-ratio: 1.15; border-radius: 10px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center; gap: 1px;
-  background: rgba(18,61,37,var(--lvl,0)); color: var(--ink);
-}
-.mg-cell b { font: 700 34px/1 var(--num); }
-.mg-cell span { font-size: 13px; font-weight: 600; color: var(--muted); }
-.mg-cell small { font-size: 12px; color: var(--muted); }
-.mg-zero b { color: #b7c2b4; }
-.mg-green { background: #8fd18f; border-radius: 50%; margin: 6px; aspect-ratio: auto; }
-.mg-green span, .mg-green small { color: var(--turf-deep); }
-.mg-miss.dark { color: #fff; }
-.mg-miss.dark span, .mg-miss.dark small { color: #dfeee2; }
+.miss-plot { display: block; width: 100%; height: auto; }
+.mp-bg { fill: #dfe9d6; }
+.mp-ring { fill: none; stroke: #b9c9ad; stroke-width: 1; stroke-dasharray: 4 4; }
+.mp-ring-t { font: 600 10px var(--num); fill: #7d8f77; }
+.mp-fringe { fill: #a9d79a; }
+.mp-green { fill: #8fd18f; stroke: #6fbf6f; stroke-width: 1; }
+.mp-pin { stroke: var(--turf-deep); stroke-width: 1.5; }
+.mp-flag { fill: var(--red); }
+.mp-lab { font: 700 12px var(--num); fill: var(--muted); }
+.mp-lab .mp-n { fill: var(--ink); font-size: 14px; }
+.mp-lab.zero, .mp-lab.zero .mp-n { fill: #9aaa95; }
+.mp-dot { stroke-width: 1.5; }
+.mp-dot.miss { fill: #d9682a; stroke: #fff; fill-opacity: .9; }
+.mp-dot.hit { fill: #fff; stroke: var(--turf-deep); }
+.mp-dot.miss.far { fill: #fff; stroke: #d9682a; stroke-width: 2; }
+.mp-key { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; margin: 6px 0 2px; font-size: 13px; color: var(--muted); }
+.mp-key span { display: inline-flex; align-items: center; gap: 5px; }
+.mp-dot-k { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
+.mp-dot-k.miss { background: #d9682a; }
+.mp-dot-k.hit { background: #fff; border: 1.5px solid var(--turf-deep); }
+.mp-dot-k.far { background: #fff; border: 2px solid #d9682a; }
 .miss-note { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
 .clubs-table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); font-family: var(--num); font-size: 19px; }
 .clubs-table th, .clubs-table td { padding: 8px; text-align: left; border-bottom: 1px solid #e6ebe2; }

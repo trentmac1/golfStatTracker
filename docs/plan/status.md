@@ -24,6 +24,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.12.6 (10 Dec, PR open): approach misses drawn on a green. The Stats page's 3×3 miss grid is replaced by one drawn green with the space round it (rings at 10 and 20 m), seen from where each shot was hit. Each miss is a dot as far off the edge, and in the direction, it finished (edge from the hole's green outline in that direction, else the round green the stats use); each green hit is a dot where it finished on that hole's green (ball on the green, the next shot, or the putt tray's first putt), scaled so every green is drawn the same size. Misses beyond the drawing sit on its edge as rings. Counts by direction round the edge. `approachSpot`/`greenEdge` in stats.js, `round.approachSpots` from `deriveRound`. Greens hit with no spot marked are counted but not drawn.
 - App 0.12.5 (10 Dec): putt trays edited before 0.12.3 (or 0.11.1) count in the short/long and first-putt-left stats: `deriveHole` works the figures out from the saved, edited tray when they weren't saved.
 - App 0.12.4 (10 Dec): Best 18 on the Stats page is the 18-hole round closest to par (lowest to par; ties to the lower score, then the latest), shown as to par with the score beneath, instead of the lowest total score.
 - App 0.12.3 (10 Dec): first putts short or long. `firstPuttLong` from the putt tray (along the line to the pin, negative short); Stats page Putting tile with trend, short/long bar with average distances, *Short* column by first putt length; CSV `first_putt_long_m`.

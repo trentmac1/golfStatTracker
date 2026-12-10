@@ -9,12 +9,66 @@ import { quantile } from '../geo.js';
 import { esc, m, one, signed, fmtDate, sheet } from '../ui.js';
 import { METRICS, APPROACH, seriesFor, trendNote, approachSplit, clubMetric, clubShots } from '../trends.js';
 
-// Approach result grid, laid out as if looking down the shot at the green.
-const GRID = [
-  ['long-left', 'long', 'long-right'],
-  ['left', 'green', 'right'],
-  ['short-left', 'short', 'short-right'],
+// Approach misses, drawn as one green seen from where each shot was hit:
+// long is up the page, left is left. Every hole's green is scaled to the drawn
+// one, so a ball on the green sits where it was on that green (its centre,
+// edge or between), and a miss sits that many metres off the edge.
+const MG = { w: 340, h: 380, cx: 170, cy: 190, rx: 58, ry: 64, k: 3.6, x0: 22, y0: 22, x1: 318, y1: 358, inset: 6 };
+// Counts round the drawing, by miss bucket: [bucket, x, y, text-anchor, turn].
+// Left and right run up the sides so far misses never land on them.
+const MG_LABELS = [
+  ['long-left', 22, 15, 'start'], ['long', 170, 15, 'middle'], ['long-right', 318, 15, 'end'],
+  ['left', 15, 190, 'middle', -90], ['right', 325, 190, 'middle', 90],
+  ['short-left', 22, 375, 'start'], ['short', 170, 375, 'middle'], ['short-right', 318, 375, 'end'],
 ];
+const MG_RINGS = [10, 20];
+
+// Where a spot ({ right, long, off, edge }) goes on the drawing, and whether
+// it was pulled in from beyond the drawing's edge.
+function missPoint(sp) {
+  const { cx, cy, rx, ry, k, x0, y0, x1, y1, inset } = MG;
+  const dx = sp.off > 0.01 ? sp.right / sp.off : 0;
+  const dy = sp.off > 0.01 ? sp.long / sp.off : 0;
+  const edge = Math.max(1, sp.edge);
+  let x, y;
+  if (sp.onGreen) {
+    // On the green: the same share of the way out to its edge (kept just inside).
+    const f = Math.min(sp.off / edge, 0.9);
+    x = cx + rx * f * dx; y = cy - ry * f * dy;
+  } else {
+    // Off it: the drawn edge, then metres beyond the edge at k pixels a metre
+    // (at least a little way out, so it never sits on the green).
+    const out = Math.max(1.5, sp.off - edge) * k;
+    x = cx + (rx + out) * dx; y = cy - (ry + out) * dy;
+  }
+  const cx2 = Math.min(x1 - inset, Math.max(x0 + inset, x)), cy2 = Math.min(y1 - inset, Math.max(y0 + inset, y));
+  return { x: cx2, y: cy2, far: cx2 !== x || cy2 !== y };
+}
+
+function missPlot(spots, missCounts) {
+  const { w, h, cx, cy, rx, ry, k, x0, y0, x1, y1 } = MG;
+  const rings = MG_RINGS.map((d) => `<ellipse class="mp-ring" cx="${cx}" cy="${cy}" rx="${rx + d * k}" ry="${ry + d * k}"/>
+    <text class="mp-ring-t" x="${cx + 4}" y="${cy - ry - d * k + 12}">${d} m</text>`).join('');
+  const labels = MG_LABELS.map(([b, x, y, a, turn]) => {
+    const c = missCounts[b] ?? 0;
+    return `<text class="mp-lab${c ? '' : ' zero'}" x="${x}" y="${y}" text-anchor="${a}" dominant-baseline="middle"${turn ? ` transform="rotate(${turn} ${x} ${y})"` : ''}>${cap(b)} <tspan class="mp-n">${c}</tspan></text>`;
+  }).join('');
+  // Misses on top of the greens hit; within each, older rounds first so the latest sit on top.
+  const dots = [...spots].sort((a, b) => (a.onGreen === b.onGreen ? 0 : a.onGreen ? -1 : 1)).map((sp) => {
+    const p = missPoint(sp);
+    const what = sp.onGreen ? 'On the green' : `${cap(sp.bucket)}, ${Math.round(sp.off - sp.edge)} m off the green`;
+    return `<circle class="mp-dot ${sp.onGreen ? 'hit' : 'miss'}${p.far ? ' far' : ''}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5"><title>Hole ${holeLabel(sp.hole)}: ${what}</title></circle>`;
+  }).join('');
+  return `<svg class="miss-plot" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <rect class="mp-bg" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="12"/>
+    ${rings}
+    <ellipse class="mp-fringe" cx="${cx}" cy="${cy}" rx="${rx + 4}" ry="${ry + 4}"/>
+    <ellipse class="mp-green" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>
+    <line class="mp-pin" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - 22}"/><path class="mp-flag" d="M${cx} ${cy - 22} l12 4 l-12 4 z"/>
+    ${dots}
+    ${labels}
+  </svg>`;
+}
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 
 // The page's categories, in order: [id, name]. Each is a heading the nav jumps to.
@@ -86,19 +140,10 @@ export async function statsView(root) {
 
     const misses = Object.values(missCounts).reduce((a, b) => a + b, 0);
     const approaches = misses + hits;
-    const maxMiss = Math.max(1, ...Object.values(missCounts));
     const topMiss = Object.entries(missCounts).sort((a, b) => b[1] - a[1])[0];
-    const missGrid = GRID.map((row) => row.map((k) => {
-      const isGreen = k === 'green';
-      const c = isGreen ? hits : missCounts[k] ?? 0;
-      const p = approaches ? Math.round((100 * c) / approaches) : 0;
-      // Misses shade by count (one hue, light to dark); the green cell is always green.
-      const lvl = 0.12 + 0.6 * (c / maxMiss);
-      const level = isGreen || !c ? '' : ` style="--lvl:${lvl.toFixed(2)}"`;
-      const cls = isGreen ? 'mg-green' : !c ? 'mg-zero' : lvl > 0.45 ? 'mg-miss dark' : 'mg-miss';
-      return `<div class="mg-cell ${cls}"${level} title="${isGreen ? 'On the green' : cap(k)}: ${c} of ${approaches}">
-        <b>${c}</b><span>${isGreen ? 'Green' : cap(k)}</span>${approaches && c ? `<small>${p}%</small>` : ''}</div>`;
-    }).join('')).join('');
+    const spots = items.flatMap((x) => x.r.approachSpots ?? []);
+    const unplaced = approaches - spots.length;
+    const missGrid = missPlot(spots, missCounts);
     // ---------- handicap estimate ----------
     // Rounds the player removed from the handicap estimate (round screen) don't count.
     const hcItems = items.filter((x) => !x.round.noHandicap);
@@ -248,9 +293,10 @@ export async function statsView(root) {
         : '<p class="empty">Needs shots marked with a green set on the hole.</p>'}
       <h3>Approach misses</h3>
       ${approaches ? `
-      <div class="miss-grid tappable" data-metric="approach" role="table" aria-label="Where approach shots finished: ${hits} on the green, ${misses} missed">${missGrid}</div>
+      <div class="miss-grid tappable" data-metric="approach" role="img" aria-label="Where approach shots finished: ${hits} on the green, ${misses} missed${topMiss ? `, most often ${topMiss[0]}` : ''}">${missGrid}
+        <p class="mp-key"><span><i class="mp-dot-k hit"></i>On the green ${hits} · ${Math.round((100 * hits) / approaches)}%</span><span><i class="mp-dot-k miss"></i>Missed ${misses}</span>${spots.some((sp) => missPoint(sp).far) ? '<span><i class="mp-dot-k far"></i>Further out</span>' : ''}<span>↑ Line of play</span></p></div>
       <p class="miss-note">${topMiss ? `Most common miss: <b>${cap(topMiss[0])}</b>, ${topMiss[1]} of ${approaches} approaches.` : 'Every approach found the green.'}
-        Shots aimed at the green, seen from where each was hit, so long is past the flag and left is left of your line. Tap the grid to see the trend.</p>`
+        Shots aimed at the green, seen from where each was hit, so long is past the flag and left is left of your line. Each green is drawn the same size: a ball on the green sits where it finished on that hole's green, and a miss sits as far off the edge as it finished (rings every 10 m).${unplaced ? ` ${unplaced} approach${unplaced === 1 ? '' : 'es'} with no spot marked (a green hit with no ball or first putt placed) ${unplaced === 1 ? 'is' : 'are'} counted but not drawn.` : ''} Tap the green to see the trend.</p>`
         : '<p class="empty">No approaches recorded yet. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>'}
 
       <h2 class="grp-title" id="grp-short">Short game</h2>

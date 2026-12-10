@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { distance, fromLocal, miss, missLabel, median, quantile } from '../js/geo.js';
-import { deriveHole, deriveRound, clubDistances } from '../js/stats.js';
+import { deriveHole, deriveRound, clubDistances, greenEdge, approachSpot } from '../js/stats.js';
 
 const O = { lat: -27.4433, lon: 152.9615 };
 const at = (x, y) => fromLocal(O, { x, y }); // x east, y north, metres
@@ -147,4 +147,63 @@ test('approach proximity is the first putt length of each putted hole', () => {
   assert.equal(deriveHole(par4, { putts: 2, score: 4, firstPutt: 8 }, []).proximity, 8);
   assert.equal(deriveHole(par4, { putts: 1, score: 4, firstPutt: 8 }, []).proximity, 8);
   assert.equal(deriveHole(par4, { putts: 0, score: 4, firstPutt: 8 }, []).proximity, null); // holed from off the green
+});
+
+// ---------- where approaches finished, for the drawn green ----------
+const ll = (p) => [p.lat, p.lon];
+
+test('greenEdge: from the outline in the shot direction, else the round green', () => {
+  // A 20 m deep, 10 m wide box round the green, played from the south.
+  const g = at(0, 200);
+  const hole = { n: 1, par: 4, green: g, shape: { polygon: [at(-5, 190), at(5, 190), at(5, 210), at(-5, 210)].map(ll) } };
+  const S = at(0, 50);
+  assert.ok(Math.abs(greenEdge(hole, S, { right: 0, long: 1 }) - 10) < 0.2);   // back edge
+  assert.ok(Math.abs(greenEdge(hole, S, { right: 0, long: -1 }) - 10) < 0.2);  // front edge
+  assert.ok(Math.abs(greenEdge(hole, S, { right: 1, long: 0 }) - 5) < 0.2);    // right side
+  // Played from the east the same box is wide: long is now west.
+  assert.ok(Math.abs(greenEdge(hole, at(150, 200), { right: 0, long: 1 }) - 5) < 0.2);
+  // No outline: the radius the stats use (12 m, or half front to back).
+  assert.equal(greenEdge({ green: g }, S, { right: 1, long: 0 }), 12);
+});
+
+test('approachSpot: right and long of the centre, with the edge that way', () => {
+  const g = at(0, 200);
+  const hole = { n: 1, par: 4, green: g, shape: { polygon: [at(-5, 190), at(5, 190), at(5, 210), at(-5, 210)].map(ll) } };
+  const sp = approachSpot(hole, at(0, 50), at(8, 200)); // 8 m right: 3 m off the right edge
+  assert.ok(Math.abs(sp.right - 8) < 0.3 && Math.abs(sp.long) < 0.3);
+  assert.ok(Math.abs(sp.off - sp.edge - 3) < 0.3);
+  assert.equal(approachSpot({ n: 1 }, at(0, 50), at(8, 200)), null);
+});
+
+test('deriveRound: approach spots for misses and greens hit, from the ball, the next shot or the first putt', () => {
+  const g = at(0, 340);
+  const course = { holes: [
+    { n: 1, par: 4, green: g },
+    { n: 2, par: 4, green: g },
+    { n: 3, par: 4, green: g },
+    { n: 4, par: 4, green: g },
+  ] };
+  const s = (hole, seq, x, y) => ({ id: `${hole}-${seq}`, hole, seq, ...at(x, y) });
+  const shots = [
+    s(1, 1, 0, 0), s(1, 2, 0, 200), s(1, 3, 20, 335),   // hole 1: approach missed right, then a chip
+    s(2, 1, 0, 0), s(2, 2, 0, 200),                      // hole 2: on the green, ball marked
+    s(3, 1, 0, 0), s(3, 2, 0, 200),                      // hole 3: on the green, first putt placed
+    s(4, 1, 0, 0), s(4, 2, 0, 200),                      // hole 4: on the green, nothing marked
+  ];
+  const round = { holes: {
+    1: { putts: 1 },
+    2: { putts: 2, greenPos: at(-4, 343) },
+    3: { putts: 2, puttLine: { pin: null, putts: [{ ...at(3, 336), source: 'tracker' }, { lat: null, lon: null, source: 'estimate' }] } },
+    4: { putts: 2 },
+  } };
+  const r = deriveRound(course, round, shots);
+  const miss1 = r.approachSpots.find((x) => x.hole === 1 && !x.onGreen);
+  assert.equal(miss1.bucket, 'right');
+  assert.ok(miss1.off > miss1.edge);
+  const hits = r.approachSpots.filter((x) => x.onGreen).map((x) => x.hole);
+  // Hole 1's chip finished on the green with nothing marked; hole 4 neither: not drawn.
+  assert.deepEqual(hits.sort(), [2, 3]);
+  assert.ok(r.approachSpots.find((x) => x.hole === 2).right < 0);
+  assert.ok(r.approachSpots.find((x) => x.hole === 3).right > 0);
+  assert.equal(r.approachHits, 4);
 });

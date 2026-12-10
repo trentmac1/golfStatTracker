@@ -1,6 +1,6 @@
 // Hole, round and multi-round statistics. Pure functions, no DOM or storage,
 // so they can be unit tested in Node.
-import { distance, miss, missLabel, missBucket, median, quantile } from './geo.js';
+import { distance, miss, missLabel, missBucket, median, quantile, toLocal } from './geo.js';
 import { pointInPolygon } from './greens.js';
 import { lieAt } from './holemap.js';
 import { firstPuttLeave, firstPuttLong } from './puttline.js';
@@ -81,6 +81,49 @@ export function sortShots(shots) {
     || (a.seq ?? 0) - (b.seq ?? 0) || (a.time ?? 0) - (b.time ?? 0));
 }
 
+// ---------- where approaches finished, relative to the green ----------
+// How far it is from the green centre to the edge of the green, going in the
+// direction (right, long) of the shot's frame (long: along the line from
+// `start` to the centre). From the green's outline when the hole has one,
+// otherwise the round green the stats use (greenRadius).
+export function greenEdge(courseHole, start, dir) {
+  const c = courseHole?.green;
+  const poly = courseHole?.shape?.polygon;
+  const len = Math.hypot(dir.right, dir.long);
+  if (c && start && poly?.length > 2 && len > 0) {
+    const v = toLocal(c, start);
+    const vl = Math.hypot(v.x, v.y);
+    if (vl > 0) {
+      const u = { x: -v.x / vl, y: -v.y / vl }; // direction of play
+      const pts = poly.map(([lat, lon]) => { const q = toLocal(c, { lat, lon }); return { r: q.x * u.y - q.y * u.x, l: q.x * u.x + q.y * u.y }; });
+      const d = { r: dir.right / len, l: dir.long / len };
+      let best = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const er = b.r - a.r, el = b.l - a.l;
+        const den = d.r * el - d.l * er;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = (a.r * el - a.l * er) / den;
+        const k = (a.r * d.l - a.l * d.r) / den;
+        if (k >= 0 && k <= 1 && t > 0) best = Math.max(best, t);
+      }
+      if (Number.isFinite(best)) return best;
+    }
+  }
+  return greenRadius(courseHole);
+}
+
+// Where an approach finished, relative to the green: metres right and long of
+// the green centre as seen from where it was hit, and how far the edge of the
+// green is in that direction (so the stats page can draw every green the
+// same size). null without a green or a finish point.
+export function approachSpot(courseHole, start, end) {
+  const m = miss(start, courseHole?.green, end);
+  if (!m) return null;
+  const dir = m.off > 0.01 ? m : { right: 0, long: 1 };
+  return { right: m.right, long: m.long, off: m.off, edge: greenEdge(courseHole, start, dir) };
+}
+
 // Everything the UI and the round totals need for one hole.
 export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
   const hs = { ...emptyHoleStat(), ...holeStat };
@@ -133,10 +176,22 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
     // player set on the shot wins for where it was played from.
     const startLie = s.lie ?? (isTee ? 'tee' : lieAt(start, courseHole));
     const endLie = endKind === 'ball-on-green' ? 'green' : endKind === 'shot' ? lieAt(end, courseHole) : null;
+    // Where an approach finished: the next shot or the ball marked on the
+    // green; for a green hit with neither, where the first putt was played
+    // from (the putt tray). None when only the green-centre fallback is known.
+    let spot = null;
+    if (targetKind === 'green') {
+      let at = endKind === 'shot' || endKind === 'ball-on-green' ? end : null;
+      if (!at && onGreen && isLast) {
+        const p = hs.puttLine?.putts?.[0];
+        if (p?.lat != null && p?.lon != null) at = { lat: p.lat, lon: p.lon };
+      }
+      if (at) spot = approachSpot(courseHole, start, at);
+    }
     return {
       ...s, index: i, start, end, endKind, dist, isTee, isLast, onGreen, startLie, endLie,
       target, targetKind, miss: m, result,
-      approach: targetKind === 'green',
+      approach: targetKind === 'green', spot,
     };
   });
 
@@ -222,11 +277,19 @@ export function deriveRound(course, round, shots) {
   }
   const missCounts = {};
   let approachHits = 0;
+  // Each approach's finish, for the drawn green: { right, long, off, edge, onGreen, hole }.
+  const approachSpots = [];
   for (const h of played) for (const s of h.shots) {
-    if (s.approach && s.onGreen) approachHits += 1;
+    if (s.approach && s.onGreen) {
+      approachHits += 1;
+      if (s.spot) approachSpots.push({ ...s.spot, onGreen: true, hole: h.hole });
+    }
     if (!s.approach || s.onGreen || !s.miss) continue;
     const b = missBucket(s.miss);
-    if (b) missCounts[b] = (missCounts[b] ?? 0) + 1;
+    if (b) {
+      missCounts[b] = (missCounts[b] ?? 0) + 1;
+      if (s.spot) approachSpots.push({ ...s.spot, onGreen: false, bucket: b, hole: h.hole });
+    }
   }
   const drives = played.flatMap((h) => h.shots.filter((s) => s.isTee && h.par >= 4 && s.dist && !s.penalty && !s.mishit && !s.noDist));
   const driverOnly = drives.filter((s) => s.club === 'Dr');
@@ -274,6 +337,7 @@ export function deriveRound(course, round, shots) {
     ...shortLong(played),
     missCounts,
     approachHits,
+    approachSpots,
     commonMiss: Object.entries(missCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
   };
 }

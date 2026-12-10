@@ -160,7 +160,9 @@ export async function statsView(root) {
     const perPutt18 = (v) => (ex.puttHoles ? (v / ex.puttHoles) * 18 : null);
     const mix18 = (k) => (ex.holes ? ((ex.mix[k] + (k === 'birdie' ? ex.mix.eagle : 0)) / ex.holes) * 18 : null);
     const full = items.filter((x) => x.r.holes.length >= 18 && x.r.holesPlayed >= 18);
-    const bestRound = full.length ? full.reduce((a, x) => (x.r.score < a.r.score ? x : a)) : null;
+    // Best 18: closest to par (lowest to par), so courses with different pars compare
+    // fairly; a tie goes to the lower score, then the more recent round.
+    const bestRound = full.length ? full.reduce((a, x) => (x.r.toPar < a.r.toPar || (x.r.toPar === a.r.toPar && x.r.score <= a.r.score) ? x : a)) : null;
     const parTo = (p) => { const v = parAvg(p); return v == null ? '' : `${signed(Math.round((v - p) * 10) / 10)}`.replace('-', '−'); };
     const sgVal = (k) => (sg.holes ? sgPer18(sg.by[k]) : null);
     const sgText = (v) => (v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}`);
@@ -198,7 +200,7 @@ export async function statsView(root) {
       <div class="tiles">
         ${tile('toPar', signed(Math.round(per18(sum((r) => r.toPar)))), 'Avg to par', 'per 18 holes')}
         ${tile('scoreAvg', one(per18(sum((r) => r.score))), 'Scoring average', 'strokes per 18 holes')}
-        ${bestRound ? `<a class="tile" href="#/round/${bestRound.round.id}/card"><b>${bestRound.r.score}</b><span>Best 18</span><small>${signed(bestRound.r.toPar)} · ${esc(bestRound.course.name)} · ${fmtDate(bestRound.round.date)}</small></a>`
+        ${bestRound ? `<a class="tile" href="#/round/${bestRound.round.id}/card"><b>${signed(bestRound.r.toPar).replace('-', '−')}</b><span>Best 18</span><small>${bestRound.r.score} · ${esc(bestRound.course.name)} · ${fmtDate(bestRound.round.date)}</small></a>`
           : '<div class="tile"><b>–</b><span>Best 18</span><small>needs a full 18-hole round</small></div>'}
         ${tile('parAvg', `${one(parAvg(3))} · ${one(parAvg(4))} · ${one(parAvg(5))}`, 'Par 3 · 4 · 5', [3, 4, 5].map(parTo).filter(Boolean).length ? `average score, to par ${[3, 4, 5].map((p) => parTo(p) || '–').join(' · ')}` : 'average score')}
         ${tile('bounceBack', rateText(ex.bounce), 'Bounce back', ex.bounce.of ? `par or better after a bogey+, ${ex.bounce.made} of ${ex.bounce.of}` : 'par or better after a bogey+')}

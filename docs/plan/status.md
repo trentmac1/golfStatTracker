@@ -26,6 +26,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.13.2 (17 Dec): exports (backup, CSV, round CSV, training data) save only the file. iPhone's share sheet saved the share title as a second text file beside it.
+
 - App 0.13.1 (17 Dec): fixes "Can't find variable: t" on the Training data screen's *Delete exported data* and *Clear the tracker's storage* buttons (0.13.0 bug). A no-undef lint pass over webapp/js found nothing else.
 
 - App 0.13.0 + firmware 0.8.0 + course server (17 Dec, merged, UF2 on the firmware release): fixes from the architecture review of a52a4e2.

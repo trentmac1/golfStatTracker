@@ -26,6 +26,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
+- App 0.13.1 (17 Dec): fixes "Can't find variable: t" on the Training data screen's *Delete exported data* and *Clear the tracker's storage* buttons (0.13.0 bug). A no-undef lint pass over webapp/js found nothing else.
+
 - App 0.13.0 + firmware 0.8.0 + course server (17 Dec, merged, UF2 on the firmware release): fixes from the architecture review of a52a4e2.
   - C1: rounds, courses and shots remember how they were loaded; `db.put` merges this copy's changes onto the latest record in one transaction (`merge.js` merge3) and refreshes the in-memory copy in place, so background jobs and screens can't overwrite each other. `db.update(store, id, fn)` and `db.reload` for code that only touches its own fields. Records get `updatedAt`.
   - C2: the database connection is dropped on close and reopened; a failed transaction is retried once after reopening; a save that still fails shows a "Not saved, reload" banner (`db.onSaveFailed`).

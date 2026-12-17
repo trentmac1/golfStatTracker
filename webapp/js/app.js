@@ -18,7 +18,7 @@ import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
 import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet } from './ui.js';
 import { countText } from './merge.js';
-import { enterView, placeTabInk } from './motion.js';
+import { enterView, leaveView, placeTabInk } from './motion.js';
 import { applyTheme, themeOptions, DEFAULT_THEME, THEME_KEY } from './theme.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
@@ -259,6 +259,7 @@ async function route() {
   try { current?.destroy?.(); } catch { /* ignore */ }
   const el = document.createElement('div');
   el.className = 'view';
+  try { leaveView($('#main').firstElementChild, hash, tab); } catch { /* decoration only */ }
   $('#main').replaceChildren(el);
   document.body.dataset.view = tab ?? 'full';
   for (const a of document.querySelectorAll('.tabbar a')) a.classList.toggle('on', a.dataset.tab === tab);

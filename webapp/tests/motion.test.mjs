@@ -10,7 +10,19 @@ test('motion: tabs slide the way the tab moved, a round opens its card with the 
   assert.equal(transitionFor('#/round/a/hole/7', '#/round/a/card', null, 'rounds'), 'genie');
   assert.equal(transitionFor('#/round/a/hole/7', '#/round/b/card', null, 'rounds'), 'fade');
   assert.equal(transitionFor('#/rounds', '#/round/a/card', 'rounds', 'rounds'), 'fade');
-  assert.equal(transitionFor('#/round/a/card', '#/round/a/hole/1', 'rounds', null), 'fade');
+});
+
+test('motion: holes slide the way you moved; a tapped hole takes the screen in with a reverse genie', () => {
+  assert.equal(transitionFor('#/round/a/hole/3', '#/round/a/hole/4', null, null), 'left');
+  assert.equal(transitionFor('#/round/a/hole/4', '#/round/a/hole/3', null, null), 'right');
+  // Back nine first: hole 18 to hole 1 is the next hole.
+  assert.equal(transitionFor('#/round/a/hole/18', '#/round/a/hole/1', null, null, 1), 'left');
+  assert.equal(transitionFor('#/round/a/review/2?home=x', '#/round/a/review/1?home=x', null, null, -1), 'right');
+  assert.equal(transitionFor('#/round/a/card', '#/round/a/hole/1', 'rounds', null), 'ungenie');
+  assert.equal(transitionFor('#/round/a/card', '#/round/a/review/5', 'rounds', null), 'ungenie');
+  assert.equal(transitionFor('#/', '#/round/a/review/5?home=home-holes', 'home', null), 'ungenie');
+  assert.equal(transitionFor('#/', '#/round/a/hole/5', 'home', null), 'fade');
+  assert.equal(transitionFor('#/round/a/review/5', '#/round/a/hole/5', null, null), 'fade');
 });
 
 test('motion: genie starts inside the button and ends as the whole screen', () => {

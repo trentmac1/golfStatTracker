@@ -18,6 +18,7 @@ import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
 import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet } from './ui.js';
 import { countText } from './merge.js';
+import { applyTheme, themeOptions, DEFAULT_THEME, THEME_KEY } from './theme.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
 
@@ -117,13 +118,18 @@ async function roundsView(root) {
 }
 
 async function settingsView(root) {
-  const [bag, lastBackup, gcaKey, shareServer, lastShare] = await Promise.all([db.getSetting('bag', DEFAULT_BAG), db.getSetting('lastBackup', null), db.getSetting('gcaKey', ''), db.getSetting('shareServer', ''), db.getSetting('lastShare', null)]);
+  let [bag, lastBackup, gcaKey, shareServer, lastShare, theme] = await Promise.all([db.getSetting('bag', DEFAULT_BAG), db.getSetting('lastBackup', null), db.getSetting('gcaKey', ''), db.getSetting('shareServer', ''), db.getSetting('lastShare', null), db.getSetting('theme', DEFAULT_THEME)]);
   const persisted = await navigator.storage?.persisted?.();
   let clubs = [...bag];
   const draw = () => {
     root.innerHTML = `
     <section class="page">
       <header class="page-head"><h1>Backup & settings</h1></header>
+      <h2>Appearance</h2>
+      <label class="field">Colour theme
+        <span class="select"><select id="theme" aria-label="Colour theme">${themeOptions(theme)}</select></span>
+      </label>
+      <p class="note">Changes the app's colours straight away. Course maps and drawings keep their real colours.</p>
       <h2>Backup</h2>
       <p class="note">Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing adds what's new and keeps the newer copy of anything already here; nothing is deleted.</p>
       <div class="btn-col">
@@ -159,6 +165,11 @@ async function settingsView(root) {
     </section>`;
   };
   draw();
+  root.addEventListener('change', async (e) => {
+    if (e.target.id !== 'theme') return;
+    theme = applyTheme(e.target.value);
+    await db.setSetting('theme', theme);
+  });
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -336,6 +347,11 @@ async function setupUpdates() {
 }
 
 (async function boot() {
+  // The saved setting wins (it comes with a restored backup); the copy in
+  // localStorage only gets the first paint right.
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch { /* fine */ }
+  applyTheme(await db.getSetting('theme', saved ?? DEFAULT_THEME));
   await seed();
   db.requestPersistence();
   route();

@@ -245,7 +245,7 @@ export async function captureView(root) {
         const ok = await confirmSheet(`Clear the tracker's storage? This phone keeps its copy of all ${c.swings} swings.${unexported ? ' You haven\'t exported since the last sync, so export too before deleting anything from this phone.' : ''}`, 'Clear tracker');
         if (!ok) return;
         busy = 'erase'; draw();
-        await tracker.send(OP.eraseLog, checkedErase(t.status?.firmware) ? { logId: c.logId, nextSeq: c.nextSeq } : c.logId);
+        await tracker.send(OP.eraseLog, checkedErase(tracker.status?.firmware) ? { logId: c.logId, nextSeq: c.nextSeq } : c.logId);
         msg = 'Tracker storage cleared.';
       } else if (a === 'prune') {
         // Whole logs only, all synced before the last export, none from a round
@@ -256,7 +256,7 @@ export async function captureView(root) {
         const open = (await db.all('rounds')).filter((r) => r.status !== 'done' || r.syncPending);
         const keep = new Set(open.flatMap((r) => r.trackerLogs ?? []));
         if (open.some((r) => r.tracker && !Array.isArray(r.trackerLogs))) for (const r of rows) if (open.some((o) => { const f = Date.parse(o.date) - 120000; return r.time && r.time * 1000 >= f; })) keep.add(r.logId);
-        if (t.state === 'connected' && c) keep.add(c.logId);
+        if (tracker.state === 'connected' && c) keep.add(c.logId);
         const byLog = new Map();
         for (const r of rows) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
         const logs = [...byLog].filter(([id, rs]) => !keep.has(id) && rs.every((r) => r.syncedAt && r.syncedAt <= lastExport)).map(([id]) => id);

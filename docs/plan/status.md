@@ -26,7 +26,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
-- App 0.13.0 + firmware 0.8.0 + course server (17 Dec, PR open): fixes from the architecture review of a52a4e2.
+- App 0.13.0 + firmware 0.8.0 + course server (17 Dec, merged, UF2 on the firmware release): fixes from the architecture review of a52a4e2.
   - C1: rounds, courses and shots remember how they were loaded; `db.put` merges this copy's changes onto the latest record in one transaction (`merge.js` merge3) and refreshes the in-memory copy in place, so background jobs and screens can't overwrite each other. `db.update(store, id, fn)` and `db.reload` for code that only touches its own fields. Records get `updatedAt`.
   - C2: the database connection is dropped on close and reopened; a failed transaction is retried once after reopening; a save that still fails shows a "Not saved, reload" banner (`db.onSaveFailed`).
   - C3: import checks the whole file first, shows a summary sheet, and applies in one transaction (all or nothing). Newer `updatedAt` wins; a finished round beats an in-progress copy; undated differences are asked about (keep the phone's or use the backup's).
@@ -102,7 +102,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - If Keperra's tiles are still wrong after refreshing, send a backup: the course as saved on the phone is the one thing not reproduced here.
 - Trent: flash 0.7.1, play a round with the beta on (ideally Ashgrove, which has green outlines); correct counts and chips as normal. Send capture export, CSV and backup.
 - Trent: update the course server on the Pi for app 0.9.5 search.
-- Trent: try the putt tray (0.11.1): checklist in the handover. Feedback wanted on the 1 m pin step and whether first putt length should be to the pin (as built) or to the next putt.
+- 17 Dec: Trent confirmed the putt tray and automatic putt tracking working.
 - Trent: double press the button as you take the ball out on each hole (0.12.2); check the pins land on the holes. Then Claude: use those presses to look for the pick-up bend in the stroke candidates and motion track (automatic hole-out).
 - Claude: check tap-ins now appear as candidates and tune the tap-in rule on real ones.
 - Optional: outdoor practice recording of tap-ins.

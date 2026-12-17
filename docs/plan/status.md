@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 17 Dec: animations across the app: trays slide up with a small bounce and always open at the top; bottom tabs slide the way the tab moved; a round's scorecard opens with a genie from the Scorecard button; selectors (Last 5 / Last 10 / All and the others) slide their highlight. All off when iOS Reduce Motion is on.
 - 17 Dec: colour themes in Settings (drop-down, max 10, named after VS Code/Linux themes, light and dark). Course drawings (satellite, fairways, greens, bunkers, water, trees) keep real-world colours in every theme.
 - 17 Dec: all of the 17 Dec architecture review's fixes go ahead, including the ones that change behaviour: app updates wait for "Update ready" between rounds (M2), a checked erase and fresh-sector writes in firmware 0.8.0 (M5, C4), "Delete exported data" for training data (M1), the round session that syncs off the hole screen (M3), and Bluetooth pairing (firmware 0.8.0).
 
@@ -27,7 +28,9 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
-- App 0.14.0 (17 Dec, PR open): colour themes. *Backup › Appearance › Colour theme* drop-down with 5 light (Golf Tracker original, Solarized Light, GitHub Light, Catppuccin Latte, High Contrast Light) and 5 dark (Dracula, Monokai, Nord, Gruvbox Dark, Ubuntu). All UI colours in `app.css` are now variables; a theme sets the base colours on `<html data-theme>` and tints are mixed with `color-mix`. `js/theme.js` lists themes and applies them (also the status-bar `theme-color`); `js/theme-boot.js` applies the last theme from localStorage before first paint; the `theme` setting is the source of truth (travels in backups). `tests/theme.test.mjs` checks every theme defines every colour, text contrast, and that themes and over/under-par colours stay distinct.
+- App 0.15.0 (17 Dec, PR open): animations. `js/motion.js` (router calls `enterView` after each screen draws): tab-to-tab slide in the tab's direction, fade for other screens (the hole's map only fades, as a transform would move its fixed bars), genie (an animated `clip-path` polygon from `genieShape`) from a hole to its scorecard, a sliding marker under the tab bar, and a pill that slides between `.seg` choices (works when the view redraws the selector). `ui.sheet` slides trays up with a bounce, focuses the tray itself so it opens scrolled to the top, and slides it down before closing (Escape and backdrop too). CSS: press-shrink on buttons and cards, staggered rise for round and course lists, springy toast and banners, fade for opened `<details>`. Reduce Motion turns all of it off. `tests/motion.test.mjs`.
+
+- App 0.14.0 (17 Dec, merged): colour themes. *Backup › Appearance › Colour theme* drop-down with 5 light (Golf Tracker original, Solarized Light, GitHub Light, Catppuccin Latte, High Contrast Light) and 5 dark (Dracula, Monokai, Nord, Gruvbox Dark, Ubuntu). All UI colours in `app.css` are now variables; a theme sets the base colours on `<html data-theme>` and tints are mixed with `color-mix`. `js/theme.js` lists themes and applies them (also the status-bar `theme-color`); `js/theme-boot.js` applies the last theme from localStorage before first paint; the `theme` setting is the source of truth (travels in backups). `tests/theme.test.mjs` checks every theme defines every colour, text contrast, and that themes and over/under-par colours stay distinct.
 
 - App 0.13.2 (17 Dec): exports (backup, CSV, round CSV, training data) save only the file. iPhone's share sheet saved the share title as a second text file beside it.
 

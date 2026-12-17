@@ -5,7 +5,7 @@ import { tracker, OP, canRecord, RECORDING_KB_PER_MIN } from '../transport.js';
 import * as db from '../db.js';
 import { sessions, exportJson, swingTraces, impactOffsetMs, NOT_SHOT_TEXT } from '../capturelog.js';
 import { APP_VERSION } from '../config.js';
-import { esc, toast, saveFile, confirmSheet } from '../ui.js';
+import { esc, toast, saveFile, confirmSheet, titled } from '../ui.js';
 import { syncCaptures, realRows, checkedErase } from '../trackerround.js';
 
 // Round mode defaults, from the 15–16 Oct sessions: trigger 250 and an impact
@@ -86,14 +86,16 @@ export async function captureView(root) {
           ${tile(String(c.swings), 'Swings saved', `${c.labels} button label${c.labels === 1 ? '' : 's'}`)}
           ${tile(`${pct}%`, 'Tracker storage', `${c.usedKb} of ${c.totalKb} KB${c.full ? ' · full' : ''}`, c.full ? 'bad' : pct > 80 ? 'warn' : '')}
         </div>
+        ${titled('h2', 'Capture mode', 'cap-mode', `${c.soundGate == null ? ''
+          : c.soundGate ? '<p><b>Round mode:</b> a swing is saved only if you were still at address, the rotation built up through a downswing, and an impact is heard at the strike, so walking, knocks and reaching for the button don\'t fill the tracker. Chips and putts are usually too quiet for this; from firmware 0.6.0 a motion track of the whole round is kept as well, for learning them.</p>'
+          : '<p><b>Range mode:</b> every swing that reaches the trigger is saved, practice swings and chips included. Use it at the range; it fills the tracker quickly if you walk around.</p>'}
+          <p>${c.soundGate ? 'Round mode uses 250 °/s and impact 1000. If a full shot isn\'t saved, lower the impact level; if walking still saves swings, raise it.' : 'A swing is saved whenever the rotation reaches the trigger: 250 °/s for full swings, 150 for chips and pitches.'}${c.soundGate == null ? ' Update the tracker to firmware 0.3.0 for round mode.' : ''} Settings stay on the tracker when it restarts${c.soundGate == null ? ' (firmware 0.3.0 and later)' : ''}.</p>`)}
         ${c.soundGate != null ? `
         <div class="mode-row" role="group" aria-label="Capture mode">
           <button class="btn ${c.soundGate ? 'ghost' : 'primary'}" data-a="mode-range">Range</button>
           <button class="btn ${c.soundGate ? 'primary' : 'ghost'}" data-a="mode-round">Round</button>
         </div>
-        <p class="note">${c.soundGate
-          ? `<b>Round mode:</b> a swing is saved only if you were still at address, the rotation built up through a downswing, and an impact is heard at the strike, so walking, knocks and reaching for the button don't fill the tracker. Chips and putts are usually too quiet for this; from firmware 0.6.0 a motion track of the whole round is kept as well, for learning them.${c.gatedOut ? ` ${c.gatedOut} silent swing${c.gatedOut === 1 ? '' : 's'} skipped since the tracker started.` : ''}`
-          : '<b>Range mode:</b> every swing that reaches the trigger is saved, practice swings and chips included. Use it at the range; it fills the tracker quickly if you walk around.'}</p>` : ''}
+        ${c.soundGate && c.gatedOut ? `<p class="note">${c.gatedOut} silent swing${c.gatedOut === 1 ? '' : 's'} skipped since the tracker started.</p>` : ''}` : ''}
         <div class="trigger-row">
           <span>Swing trigger <b>${c.trigger} °/s</b></span>
           <button class="btn ghost small" data-a="trig-down" aria-label="Lower trigger">−</button>
@@ -104,26 +106,24 @@ export async function captureView(root) {
           <button class="btn ghost small" data-a="gate-down" aria-label="Lower impact level">−</button>
           <button class="btn ghost small" data-a="gate-up" aria-label="Raise impact level">+</button>
         </div>` : ''}
-        <p class="note">${c.soundGate ? 'Round mode uses 250 °/s and impact 1000. If a full shot isn\'t saved, lower the impact level; if walking still saves swings, raise it.' : 'A swing is saved whenever the rotation reaches the trigger: 250 °/s for full swings, 150 for chips and pitches.'}${c.soundGate == null ? ' Update the tracker to firmware 0.3.0 for round mode.' : ''} Settings stay on the tracker when it restarts${c.soundGate == null ? ' (firmware 0.3.0 and later)' : ''}.</p>
         ${!c.flashOk ? '<p class="note warn-note">The tracker can\'t use its flash storage, so nothing is being saved. Send Claude the serial log.</p>' : ''}
         ${c.locked != null ? `<p class="note">Round ${c.locked ? '<b>locked by the app</b> (the button hold does nothing)' : 'not locked (a 2 s hold starts or ends it)'} · ${c.ignoredPresses} press${c.ignoredPresses === 1 ? '' : 'es'} ignored as walking · ${c.rejects} rejected swing${c.rejects === 1 ? '' : 's'} logged since the tracker started.</p>` : ''}
         ${c.imuOverruns ? `<p class="note warn-note">The motion sensor overflowed ${c.imuOverruns} time${c.imuOverruns === 1 ? '' : 's'}; some swings may have gaps (they're flagged in the export).</p>` : ''}
         ${canRecord(t.status) ? `
-        <h2>Short-game practice</h2>
+        ${titled('h2', 'Short-game practice', 'cap-practice', 'For the practice green: the tracker records everything, so chips and putts can be learned from it. The phone can go back in the bag once it\'s started. Press the button <b>once after each putt</b> and <b>twice quickly after each chip</b>, standing still. Don\'t press after practice strokes.')}
         ${c.recording
           ? `<p class="note"><b>Recording.</b> The tracker is saving all its motion and sound (three flashes every 2 s). About ${Math.max(0, Math.floor((c.totalKb - c.usedKb) / RECORDING_KB_PER_MIN))} min of room left. Press the button <b>once after each putt</b> and <b>twice quickly after each chip</b>, standing still. Don't press after practice strokes.</p>
              <div class="btn-col"><button class="btn primary" data-a="rec-stop">Stop recording</button></div>`
-          : `<p class="note">For the practice green: the tracker records everything, so chips and putts can be learned from it. Room for about ${Math.max(0, Math.floor((c.totalKb - c.usedKb) / RECORDING_KB_PER_MIN))} min${c.usedKb > 64 ? ' (sync, export and clear the tracker first for the full 45)' : ''}. The phone can go back in the bag once it's started.</p>
+          : `<p class="note">Room for about ${Math.max(0, Math.floor((c.totalKb - c.usedKb) / RECORDING_KB_PER_MIN))} min${c.usedKb > 64 ? ' (sync, export and clear the tracker first for the full 45)' : ''}.</p>
              <div class="btn-col"><button class="btn ghost" data-a="rec-start" ${c.session || c.full || !c.enabled ? 'disabled' : ''}>Start a practice recording</button></div>
              ${c.session ? '<p class="note">End the round on the tracker first.</p>' : ''}`}` : ''}
-        <h2>Sync</h2>
+        ${titled('h2', 'Sync', 'cap-sync', 'Clearing only works once everything is synced, and the phone keeps its copy. Clear it after exporting, before the next session.')}
         ${sync ? `<p class="note">Syncing… ${sync.records} record${sync.records === 1 ? '' : 's'} (${Math.round(sync.got / 1024)} KB)${sync.errors ? `, ${sync.errors} chunk${sync.errors === 1 ? '' : 's'} lost` : ''}.</p>`
           : `<p class="note">${newCount ? `${newCount} record${newCount === 1 ? '' : 's'} on the tracker ${newCount === 1 ? 'isn\'t' : 'aren\'t'} on this phone yet.` : 'Everything on the tracker is on this phone.'} Log ${hex(c.logId)}.</p>`}
         <div class="btn-col">
           <button class="btn primary" data-a="sync" ${busy || !newCount ? 'disabled' : ''}>${busy === 'sync' ? 'Syncing…' : newCount ? `Sync ${newCount} record${newCount === 1 ? '' : 's'}` : 'Synced'}</button>
           <button class="btn ghost" data-a="erase" ${busy || newCount || c.nextSeq <= 1 ? 'disabled' : ''}>Clear the tracker's storage</button>
-        </div>
-        <p class="note">Clearing only works once everything is synced, and the phone keeps its copy. Clear it after exporting, before the next session.</p>`;
+        </div>`;
     }
 
     // Sessions, per log (seq order only means something within one log).

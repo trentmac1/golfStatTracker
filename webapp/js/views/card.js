@@ -6,7 +6,7 @@ import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
 import { CONDITIONS, setCondition } from '../conditions.js';
 import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
-import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile, scoreClass } from '../ui.js';
+import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile, scoreClass, info, titled } from '../ui.js';
 import { syncCaptures, reconcileTrackerShots, endTrackerRound } from '../trackerround.js';
 import { tracker } from '../transport.js';
 import { session } from '../roundsession.js';
@@ -51,8 +51,8 @@ function sgBlock(r, round, cmp = null) {
     const line = cmp ? (c ? cmpLine(c, signedOne(c.avg)) : 'nothing to compare') : '';
     return `<div class="tile${cmp ? cmpClass(c) : ''}"><b>${sg.by[k] > 0 ? '+' : sg.by[k] < 0 ? '−' : ''}${Math.abs(sg.by[k]).toFixed(1)}</b><span>${label}</span>${line ? `<small>${line}</small>` : ''}</div>`;
   }).join('');
-  return `<h2>Strokes gained vs tour</h2><div class="tiles">${rows}</div>
-    <p class="note">${sg.holes} of ${r.holesPlayed} holes counted (finished, with a green set and shots marked). Total ${sg.total.toFixed(1)}.${cmp ? ' Averages are scaled to the holes counted here.' : ''}</p>`;
+  return `${titled('h2', 'Strokes gained vs tour', 'card-sg', `Counts holes that are finished, with a green set and shots marked.${cmp ? ' Averages are scaled to the holes counted here.' : ''}`)}<div class="tiles">${rows}</div>
+    <p class="note">Total ${sg.total.toFixed(1)} over ${sg.holes} of ${r.holesPlayed} holes.</p>`;
 }
 
 // Weather, wind and green speed for the round. Tap an option again to clear it.
@@ -126,7 +126,8 @@ export async function cardView(root, { roundId }) {
       totalCmp.innerHTML = `Your average: ${signedOne(tp.avg)} over ${r.holesPlayed} holes · <em>${tp.verdict}</em>`;
     }
     const which = cmpRange === 'all' ? `all ${others.length} of your other rounds` : `your last ${others.length} other round${others.length === 1 ? '' : 's'}`;
-    box.innerHTML = `<p class="note cmp-key">Against your average over ${which}. <span class="cmp-better">Green</span> is better than average, <span class="cmp-worse">red</span> worse, <span class="cmp-same">blue</span> the same. Counts are scaled to this round's holes.</p>
+    const key = info('card-cmp', '<span class="cmp-better">Green</span> is better than average, <span class="cmp-worse">red</span> worse, <span class="cmp-same">blue</span> the same. Counts are scaled to this round\'s holes.', 'note cmp-key');
+    box.innerHTML = `<p class="note">Against your average over ${which}.${key.btn}</p>${key.body}
       <div class="tiles">${statTiles(r, cmp)}</div>${sgBlock(r, round, cmp)}`;
   };
 
@@ -138,7 +139,7 @@ export async function cardView(root, { roundId }) {
         <h1>${esc(course.name)}</h1>
         <p class="sub">${fmtDate(round.date)} · ${esc(layoutLabel(course, round))}${round.tee?.name ? ` · ${esc(round.tee.name)} tees` : ''}${active ? ' · in progress' : ''}</p>
         ${round.syncPending ? '<p class="note warn-note">Some of this round\'s shots may still be on the tracker. They\'re added the next time it connects to the app.</p>' : ''}
-        ${round.entered ? `<p class="note">Added from a scorecard${round.tee?.rating && round.tee?.slope ? `, rating ${round.tee.rating} and slope ${round.tee.slope}` : ''}. Tap a hole number to change its score or putts.</p>` : ''}
+        ${round.entered ? `<p class="note">Added from a scorecard${round.tee?.rating && round.tee?.slope ? `, rating ${round.tee.rating} and slope ${round.tee.slope}` : ''}.</p>` : ''}
       </header>
       <div class="total">
         <b>${r.holesPlayed ? r.score : '–'}</b>
@@ -150,9 +151,8 @@ export async function cardView(root, { roundId }) {
       <div class="conditions">${conditionsPicker(round)}</div>
       <div class="card-scroll">${r.holes.length > 9 ? `${half(0, 9, 'Out')}${half(9, r.holes.length, 'In')}` : half(0, r.holes.length, 'Total')}</div>
       <p class="legend"><span class="sc-mark birdie">3</span> birdie or better <span class="sc-mark bogey">5</span> bogey <span class="sc-mark double">6</span> double+ · tap a hole number to open it</p>
-      <h2 id="holeGrid">Hole by hole</h2>
+      ${titled('h2', 'Hole by hole', 'card-holes', round.entered ? 'Each hole from the course map. No shots were marked in this round.' : 'Tap a hole to see your shots on the map.', 'id="holeGrid"')}
       ${holeGrid(roundId, r, course)}
-      <p class="note">${round.entered ? 'Each hole from the course map. No shots were marked in this round.' : 'Tap a hole to see your shots on the map.'}</p>
       <h2>This round</h2>
       <div class="seg small cmp-seg" role="group" aria-label="Compare with your average">
         ${COMPARE_RANGES.map(([v, t]) => `<button data-cmp="${v}" class="${cmpRange === v ? 'on' : ''}" aria-pressed="${cmpRange === v}">${t}</button>`).join('')}

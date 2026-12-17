@@ -4,7 +4,7 @@
 // handicap estimate.
 import * as db from '../db.js';
 import { emptyHoleStat, ninesOf, nineLabel, holeFor, holeLabel, REPEAT } from '../stats.js';
-import { $, esc, toast } from '../ui.js';
+import { $, esc, toast, titled } from '../ui.js';
 
 // Tees known for a course: the ones saved with past rounds, plus the
 // course's own tees (from its scorecard), newest first, one per name.
@@ -94,7 +94,7 @@ export async function pastRoundView(root) {
         <div class="seg small">${seg('first', st.first)}</div>
         ${st.len === 18 ? `<p class="sheet-label">Second nine</p><div class="seg small">${seg('second', st.second)}</div>` : ''}` : ''}
 
-      <p class="sheet-label">Tees</p>
+      ${titled('p', 'Tees', 'past-tees', 'Rating and slope are on the scorecard (scratch or course rating). They let the round count towards your handicap estimate. Tees you enter here are saved with the course for next time.', 'class="sheet-label"')}
       <div class="chips tees">
         ${tees.map((x, i) => `<button data-tee="${i}" class="${st.tee === i ? 'on' : ''}">${esc(x.name)}</button>`).join('')}
         <button data-tee="new" class="${st.tee === 'new' ? 'on' : ''}">${tees.length ? 'Other tees' : 'Enter tees'}</button>
@@ -104,8 +104,7 @@ export async function pastRoundView(root) {
           <label>Tees<input id="tname" value="${esc(st.newTee.name)}" placeholder="e.g. Blue" autocomplete="off"></label>
           <label>Rating<input id="trating" inputmode="decimal" value="${esc(st.newTee.rating)}" placeholder="e.g. 68.8"></label>
           <label>Slope<input id="tslope" inputmode="numeric" value="${esc(st.newTee.slope)}" placeholder="e.g. 125"></label>
-        </div>
-        <p class="note">Rating and slope are on the scorecard (scratch or course rating). They let the round count towards your handicap estimate. These tees are saved with the course for next time.</p>`
+        </div>`
       : t ? `<p class="note">${t.rating && t.slope ? `Rating ${t.rating}, slope ${t.slope}.` : 'No rating or slope for these tees, so the round won\'t count towards the handicap estimate. Choose Other tees to enter them.'}</p>` : ''}
 
       <h2>Scorecard</h2>

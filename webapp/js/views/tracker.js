@@ -2,7 +2,7 @@
 // sensors live. Phase 2 bring-up; shot sync builds on the same connection.
 import { tracker, OP, canSleep } from '../transport.js';
 import { distance } from '../geo.js';
-import { esc, toast } from '../ui.js';
+import { esc, toast, titled } from '../ui.js';
 
 const BUTTON_PIN = 3;   // matches firmware/src/config.h
 
@@ -47,10 +47,10 @@ export async function trackerView(root) {
           ${tile(String(s.buttonPresses), 'Button presses', s.buttonDown ? 'Held down now' : 'Press to count · hold 2 s for a round')}
           ${tile(s.roundActive ? 'On' : 'Off', 'Round', s.timeOk ? 'Clock set' : 'Clock not set yet')}
         </div>
-        <h2>Position</h2>
+        ${titled('h2', 'Position', 'trk-pos', 'Tracker and phone within about 5 m of each other is normal. Stand still in the open for a minute for the best match.')}
         ${l?.pos ? `
           <p class="note">Tracker: ${l.pos.lat.toFixed(6)}, ${l.pos.lon.toFixed(6)}${l.altitude ? ` · ${Math.round(l.altitude)} m up` : ''}</p>
-          ${phone ? `<p class="note">Phone: ${phone.lat.toFixed(6)}, ${phone.lon.toFixed(6)} (±${Math.round(phone.acc)} m). <b>${gap.toFixed(1)} m apart.</b> Within about 5 m is normal; stand still in the open for a minute for the best match.</p>`
+          ${phone ? `<p class="note">Phone: ${phone.lat.toFixed(6)}, ${phone.lon.toFixed(6)} (±${Math.round(phone.acc)} m). <b>${gap.toFixed(1)} m apart.</b></p>`
             : '<button class="btn ghost" data-a="phone">Compare with the phone\'s GPS</button>'}`
           : '<p class="note">No position until the GPS has a fix.</p>'}
         <h2>Checks</h2>
@@ -59,15 +59,15 @@ export async function trackerView(root) {
           <li>${busyNames.length ? `Pins in use by the boards: ${busyNames.join(', ')}` : 'No other pins in use by the boards'}</li>
           <li>Firmware ${esc(s.firmware)} · protocol ${s.proto}${t.state === 'connected' && !t.hasCapture ? ' · no capture mode (update to 0.2.0)' : ''}</li>
         </ul>
-        <h2>Training data</h2>
-        <p class="note">${t.capture ? `${t.capture.swings} swing${t.capture.swings === 1 ? '' : 's'} and ${t.capture.labels} label${t.capture.labels === 1 ? '' : 's'} on the tracker.` : 'Capture mode saves every swing during a round, for tuning shot detection.'}</p>
+        ${titled('h2', 'Training data', 'trk-cap', 'Capture mode saves every swing during a round, for tuning shot detection.')}
+        ${t.capture ? `<p class="note">${t.capture.swings} swing${t.capture.swings === 1 ? '' : 's'} and ${t.capture.labels} label${t.capture.labels === 1 ? '' : 's'} on the tracker.</p>` : ''}
         <div class="btn-col"><a class="btn primary" href="#/capture">Training data</a></div>
         ${t.state === 'connected' ? `<div class="btn-col">
           <button class="btn ghost" data-a="identify">Flash the tracker's lights</button>
           <button class="btn ghost" data-a="round">${s.roundActive ? 'End round on tracker' : 'Start round on tracker'}</button>
           ${canSleep(s) && !s.roundActive ? '<button class="btn ghost" data-a="sleep">Put the tracker to sleep</button>' : ''}
         </div>
-        ${canSleep(s) ? '<p class="note">The tracker sleeps by itself after an hour with no phone connected and no round on (not while on USB). Press its button once to wake it: two green flashes.</p>' : ''}` : ''}`;
+        ${canSleep(s) ? titled('p', 'Sleeps by itself after an hour idle.', 'trk-sleep', 'The tracker sleeps by itself after an hour with no phone connected and no round on (not while on USB). Press its button once to wake it: two green flashes.', 'class="note"') : ''}` : ''}`;
     }
 
     root.innerHTML = `

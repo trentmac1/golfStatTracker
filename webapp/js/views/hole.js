@@ -10,7 +10,7 @@ import { createMap, pin, line, circle, polygon, fit, ll, hasMap, frame, northUp,
 import { openGreenSheet, viewPoint } from './green.js';
 import { smoothed, LIE_LABEL, applyAutoLie, holeMapped } from '../holemap.js';
 import { DEFAULT_BAG, LIES, DEFAULT_CENTRE, PUTTER } from '../config.js';
-import { $, esc, m, signed, toast, vibrate, sheet, confirmSheet } from '../ui.js';
+import { $, esc, m, signed, toast, vibrate, sheet, confirmSheet, info } from '../ui.js';
 import { markEdited } from '../coursemerge.js';
 import { mountPuttTray, traySummary } from './putttray.js';
 import { keepTrayInStep, greenCentre } from '../puttline.js';
@@ -406,10 +406,13 @@ export async function holeView(root, { roundId, hole }) {
       </div>`;
     const name = d.toPar != null ? SCORE_NAMES[d.toPar] ?? (d.toPar > 0 ? `+${d.toPar}` : `${d.toPar}`) : '';
     const pressN = trk.presses[n] ?? 0;
+    const trkInfo = round.tracker && info('hole-tracker', `${round.shortGame
+      ? '<p>A value with a dashed outline came from the tracker: tap it to confirm, or tap the right one. It can\'t feel short tap-ins, so once you\'ve left a green it allows for one (one putt felt counts as two). A wrong chip on the map can be deleted.</p>'
+      : '<p>Enter chips and putts here after the hole.</p>'}
+      <p>Double press the tracker's button as you take the ball out of the hole to mark the pin.</p>`, 'trk-hint');
     $('#hstats', root).innerHTML = `
-      ${round.tracker && round.shortGame ? `<p class="trk-hint">Chips and putts from the tracker <b>(beta)</b>. A value with a dashed outline came from it: tap it to confirm, or tap the right one. It can't feel short tap-ins, so once you've left a green it allows for one (one putt felt counts as two). A wrong chip on the map can be deleted.</p>`
-        : round.tracker ? `<p class="trk-hint">${pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole (your chips and putts). ` : ''}Enter chips and putts here after the hole.</p>` : ''}
-      ${round.tracker ? `<p class="trk-hint">Double press the tracker's button as you take the ball out of the hole to mark the pin.${h.pinMark ? ' <b>Pin marked on this hole.</b>' : ''}</p>` : ''}
+      ${round.tracker ? `<p class="trk-hint">${round.shortGame ? 'Chips and putts from the tracker <b>(beta)</b>.'
+        : pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole.` : 'Enter chips and putts after the hole.'}${h.pinMark ? ' <b>Pin marked.</b>' : ''}${trkInfo.btn}</p>${trkInfo.body}` : ''}
       <div class="stat-block">
         <span class="sb-label">Putts</span>
         <div class="seg putts" role="group" aria-label="Putts">

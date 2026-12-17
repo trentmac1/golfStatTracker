@@ -16,7 +16,7 @@ import { COURSE_SERVER } from './config.js';
 import { statsView } from './views/stats.js';
 import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
-import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet } from './ui.js';
+import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet, titled, initInfoButtons, closeAllInfo } from './ui.js';
 import { countText } from './merge.js';
 import { enterView, placeTabInk } from './motion.js';
 import { applyTheme, themeOptions, DEFAULT_THEME, THEME_KEY } from './theme.js';
@@ -126,21 +126,18 @@ async function settingsView(root) {
     root.innerHTML = `
     <section class="page">
       <header class="page-head"><h1>Backup & settings</h1></header>
-      <h2>Appearance</h2>
+      ${titled('h2', 'Appearance', 'set-theme', 'Changes the app\'s colours straight away. Course maps and drawings keep their real colours.')}
       <label class="field">Colour theme
         <span class="select"><select id="theme" aria-label="Colour theme">${themeOptions(theme)}</select></span>
       </label>
-      <p class="note">Changes the app's colours straight away. Course maps and drawings keep their real colours.</p>
-      <h2>Backup</h2>
-      <p class="note">Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing adds what's new and keeps the newer copy of anything already here; nothing is deleted.</p>
+      ${titled('h2', 'Backup', 'set-backup', 'Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing adds what\'s new and keeps the newer copy of anything already here; nothing is deleted.')}
       <div class="btn-col">
         <button class="btn primary" data-a="export">Export backup (JSON)</button>
         <button class="btn ghost" data-a="import">Import backup</button>
         <button class="btn ghost" data-a="csv">Export all rounds (CSV)</button>
       </div>
       <p class="note">${lastBackup ? `Last backup: ${fmtDate(lastBackup)}.` : 'No backup yet.'} ${persisted ? 'Storage is protected from automatic clearing.' : 'Add this app to your Home Screen so Safari keeps its data.'}</p>
-      <h2>Shared courses</h2>
-      <p class="note">Update courses uploads every course on this phone: greens, tees, pars, stroke indexes, number of holes, tees played, rating and slope. Other players bring them in with Update greens, tees and card on a course. Values filled in by a GolfCourseAPI lookup stay on this phone (its terms don't allow sharing them) unless you type them in yourself.</p>
+      ${titled('h2', 'Shared courses', 'set-share', 'Update courses uploads every course on this phone: greens, tees, pars, stroke indexes, number of holes, tees played, rating and slope. Other players bring them in with Update greens, tees and card on a course. Values filled in by a GolfCourseAPI lookup stay on this phone (its terms don\'t allow sharing them) unless you type them in yourself.')}
       <div class="btn-col"><button class="btn primary" data-a="share">Update courses</button></div>
       <p class="note" id="shareMsg">${lastShare ? `Last updated ${fmtDate(lastShare)}.` : ''}${!COURSE_SERVER && !shareServer ? ' The course server isn\'t set up yet.' : ''}</p>
       <details class="quick-card">
@@ -149,20 +146,17 @@ async function settingsView(root) {
         <button class="btn ghost" data-a="saveserver">Save</button>
         <p class="note">Leave empty to use the app's own server${COURSE_SERVER ? ` (${esc(COURSE_SERVER)})` : ''}.</p>
       </details>
-      <h2>Tracker</h2>
-      <p class="note">Connect the shot tracker over Bluetooth (in Bluefy on iPhone) to check its battery, GPS and sensors, and to sync and export its training data.</p>
+      ${titled('h2', 'Tracker', 'set-tracker', 'Connect the shot tracker over Bluetooth (in Bluefy on iPhone) to check its battery, GPS and sensors, and to sync and export its training data.')}
       <div class="btn-col"><a class="btn ghost" href="#/tracker">Open tracker</a><a class="btn ghost" href="#/capture">Training data</a></div>
-      <h2>Scorecard lookup</h2>
-      <p class="note">Paste your GolfCourseAPI key to look up pars, hole lengths, rating and slope on a course's screen (35 free lookups a day). The key stays on this phone and isn't included in backups.</p>
+      ${titled('h2', 'Scorecard lookup', 'set-gca', 'Paste your GolfCourseAPI key to look up pars, hole lengths, rating and slope on a course\'s screen (35 free lookups a day). The key stays on this phone and isn\'t included in backups.')}
       <div class="find-form">
         <input id="gcaKey" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GolfCourseAPI key" value="${esc(gcaKey)}" aria-label="GolfCourseAPI key">
         <button class="btn primary" data-a="savekey">Save</button>
       </div>
-      <h2>Clubs in your bag</h2>
-      <p class="note">These show when you tag a shot. Tap to add or remove.</p>
+      ${titled('h2', 'Clubs in your bag', 'set-bag', 'These show when you tag a shot. Tap to add or remove.')}
       <div class="chips clubs">${ALL_CLUBS.map((c) => `<button data-club="${esc(c)}" class="${clubs.includes(c) ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-      <h2>About</h2>
-      <p class="note">Golf Tracker ${APP_VERSION}. Distances in metres. Satellite imagery © Esri. Manual marking works everywhere; the tracker connects in Bluefy.</p>
+      ${titled('h2', 'About', 'set-about', 'Manual marking works everywhere; the tracker connects in Bluefy.')}
+      <p class="note">Golf Tracker ${APP_VERSION}. Distances in metres. Satellite imagery © Esri.</p>
     </section>`;
   };
   draw();
@@ -257,6 +251,7 @@ async function route() {
   const match = routes.find(([re]) => re.test(hash));
   const [re, view, params, tab] = match ?? routes[0];
   try { current?.destroy?.(); } catch { /* ignore */ }
+  closeAllInfo();
   const el = document.createElement('div');
   el.className = 'view';
   $('#main').replaceChildren(el);
@@ -279,6 +274,7 @@ async function route() {
 }
 
 window.addEventListener('hashchange', route);
+initInfoButtons();
 
 // A save that failed even after reopening the database (db.js): say so, as
 // the screen may already show the change (architecture review C2).

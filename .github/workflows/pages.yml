@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
     paths: ['webapp/**', 'pi/**', '.github/workflows/pages.yml']
+  # The map data refresh commits with GitHub's own token, which doesn't start
+  # other workflows, so deploy when it finishes instead.
+  workflow_run:
+    workflows: ['Refresh course map data']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

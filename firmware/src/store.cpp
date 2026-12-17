@@ -54,14 +54,39 @@ bool store::header(uint32_t addr, Header* h) {
       && h->len <= MAX_RECORD + SECTOR * 2;
 }
 
+// After a failed write at `a` (record `full` bytes long, header not yet
+// written): continue from a fresh, erased sector past everything the failed
+// write may have touched, with a filler record from `a`, so the next record
+// isn't written over half-written bytes (architecture review C4: before
+// 0.8.0 the next record went on top of them and came out corrupt). If the
+// filler can't be written the log ends there (treated as full) rather than
+// risk corrupt records.
+static bool skipToFreshSector(uint32_t a, uint32_t full) {
+  uint32_t b = ((a + full - 1) / SECTOR + 1) * SECTOR;
+  if (b + store::MAX_RECORD > store::total() || b - a > 0xFFFF) { endA = store::total(); return false; }
+  if (!eraseSectorAt(b)) return false;   // try again before the next record
+  uint8_t cur[8] __attribute__((aligned(4)));
+  if (!store::read(a, cur, 8)) { endA = store::total(); return false; }
+  for (int i = 0; i < 8; i++) if (cur[i] != 0xFF) { endA = store::total(); return false; }
+  store::Header pad = { store::K_PAD, 1, (uint16_t)(b - a), 0xFFFF, 0 };
+  memcpy(scratch, &pad, sizeof(pad));
+  if (!writeRaw(a, scratch, sizeof(pad))) { endA = store::total(); return false; }
+  endA = b;
+  return true;
+}
+static uint32_t skipFull = 0;   // set after a failed write: skip before the next one
+
 // Writes header + body at endA, erasing each sector as the log enters it, so
 // the byte after the last record is always in an erased sector.
-static bool appendAt(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t seq) {
+static bool appendAt(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t seq);
+static bool appendOnce(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t seq, bool* touched) {
   uint32_t full = (sizeof(store::Header) + len + 3) & ~3u;
   uint32_t a = endA;
   if (a + full > store::total()) return false;
-  for (uint32_t s = (a / SECTOR + 1) * SECTOR; s < a + full; s += SECTOR)
+  for (uint32_t s = (a / SECTOR + 1) * SECTOR; s < a + full; s += SECTOR) {
+    *touched = true;   // a sector erased past the record start: skip past it if this fails
     if (!eraseSectorAt(s)) return false;
+  }
 
   store::Header h = { kind, 1, (uint16_t)full, seq, 0 };
   // CRC over the body as stored, including the 0xFF padding to a whole word.
@@ -77,6 +102,7 @@ static bool appendAt(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t s
     uint32_t n4 = (n + 3) & ~3u;
     memcpy(scratch, body + off, n);
     memset(scratch + n, 0xFF, n4 - n);
+    *touched = true;
     if (!writeRaw(a + sizeof(h) + off, scratch, n4)) return false;
     off += n;
   }
@@ -85,6 +111,16 @@ static bool appendAt(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t s
   endA = a + full;
   if (endA % SECTOR == 0) eraseSectorAt(endA);
   return true;
+}
+
+static bool appendAt(uint8_t kind, const uint8_t* body, uint32_t len, uint16_t seq) {
+  // The skip waits for the next record, as the flash may still be failing.
+  if (skipFull) { if (!skipToFreshSector(endA, skipFull)) return false; skipFull = 0; }
+  bool touched = false;
+  uint32_t a = endA;
+  if (appendOnce(kind, body, len, seq, &touched)) return true;
+  if (touched && endA == a) skipFull = (sizeof(store::Header) + len + 3) & ~3u;
+  return false;
 }
 
 static bool writeLogStart(uint32_t unixNow) {
@@ -96,7 +132,7 @@ static bool writeLogStart(uint32_t unixNow) {
   memcpy(body, &id, 4);
   memcpy(body + 4, &unixNow, 4);
   body[8] = FW_MAJOR; body[9] = FW_MINOR; body[10] = FW_PATCH; body[11] = PROTOCOL_VERSION;
-  endA = 0;
+  endA = 0; skipFull = 0;
   seqNext = 1; nRecords = 0; nSwings = 0; nLabels = 0;
   return appendAt(store::K_LOG_START, body, sizeof(body), 0);
 }
@@ -119,7 +155,7 @@ bool store::begin(uint32_t unixNow) {
   if (!good) return false;
 
   // Walk the headers to the end of the log.
-  seqNext = 1; nRecords = 0; nSwings = 0; nLabels = 0; endA = 0;
+  seqNext = 1; nRecords = 0; nSwings = 0; nLabels = 0; endA = 0; skipFull = 0;
   Header h;
   uint32_t a = 0;
   bool started = header(0, &h) && h.kind == K_LOG_START && h.len == 20;

@@ -30,6 +30,8 @@ To update the firmware later, repeat steps 3–4. Your settings aren't stored on
 3. Check: the battery shows (with no cell it reads around 0% or a meaningless voltage; that's fine for now). **Motion** jumps when you twist the board. **Sound** moves when you clap. GPS says **No data**.
 4. Tap **Flash the tracker's lights**. The LED blinks white for 3 seconds.
 
+**Pairing (firmware 0.8.0 and later).** The tracker only talks to a phone it's paired with, so nobody nearby can read its position or clear it. The first time, iPhone shows a **Bluetooth Pairing Request** with a six-digit code: tap **Pair**. The tracker has no screen to show the code; it accepts it for 3 minutes after it starts or wakes. If the app says the tracker isn't paired, press the tracker's button (or tap reset once), then connect again within 3 minutes. If you ever need to start again, forget **Golf Tracker** in iPhone Settings › Bluetooth, then pair again the same way.
+
 Bluefy keeps its own copy of the app's data, separate from the Home Screen app. Rounds don't move between them by themselves. To bring rounds across, use Export backup in one and Import backup in the other.
 
 ## 3. Fit the GPS board

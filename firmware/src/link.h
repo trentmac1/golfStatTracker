@@ -71,6 +71,7 @@ typedef void (*AckHandler)(uint16_t seq);
 namespace blelink {
   void begin(ControlHandler onControl, AckHandler onAck);
   bool connected();
+  bool pairingOpen();            // a new phone may pair (first 3 minutes after start or wake)
   void stop();                 // stop advertising (before sleep)
   void publish(const StatusPacket& s, const LivePacket& l);  // set values, notify if subscribed
   void publishCapture(const CapturePacket& c);

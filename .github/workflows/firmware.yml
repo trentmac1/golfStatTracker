@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
     paths: ["firmware/**", ".github/workflows/firmware.yml"]
+  # Pull requests: build and test only (no log branch, no release), so a
+  # change that doesn't compile is caught before it reaches main.
+  pull_request:
+    paths: ["firmware/**", ".github/workflows/firmware.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -33,7 +37,7 @@ jobs:
           python3 "$UF2CONV" -f 0xADA52840 -c -o golf-tracker.uf2 "$HEX" 2>&1 | tee -a build-log.txt
           ls -l golf-tracker.uf2 | tee -a build-log.txt
       - name: Save build log
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: |
           git config user.name "firmware bot"; git config user.email "actions@users.noreply.github.com"
           cp build-log.txt /tmp/build-log.txt 2>/dev/null || echo "no log" > /tmp/build-log.txt

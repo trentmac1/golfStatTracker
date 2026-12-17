@@ -44,6 +44,7 @@ static volatile bool eraseRequest = false;
 static volatile uint8_t recordRequest = 0;      // 0.6.0: 1 start, 2 stop a practice recording
 static volatile bool sleepRequest = false;     // 0.5.0: the app's "sleep now"
 static volatile uint32_t eraseLogId = 0;
+static volatile int32_t eraseExpectSeq = -1;   // 0.8.0: next seq the app saw, or -1 (older app)
 static volatile uint16_t lastAck = 0;
 
 // ---------- time ----------
@@ -215,7 +216,9 @@ static void onControl(const uint8_t* d, uint16_t len) {
     case OP_SET_CAPTURE: if (len >= 2) capture::setEnabled(d[1] != 0); break;
     case OP_SYNC_FROM: syncRequest = len >= 3 ? u16(d + 1) : 0; break;
     case OP_STOP_SYNC: stopSyncRequest = true; break;
-    case OP_ERASE_LOG: if (len >= 5) { eraseLogId = u32(d + 1); eraseRequest = true; } break;
+    case OP_ERASE_LOG:
+      if (len >= 5) { eraseLogId = u32(d + 1); eraseExpectSeq = len >= 7 ? (int32_t)u16(d + 5) : -1; eraseRequest = true; }
+      break;
     case OP_SET_TRIGGER: if (len >= 3) capture::setTrigger(u16(d + 1)); break;
     case OP_SET_SOUND_GATE: if (len >= 3) capture::setSoundGate(u16(d + 1)); break;
     case OP_SET_TIME:
@@ -303,8 +306,12 @@ static void handleRequests() {
   }
   if (eraseRequest) {
     eraseRequest = false;
-    // Only the log the app has seen: its id must match.
-    if (eraseLogId == store::logId()) {
+    // Only the log the app has seen: its id must match, and (0.8.0, review
+    // M5) nothing may have been saved since the app checked it had every
+    // record, or a swing saved in between would be lost.
+    bool seqOk = eraseExpectSeq < 0 || (uint16_t)eraseExpectSeq == store::nextSeq();
+    if (eraseLogId == store::logId() && !seqOk) Serial.println("erase refused: new records since the app checked");
+    if (eraseLogId == store::logId() && seqOk) {
       syncState.active = false;
       bool was = roundActive;
       if (was) setRound(false);

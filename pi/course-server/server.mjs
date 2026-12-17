@@ -9,6 +9,11 @@
 //   DATA_DIR=~/golf-courses   where course files and history are kept
 //   ALLOW_ORIGINS=https://trentmac1.github.io   comma-separated; who may call it
 //   WRITES_PER_HOUR=120       per address
+//   ALL_WRITES_PER_HOUR=1000  from everyone together
+//   MAX_COURSES=2000          new courses are refused past this
+//   MAX_VERSIONS=300          history versions kept per course (oldest dropped)
+//   MAX_DATA_MB=500           writes are refused once DATA_DIR holds this much
+//   ADMIN_PORT=8788           restore route, on 127.0.0.1 only (never put it behind the tunnel)
 //
 // API (JSON):
 //   GET  /api/health
@@ -29,6 +34,11 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const DATA = process.env.DATA_DIR ?? path.join(os.homedir(), 'golf-courses');
 const ORIGINS = (process.env.ALLOW_ORIGINS ?? 'https://trentmac1.github.io').split(',').map((s) => s.trim()).filter(Boolean);
 const WRITES_PER_HOUR = Number(process.env.WRITES_PER_HOUR ?? 120);
+const ALL_WRITES_PER_HOUR = Number(process.env.ALL_WRITES_PER_HOUR ?? 1000);
+const MAX_COURSES = Number(process.env.MAX_COURSES ?? 2000);
+const MAX_VERSIONS = Number(process.env.MAX_VERSIONS ?? 300);
+const MAX_DATA = Number(process.env.MAX_DATA_MB ?? 500) * 1024 * 1024;
+const ADMIN_PORT = Number(process.env.ADMIN_PORT ?? 8788);
 const MAX_BODY = 128 * 1024;
 const KEY_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
@@ -39,27 +49,89 @@ const HISTORY = path.join(DATA, 'history');
 const cache = new Map();          // key -> course
 const locks = new Map();          // key -> promise chain, so writes to one course run in turn
 
+let dataBytes = 0;                // what DATA_DIR holds, kept up to date as files are written
+
+async function dirBytes(dir) {
+  let n = 0;
+  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = path.join(dir, e.name);
+    n += e.isDirectory() ? await dirBytes(p) : (await fs.stat(p).catch(() => ({ size: 0 }))).size;
+  }
+  return n;
+}
+
+// History version numbers kept for a course, oldest first.
+async function versions(key) {
+  return (await fs.readdir(path.join(HISTORY, key)).catch(() => []))
+    .map((f) => /^v(\d+)\.json$/.exec(f)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
+}
+
+// The newest history version that reads cleanly, or null.
+async function latestGood(key) {
+  for (const v of (await versions(key)).reverse()) {
+    try { return JSON.parse(await fs.readFile(path.join(HISTORY, key, `v${v}.json`), 'utf8')); } catch { /* try the one before */ }
+  }
+  return null;
+}
+
 async function loadAll() {
   await fs.mkdir(COURSES, { recursive: true });
   await fs.mkdir(HISTORY, { recursive: true });
   for (const f of await fs.readdir(COURSES)) {
     if (!f.endsWith('.json')) continue;
     try { const c = JSON.parse(await fs.readFile(path.join(COURSES, f), 'utf8')); cache.set(c.key, c); }
-    catch (e) { console.error(`Skipping ${f}: ${e.message}`); }
+    catch (e) {
+      // A damaged file: carry on from its newest good history version, so the
+      // next upload doesn't start the course again at version 1 (review M6).
+      const key = f.slice(0, -5);
+      const c = KEY_RE.test(key) ? await latestGood(key) : null;
+      if (c) { cache.set(c.key, c); console.error(`${f} is damaged (${e.message}); using history v${c.version}`); }
+      else console.error(`Skipping ${f}: ${e.message}`);
+    }
   }
+  // Courses with history but no course file (deleted by mistake).
+  for (const key of await fs.readdir(HISTORY).catch(() => [])) {
+    if (!KEY_RE.test(key) || cache.has(key)) continue;
+    const c = await latestGood(key);
+    if (c) { cache.set(c.key, c); console.error(`${key}: no course file; using history v${c.version}`); }
+  }
+  dataBytes = await dirBytes(DATA);
+}
+
+// The next version number: above the course's own and above every history
+// file, so a history file is never overwritten.
+async function nextVersion(course) {
+  const vs = await versions(course.key);
+  return Math.max(course.version ?? 0, vs.at(-1) ?? 0) + 1;
 }
 
 async function save(course, entry) {
   const file = path.join(COURSES, `${course.key}.json`);
   const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(course));
+  const text = JSON.stringify(course);
+  const dir = path.join(HISTORY, course.key);
+  await fs.mkdir(dir, { recursive: true });
+  // History first, never over an existing file ('wx').
+  await fs.writeFile(path.join(dir, `v${course.version}.json`), text, { flag: 'wx' });
+  await fs.writeFile(tmp, text);
   await fs.rename(tmp, file);
   cache.set(course.key, course);
   // History lets a bad edit be undone (pi/course-server/README.md): a copy of
-  // every version, plus a log of who sent what.
-  await fs.mkdir(path.join(HISTORY, course.key), { recursive: true });
-  await fs.writeFile(path.join(HISTORY, course.key, `v${course.version}.json`), JSON.stringify(course));
-  await fs.appendFile(path.join(HISTORY, `${course.key}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+  // every version (the newest MAX_VERSIONS), plus a log of what changed.
+  const line = `${JSON.stringify({ at: new Date().toISOString(), v: course.version, ...entry })}\n`;
+  await fs.appendFile(path.join(HISTORY, `${course.key}.jsonl`), line);
+  dataBytes += text.length * 2 + line.length;
+  const vs = await versions(course.key);
+  for (const v of vs.slice(0, Math.max(0, vs.length - MAX_VERSIONS))) {
+    const p = path.join(dir, `v${v}.json`);
+    const size = (await fs.stat(p).catch(() => ({ size: 0 }))).size;
+    await fs.rm(p, { force: true });
+    dataBytes -= size;
+  }
+}
+
+function roomLeft() {
+  if (dataBytes > MAX_DATA) throw Object.assign(new Error('The course server is full. Tell the person who runs it.'), { status: 507 });
 }
 
 function withLock(key, fn) {
@@ -90,18 +162,30 @@ function summary(c) {
   return { key: c.key, name: c.name, centre: c.centre, holeCount: c.holeCount, updatedAt: c.updatedAt, version: c.version };
 }
 
-// Per-address write budget.
+// Write budgets: per address, and for everyone together.
 const writes = new Map();
+let allWrites = [];
 function allowWrite(ip) {
   const now = Date.now();
+  allWrites = allWrites.filter((t) => now - t < 3600e3);
+  if (allWrites.length >= ALL_WRITES_PER_HOUR) return false;
   const list = (writes.get(ip) ?? []).filter((t) => now - t < 3600e3);
   if (list.length >= WRITES_PER_HOUR) { writes.set(ip, list); return false; }
-  list.push(now); writes.set(ip, list);
+  list.push(now); writes.set(ip, list); allWrites.push(now);
+  if (writes.size > 10000) for (const [k, v] of writes) if (!v.some((t) => now - t < 3600e3)) writes.delete(k);
   return true;
 }
 const who = (req) => crypto.createHash('sha256').update(String(clientIp(req))).digest('hex').slice(0, 12);
-function clientIp(req) {
-  return req.headers['cf-connecting-ip'] ?? (String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress);
+const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+// The caller's address. Headers a caller can set itself (cf-connecting-ip,
+// the left of X-Forwarded-For) are ignored (review C5): only the entry the
+// tunnel on this machine added, the last one, counts, and only when the
+// connection comes from this machine.
+export function clientIp(req) {
+  const sock = req.socket?.remoteAddress ?? '';
+  if (!isLoopback(sock)) return sock;
+  const last = String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean).at(-1);
+  return last || sock;
 }
 
 async function readBody(req) {
@@ -137,14 +221,27 @@ async function createOrFind(body, req) {
   return createCourse(key, name, centre, body.holeCount, req);
 }
 
+function tooMany() {
+  if (cache.size >= MAX_COURSES) throw Object.assign(new Error('The course server has as many courses as it can take.'), { status: 507 });
+}
+
 function createCourse(key, name, centre, holeCount, req) {
   return withLock(key, async () => {
     if (cache.has(key)) return cache.get(key);
+    tooMany(); roomLeft();
     const now = new Date().toISOString();
-    const c = { key, name, centre: { lat: centre.lat, lon: centre.lon }, holeCount: Number.isInteger(holeCount) && holeCount >= 1 && holeCount <= MAX_HOLES ? holeCount : 18, holes: [], createdAt: now, updatedAt: now, version: 1 };
+    const c = { key, name, centre: { lat: centre.lat, lon: centre.lon }, holeCount: Number.isInteger(holeCount) && holeCount >= 1 && holeCount <= MAX_HOLES ? holeCount : 18, holes: [], createdAt: now, updatedAt: now, version: 0 };
+    c.version = await nextVersion(c);
     await save(c, { by: who(req), created: true, name });
     return c;
   });
+}
+
+// Hole numbers whose shared fields differ between two versions.
+function diffHoles(a, b) {
+  const by = (c) => new Map((c.holes ?? []).map((h) => [h.n, JSON.stringify(h.fields ?? {})]));
+  const ma = by(a), mb = by(b);
+  return [...new Set([...ma.keys(), ...mb.keys()])].filter((n) => ma.get(n) !== mb.get(n)).sort((x, y) => x - y);
 }
 
 async function addEdits(key, body, req) {
@@ -153,15 +250,19 @@ async function addEdits(key, body, req) {
     if (!c) {
       // A built-in course (key fixed in the app) is created on its first edit.
       if (!validPoint(body.centre) || !cleanName(body.name)) throw Object.assign(new Error('No such course'), { status: 404 });
+      tooMany();
       const now = new Date().toISOString();
       c = { key, name: cleanName(body.name), centre: { lat: body.centre.lat, lon: body.centre.lon }, holeCount: 18, holes: [], createdAt: now, updatedAt: now, version: 0 };
     }
     if (!Array.isArray(body.holes) || body.holes.length > MAX_HOLES) throw Object.assign(new Error('Edits need a list of holes'), { status: 400 });
     const { course, changed } = mergeShared(c, body);
     if (changed || !cache.has(key)) {
+      roomLeft();
       course.updatedAt = new Date().toISOString();
-      course.version = (course.version ?? 0) + 1;
-      await save(course, { by: who(req), changed, holes: body.holes });
+      course.version = await nextVersion(course);
+      // The log says which holes changed, not the raw request (review C5).
+      const holes = diffHoles(c, course);
+      await save(course, { by: who(req), changed, holes: holes.map((n) => ({ n })) });
     }
     return { course, changed };
   });
@@ -172,6 +273,9 @@ async function handle(req, res) {
   const origin = req.headers.origin && ORIGINS.includes(req.headers.origin) ? req.headers.origin : null;
   if (req.headers.origin && !origin) return send(res, 403, { error: 'This address may not use the course server' });
   if (req.method === 'OPTIONS') return send(res, 204, null, origin);
+  // Writes come from the app in a browser, which always sends its Origin
+  // (review C5: requests without one were accepted).
+  if (req.method === 'POST' && !origin) return send(res, 403, { error: 'Updates are only accepted from the app' });
   const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);   // ['api', 'courses', key, 'edits']
   if (parts[0] !== 'api') return send(res, 404, { error: 'Not found' }, origin);
 
@@ -210,8 +314,48 @@ async function handle(req, res) {
   return send(res, 404, { error: 'Not found' }, origin);
 }
 
-export async function start({ port = PORT, host = HOST } = {}) {
+// Puts a course back to an earlier version, as a new version (review M6):
+// through the server, so an edit arriving at the same time can't overwrite it
+// and no restart is needed. Edit times on every field and the scorecard are
+// set to now, so phones take the restored values.
+export async function restore(key, ver) {
+  return withLock(key, async () => {
+    const cur = cache.get(key);
+    if (!cur) throw Object.assign(new Error('No such course'), { status: 404 });
+    let old;
+    try { old = JSON.parse(await fs.readFile(path.join(HISTORY, key, `v${Number(ver)}.json`), 'utf8')); }
+    catch { throw Object.assign(new Error(`No version ${ver} of ${key}`), { status: 404 }); }
+    const now = Date.now();
+    for (const h of old.holes ?? []) for (const f of Object.values(h.fields ?? {})) f.ts = now;
+    for (const f of Object.values(old.card ?? {})) if (f && typeof f === 'object') f.ts = now;
+    const next = { ...old, key, version: 0, updatedAt: new Date(now).toISOString() };
+    next.version = await nextVersion({ ...cur, version: Math.max(cur.version, next.version) });
+    await save(next, { restoredFrom: Number(ver) });
+    return next;
+  });
+}
+
+// Admin routes, on 127.0.0.1:ADMIN_PORT only (restore.mjs uses them).
+async function admin(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const parts = url.pathname.split('/').filter(Boolean);   // ['admin', 'restore', key, ver]
+  if (req.method === 'POST' && parts[0] === 'admin' && parts[1] === 'restore' && KEY_RE.test(parts[2] ?? '') && /^\d+$/.test(parts[3] ?? '')) {
+    const c = await restore(parts[2], parts[3]);
+    return send(res, 200, { course: summary(c) });
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
+export async function start({ port = PORT, host = HOST, adminPort = ADMIN_PORT } = {}) {
   await loadAll();
+  if (adminPort != null && adminPort >= 0) {
+    const adm = http.createServer((req, res) => {
+      if (!isLoopback(req.socket.remoteAddress) || req.headers['x-forwarded-for']) return send(res, 403, { error: 'Local only' });
+      admin(req, res).catch((e) => send(res, e.status ?? 500, { error: e.message }));
+    });
+    adm.on('error', (e) => console.error(`Admin port ${adminPort}: ${e.message}`));
+    adm.listen(adminPort, '127.0.0.1');
+  }
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
       if (!e.status) console.error(e);

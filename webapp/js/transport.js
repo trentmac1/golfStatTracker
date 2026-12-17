@@ -154,6 +154,15 @@ export function encodeCapture(c) {
 // Control: op byte, then the op's argument.
 const ARG_BYTES = { [OP.setTime]: 4, [OP.eraseLog]: 4, [OP.syncFrom]: 2, [OP.setTrigger]: 2, [OP.setSoundGate]: 2, [OP.setCapture]: 1, [OP.lockRound]: 1, [OP.setRecording]: 1 };
 export function encodeControl(op, arg) {
+  // Erase with the next seq the phone saw (firmware 0.8.0+, review M5): the
+  // tracker refuses if it has saved anything since.
+  if (op === OP.eraseLog && arg && typeof arg === 'object') {
+    const dv = new DataView(new ArrayBuffer(7));
+    dv.setUint8(0, op);
+    dv.setUint32(1, arg.logId >>> 0, true);
+    dv.setUint16(5, arg.nextSeq & 0xffff, true);
+    return new Uint8Array(dv.buffer);
+  }
   const n = ARG_BYTES[op] ?? 0;
   const dv = new DataView(new ArrayBuffer(1 + n));
   dv.setUint8(0, op);
@@ -169,6 +178,20 @@ export function encodeControl(op, arg) {
 //   onStatus(DataView), onLive(DataView), onCapture(DataView), onData(DataView),
 //   onDisconnect()  (set by `tracker`). `capture` is false for Phase 2 firmware.
 
+// A Bluetooth step that never settles would leave the connection stuck at
+// "connecting" until a reload (architecture review M7): each step gets a
+// time limit, after which the attempt is dropped and marked lost.
+// Setup gets longer than a single step would: the first connection to
+// firmware 0.8.0 waits for the player to tap Pair.
+export const STEP_MS = 45000, SEND_MS = 10000;
+export function withTimeout(promise, ms, what = 'The tracker') {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`${what} didn't answer. Try again.`), { name: 'TimeoutError' })), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 export class WebBluetoothTransport {
   static available() { return typeof navigator !== 'undefined' && !!navigator.bluetooth; }
   constructor() { this.device = null; this.chr = {}; }
@@ -181,6 +204,19 @@ export class WebBluetoothTransport {
       });
       this.device.addEventListener('gattserverdisconnected', () => this.onDisconnect?.());
     }
+    try {
+      return await withTimeout(this.setup(), STEP_MS, 'The tracker');
+    } catch (e) {
+      try { this.device?.gatt?.disconnect(); } catch { /* already */ }
+      // Firmware 0.8.0 needs pairing, open for 3 minutes after it starts or wakes.
+      if (/auth|encrypt|insufficient|pair/i.test(`${e?.name} ${e?.message}`)) {
+        throw new Error("The tracker isn't paired with this phone. Press the tracker's button (or reset it), then connect within 3 minutes and tap Pair.");
+      }
+      throw e;
+    }
+  }
+
+  async setup() {
     const server = await this.device.gatt.connect();
     const svc = await server.getPrimaryService(UUID.service);
     for (const k of ['status', 'live', 'control']) this.chr[k] = await svc.getCharacteristic(UUID[k]);
@@ -200,7 +236,7 @@ export class WebBluetoothTransport {
   }
 
   async disconnect() { try { this.device?.gatt?.disconnect(); } catch { /* already */ } }
-  async control(bytes) { await this.chr.control.writeValueWithResponse(bytes); }
+  async control(bytes) { await withTimeout(this.chr.control.writeValueWithResponse(bytes), SEND_MS); }
   async ack(seq) {
     if (!this.chr.ack) return;
     const b = new Uint8Array([seq & 0xff, (seq >> 8) & 0xff]);
@@ -315,7 +351,8 @@ export class FakeTransport {
     else if (op === OP.lockRound) this.capture.locked = !!bytes[1];
     else if (op === OP.sleep) { if (!this.s.roundActive) setTimeout(() => this.disconnect(), 300); }
     else if (op === OP.eraseLog) {
-      if (dv.getUint32(1, true) === this.logId) {
+      const checked = bytes.length >= 7 ? dv.getUint16(5, true) : null;
+      if (dv.getUint32(1, true) === this.logId && (checked == null || checked === this.capture.nextSeq)) {
         const was = this.s.roundActive;
         this.newLog();
         Object.assign(this.capture, { swings: 0, labels: 0, usedKb: 1, full: false, logId: this.logId, nextSeq: 1 });

@@ -11,11 +11,13 @@ import { pastRoundView, roundRating } from './views/pastround.js';
 import { trackerView } from './views/tracker.js';
 import { captureView } from './views/capture.js';
 import * as share from './share.js';
+import { session, resumeLatest, watchPending } from './roundsession.js';
 import { COURSE_SERVER } from './config.js';
 import { statsView } from './views/stats.js';
 import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
-import { $, esc, signed, fmtDate, toast, saveFile, pickFile } from './ui.js';
+import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet } from './ui.js';
+import { countText } from './merge.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
 
@@ -63,6 +65,40 @@ const conditionTags = (round) => {
   return parts.length ? `<span class="cond-tags">${parts.map((p) => `<i>${esc(p)}</i>`).join('')}</span>` : '';
 };
 
+// What a backup import would do, with Import / Cancel. Where the backup and
+// the phone have different copies of a record and neither says which is
+// newer (older backups), the player picks. Resolves 'mine' (keep the phone's
+// copies), 'theirs' (use the backup's) or null (cancelled).
+function importSheet(plan) {
+  const line = (label, items) => (items.length ? `<li>${label}: ${esc(countText(items))}</li>` : '');
+  const nothing = !plan.added.length && !plan.updated.length && !plan.undated.length;
+  return new Promise((resolve) => {
+    let answered = false;
+    sheet(`<h2>Import backup</h2>
+      ${nothing ? '<p class="sheet-msg">Everything in this backup is already on this phone.</p>' : `<ul class="import-plan">
+        ${line('New', plan.added)}
+        ${line('Newer in the backup, will replace', plan.updated)}
+        ${line('Newer on this phone, kept', plan.kept)}
+        ${line('Already the same', plan.unchanged)}
+      </ul>`}
+      ${plan.undated.length ? `<p class="sheet-msg">${esc(countText(plan.undated))} in the backup ${plan.undated.length === 1 ? 'differs' : 'differ'} from this phone's copy, and the backup is too old to say which is newer.</p>` : ''}
+      <p class="note">Nothing on this phone is deleted.</p>
+      <div class="sheet-row">
+        <button class="btn ghost" data-a="no">Cancel</button>
+        ${nothing ? '' : plan.undated.length
+          ? '<button class="btn ghost" data-a="theirs">Use the backup\'s</button><button class="btn primary" data-a="mine">Keep this phone\'s</button>'
+          : '<button class="btn primary" data-a="mine">Import</button>'}
+      </div>`, (d, close) => {
+      d.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (!a) return;
+        answered = true; resolve(a === 'no' ? null : a); close();
+      });
+      d.addEventListener('close', () => { if (!answered) resolve(null); });
+    });
+  });
+}
+
 async function roundsView(root) {
   const [rounds, courses] = await Promise.all([db.all('rounds'), db.all('courses')]);
   const courseById = new Map(courses.map((c) => [c.id, c]));
@@ -71,7 +107,7 @@ async function roundsView(root) {
     const course = courseById.get(round.courseId);
     if (!course) continue;
     const r = deriveRound(course, round, await db.shotsForRound(round.id));
-    rows.push(`<li><a href="#/round/${round.id}/card"><span>${fmtDate(round.date)}<small>${esc(course.name)}${round.holeList && (round.holeList.length !== 18 || round.holeList[0] !== 1) ? ` · ${esc(layoutLabel(course, round))}` : ''}${round.status !== 'done' ? ' · in progress' : ''}${round.entered ? ' · scorecard' : ''}</small>${conditionTags(round)}</span>
+    rows.push(`<li><a href="#/round/${round.id}/card"><span>${fmtDate(round.date)}<small>${esc(course.name)}${round.holeList && (round.holeList.length !== 18 || round.holeList[0] !== 1) ? ` · ${esc(layoutLabel(course, round))}` : ''}${round.status !== 'done' ? ' · in progress' : ''}${round.syncPending ? ' · shots still on tracker' : ''}${round.entered ? ' · scorecard' : ''}</small>${conditionTags(round)}</span>
       <b>${r.holesPlayed ? r.score : '–'}</b><em>${r.holesPlayed ? signed(r.toPar) : ''}${r.holesPlayed && r.holesPlayed < 18 ? ` · ${r.holesPlayed} holes` : ''}</em></a></li>`);
   }
   root.innerHTML = `<section class="page"><header class="page-head"><h1>Rounds</h1></header>
@@ -89,7 +125,7 @@ async function settingsView(root) {
     <section class="page">
       <header class="page-head"><h1>Backup & settings</h1></header>
       <h2>Backup</h2>
-      <p class="note">Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing merges: nothing already here is deleted.</p>
+      <p class="note">Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing adds what's new and keeps the newer copy of anything already here; nothing is deleted.</p>
       <div class="btn-col">
         <button class="btn primary" data-a="export">Export backup (JSON)</button>
         <button class="btn ghost" data-a="import">Import backup</button>
@@ -164,8 +200,12 @@ async function settingsView(root) {
       const f = await pickFile('application/json,.json');
       if (!f) return;
       try {
-        const counts = await db.importAll(JSON.parse(await f.text()));
-        toast(`Imported ${counts.rounds} rounds, ${counts.shots} shots, ${counts.courses} courses`);
+        // Check the whole file and say what it would do before saving anything.
+        const plan = await db.prepareImport(JSON.parse(await f.text()));
+        const choice = await importSheet(plan);
+        if (!choice) return;
+        const done = await db.applyImport(plan, { undated: choice });
+        toast(done.length ? `Imported ${countText(done)}` : 'Nothing new in that backup');
       } catch (err) {
         toast(err instanceof SyntaxError ? 'That file isn\'t valid JSON.' : err.message, 'warn');
       }
@@ -225,18 +265,83 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 
+// A save that failed even after reopening the database (db.js): say so, as
+// the screen may already show the change (architecture review C2).
+function showNotSaved() {
+  if (document.getElementById('notSaved')) return;
+  const b = document.createElement('div');
+  b.id = 'notSaved';
+  b.className = 'not-saved';
+  b.setAttribute('role', 'alert');
+  b.innerHTML = '<span><b>Not saved.</b> The phone stopped letting the app save. Reload to carry on; your last change may need doing again.</span><button class="btn primary" type="button">Reload</button>';
+  b.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(b);
+}
+db.onSaveFailed((err) => { console.error('Not saved', err); showNotSaved(); });
+
+// ---------- app updates (architecture review M2) ----------
+// A new version installs in the background and waits. It's applied (and the
+// page reloaded) only when no round is in play, since reloading drops the
+// tracker's Bluetooth connection: straight away at launch, otherwise when
+// the player taps Update on the "Update ready" banner, which shows only
+// between rounds.
+async function roundInPlay() {
+  if (session.roundId) return true;
+  const now = Date.now();
+  return (await db.all('rounds')).some((r) => r.status !== 'done' && !r.entered && now - Date.parse(r.date) < 12 * 3600e3);
+}
+
+function applyUpdate(reg) {
+  if (!reg.waiting) return;
+  sessionStorage.setItem('updating', '1');
+  reg.waiting.postMessage('SKIP_WAITING');
+}
+
+async function offerUpdate(reg, { atLaunch = false } = {}) {
+  if (!reg.waiting) return;
+  if (await roundInPlay()) { document.getElementById('updateReady')?.remove(); return; }
+  if (atLaunch) { applyUpdate(reg); return; }
+  if (document.getElementById('updateReady')) return;
+  const b = document.createElement('div');
+  b.id = 'updateReady';
+  b.className = 'update-ready';
+  b.innerHTML = '<span><b>Update ready.</b> A new version of the app is downloaded.</span><button class="btn ghost small" type="button" data-a="later">Later</button><button class="btn primary small" type="button" data-a="go">Update</button>';
+  b.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'go') applyUpdate(reg);
+    if (a) b.remove();
+  });
+  document.body.appendChild(b);
+}
+
+async function setupUpdates() {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Only reload for an update this page asked for (or the one-off switch
+    // from a version before 0.13.0, when there's no round in play).
+    if (reloaded) return;
+    if (sessionStorage.getItem('updating')) { sessionStorage.removeItem('updating'); reloaded = true; location.reload(); return; }
+    roundInPlay().then((busy) => { if (!busy && !reloaded) { reloaded = true; location.reload(); } });
+  });
+  let reg;
+  try { reg = await navigator.serviceWorker.register('./sw.js'); } catch (e) { console.warn('SW', e); return; }
+  const watch = (w) => w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(reg); });
+  if (reg.waiting) offerUpdate(reg, { atLaunch: true });
+  watch(reg.installing);
+  reg.addEventListener('updatefound', () => watch(reg.installing));
+  // Check again when the app comes back to the front, and after each screen
+  // change, so a finished round gets the banner.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  window.addEventListener('hashchange', () => offerUpdate(reg));
+}
+
 (async function boot() {
   await seed();
   db.requestPersistence();
   route();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    // Reload once when an update takes over, so new courses and fixes show
-    // without having to close the app twice.
-    const hadController = !!navigator.serviceWorker.controller;
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !reloaded) { reloaded = true; location.reload(); }
-    });
-    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW', e));
-  }
+  // A tracker round in play keeps syncing whichever screen is open (M3), and
+  // rounds finished before their last sync catch up when the tracker connects (M4).
+  resumeLatest().catch((e) => console.warn('round session', e));
+  watchPending();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') setupUpdates();
 })();

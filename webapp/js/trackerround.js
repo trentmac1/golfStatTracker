@@ -14,34 +14,108 @@ import { planShortGame, countChips, puttEstimate, strokeId, greenPlace } from '.
 import { syncPuttLine, applyPinMark } from './puttline.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
+// Firmware 0.8.0 checks the erase against the next seq the phone saw (M5).
+export function checkedErase(firmware) {
+  const [a, b] = String(firmware ?? '').split('.').map(Number);
+  return a > 0 || (a === 0 && b >= 8);
+}
+
 export const shotId = (logId, seq) => `trk-${(logId >>> 0).toString(16)}-${seq}`;
 
 // ---------- capture log sync ----------
 // Smallest seq of a log not yet on the phone: where the next sync starts.
+// Takes rows ({ seq }) or bare seqs.
 export function cursor(rows) {
-  const have = new Set(rows.map((r) => r.seq));
+  const have = new Set(rows.map((r) => (typeof r === 'number' ? r : r.seq)));
   let s = 0;
   while (have.has(s)) s++;
   return s;
 }
 
-// Pulls whatever the tracker has that the phone doesn't. Returns the number
-// of records stored, or 0 if there was nothing new (or no capture log).
+// The seqs of a log on the phone, from the keys alone (`${logId}-${seq}`),
+// so working out the sync point doesn't load every record (review M1).
+export async function seqsOnPhone(logId) {
+  return (await db.keysByIndex('captures', 'logId', logId)).map((k) => Number(String(k).split('-').pop()));
+}
+
+// A record that keeps arriving damaged (or not at all) would hold the sync
+// point back for good: every sync would resend everything after it and the
+// tracker could never be cleared (review C4). After it's been missed by two
+// syncs that got records beyond it, a "damaged" placeholder stands in for it,
+// so the rest of the log can be synced and cleared. Only that record is lost.
+export const DAMAGED_AFTER = 2;
+export function damagedPlaceholders(logId, seqs, receivedUpTo, misses) {
+  const out = [];
+  const have = new Set(seqs);
+  for (let q = cursor(seqs); q < receivedUpTo; q++) {
+    if (have.has(q)) continue;
+    const key = `${logId}-${q}`;
+    misses[key] = (misses[key] ?? 0) + 1;
+    if (misses[key] >= DAMAGED_AFTER) {
+      out.push({ id: key, logId, seq: q, damaged: true, syncedAt: new Date().toISOString() });
+      delete misses[key];
+    }
+  }
+  return out;
+}
+
+// Pulls whatever the tracker has that the phone doesn't. Returns
+// { stored, bad, damaged }: records saved, records that arrived with a bad
+// checksum, placeholders written for records given up on. Stored is 0 if
+// there was nothing new (or no capture log).
 export async function syncCaptures() {
+  const none = { stored: 0, bad: 0, damaged: 0 };
   const c = tracker.capture;
-  if (!c || !tracker.hasCapture || tracker.state !== 'connected' || tracker.sync) return 0;
+  if (!c || !tracker.hasCapture || tracker.state !== 'connected' || tracker.sync) return none;
   const logId = c.logId;
-  const from = cursor(await db.capturesForLog(logId));
-  if (c.nextSeq <= from) return 0;
-  let n = 0;
+  const seqs = await seqsOnPhone(logId);
+  const from = cursor(seqs);
+  if (c.nextSeq <= from) return none;
+  let stored = 0, bad = 0, top = -1;
   await tracker.syncLog(from, async (bytes) => {
     const r = decodeRecord(bytes);
-    if (!r.crcOk) return;
+    if (!r.crcOk) { bad++; return; }
     await db.put('captures', { ...r, id: `${logId}-${r.seq}`, logId, bytes, syncedAt: new Date().toISOString() });
-    n++;
+    seqs.push(r.seq);
+    top = Math.max(top, r.seq);
+    stored++;
   });
+  let damaged = 0;
+  if (top >= 0) {
+    const misses = await db.getSetting('captureMisses', {});
+    const holders = damagedPlaceholders(logId, seqs, top, misses);
+    for (const h of holders) await db.put('captures', h);
+    damaged = holders.length;
+    await db.setSetting('captureMisses', misses);
+  }
   await db.setSetting('captureLastSync', new Date().toISOString());
-  return n;
+  return { stored, bad, damaged };
+}
+
+// Capture rows that hold a record (not a damaged placeholder).
+export const realRows = (rows) => rows.filter((r) => !r.damaged);
+
+// The tracker logs a round's swings are in. Kept on the round (trackerLogs)
+// so a sync loads only those logs instead of every capture ever stored
+// (review M1). A round from before app 0.13.0 has none yet: they're found
+// once from every log with a record in the round's time.
+export async function roundLogs(round) {
+  if (Array.isArray(round.trackerLogs)) return round.trackerLogs;
+  const rows = realRows(await db.all('captures'));
+  const { from, to } = roundWindow(round);
+  const logs = [...new Set(rows.filter((r) => r.time && r.time * 1000 >= from && r.time * 1000 <= to).map((r) => r.logId))];
+  return logs;
+}
+
+// Adds the tracker's current log to the round's list (saved), e.g. when it
+// connects during the round or before its log is cleared.
+export async function noteRoundLog(round, logId) {
+  if (logId == null) return;
+  const logs = await roundLogs(round);
+  if (Array.isArray(round.trackerLogs) && logs.includes(logId)) return;
+  const next = [...new Set([...logs, logId])];
+  round.trackerLogs = next;
+  await db.update('rounds', round.id, (r) => { r.trackerLogs = [...new Set([...(r.trackerLogs ?? []), ...next])]; });
 }
 
 // ---------- a clear tracker for every round ----------
@@ -61,8 +135,10 @@ export function clearTrackerForRound(round, deps) {
 }
 async function clearOnce(round, {
   sync = syncCaptures,
-  have = async (logId) => cursor(await db.capturesForLog(logId)),
-  save = (r) => db.put('rounds', r),
+  have = async (logId) => cursor(await seqsOnPhone(logId)),
+  save = (r) => db.update('rounds', r.id, (x) => { x.trackerCleared = true; x.trackerLogs = [...new Set([...(x.trackerLogs ?? []), ...(r.trackerLogs ?? [])])]; }),
+  note = noteRoundLog,
+  firmware = () => tracker.status?.firmware,
   waitMs = 5000,
 } = {}) {
   if (!round || round.trackerCleared) return null;
@@ -70,17 +146,22 @@ async function clearOnce(round, {
   const logId = tracker.capture.logId;
   const used = tracker.capture.nextSeq > 1;   // seq 0 is the log-start record
   if (used) {
-    let copied = false;
+    let copied = false, checkedSeq = null;
     for (let i = 0; i < 3 && !copied; i++) {
       for (let t = 0; tracker.sync && t < 60000; t += 200) await sleep(200);   // a sync already running
       await sync();
       const c = tracker.capture;
-      copied = c?.logId === logId && (await have(logId)) >= c.nextSeq;
+      checkedSeq = c?.nextSeq;
+      copied = c?.logId === logId && (await have(logId)) >= checkedSeq;
     }
     if (!copied) throw new Error("Couldn't copy everything off the tracker, so its storage wasn't cleared. It tries again when the tracker reconnects.");
-    await tracker.send(OP.eraseLog, logId);
+    // Its swings may belong to this round (the tracker connected late).
+    await note(round, logId);
+    // Firmware 0.8.0+ only erases if nothing new was saved since the phone
+    // checked (review M5); older firmware takes the log id alone.
+    await tracker.send(OP.eraseLog, checkedErase(firmware()) ? { logId, nextSeq: checkedSeq } : logId);
     for (let t = 0; tracker.capture?.logId === logId && t < waitMs; t += 100) await sleep(100);
-    if (tracker.capture?.logId === logId) throw new Error("The tracker didn't confirm its storage was cleared. It tries again when the tracker reconnects.");
+    if (tracker.capture?.logId === logId) throw new Error("The tracker didn't confirm its storage was cleared (it may have saved a swing just then). It tries again when the tracker reconnects.");
   }
   round.trackerCleared = true;
   await save(round);
@@ -184,11 +265,17 @@ export function metresFromGreen(course, p) {
 // come back separately as `hidden`, and the tracker's reject records
 // (firmware 0.4.0) as `rejects`: both can be shown as possible shots.
 // The button's own jolt is left out altogether.
+export function roundWindow(round, now = Date.now()) {
+  return {
+    from: Date.parse(round.date) - 2 * 60000,
+    to: round.finishedAt ? Date.parse(round.finishedAt) + 60000 : now + 60000,
+  };
+}
 export function roundTrackerData(round, rows, now = Date.now()) {
-  const from = Date.parse(round.date) - 2 * 60000;
-  const to = round.finishedAt ? Date.parse(round.finishedAt) + 60000 : now + 60000;
+  const { from, to } = roundWindow(round, now);
   const byLog = new Map();
   for (const r of rows) {
+    if (r.damaged) continue;
     if (!byLog.has(r.logId)) byLog.set(r.logId, []);
     byLog.get(r.logId).push(r);
   }
@@ -419,9 +506,22 @@ export function applyShortGame(round, shortGame, holes, finished = []) {
 }
 
 export async function reconcileTrackerShots(round, course) {
-  const data = roundTrackerData(round, await db.all('captures'));
+  const logs = await roundLogs(round);
+  if (!Array.isArray(round.trackerLogs)) {
+    round.trackerLogs = logs;
+    await db.update('rounds', round.id, (r) => { r.trackerLogs = [...new Set([...(r.trackerLogs ?? []), ...logs])]; });
+  }
+  const rows = [];
+  for (const logId of logs) rows.push(...await db.capturesForLog(logId));
+  const data = roundTrackerData(round, rows);
   const shots = await db.shotsForRound(round.id);
   const plan = planTrackerShots({ round, course, shots, ...data });
+  // A tracker shot whose log isn't on the phone (training data deleted) stays.
+  const present = new Set(rows.filter((r) => !r.damaged).map((r) => r.logId));
+  plan.remove = plan.remove.filter((id) => {
+    const s = shots.find((x) => x.id === id);
+    return s?.tracker?.logId == null || present.has(s.tracker.logId);
+  });
   for (const id of plan.remove) await db.del('shots', id);
   for (const s of plan.add) await db.put('shots', s);
   let holesChanged = false;

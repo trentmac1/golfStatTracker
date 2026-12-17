@@ -6,17 +6,10 @@ import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
 import { CONDITIONS, setCondition } from '../conditions.js';
 import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
-import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile } from '../ui.js';
+import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile, scoreClass } from '../ui.js';
 import { syncCaptures, reconcileTrackerShots, endTrackerRound } from '../trackerround.js';
-
-export function scoreClass(toPar) {
-  if (toPar == null) return '';
-  if (toPar <= -2) return 'eagle';
-  if (toPar === -1) return 'birdie';
-  if (toPar === 0) return 'par';
-  if (toPar === 1) return 'bogey';
-  return 'double';
-}
+import { tracker } from '../transport.js';
+import { session } from '../roundsession.js';
 
 const signedOne = (v) => { const t = Math.abs(v).toFixed(1); return t === '0.0' ? '0.0' : `${v > 0 ? '+' : '−'}${t}`; };
 const VERDICT = { better: 'better', worse: 'worse', same: 'same' };
@@ -144,6 +137,7 @@ export async function cardView(root, { roundId }) {
         <a class="back" href="${active ? `#/round/${roundId}/hole/${round.currentHole ?? 1}` : '#/rounds'}">‹ ${active ? `Hole ${holeLabel(round.currentHole ?? 1)}` : 'Rounds'}</a>
         <h1>${esc(course.name)}</h1>
         <p class="sub">${fmtDate(round.date)} · ${esc(layoutLabel(course, round))}${round.tee?.name ? ` · ${esc(round.tee.name)} tees` : ''}${active ? ' · in progress' : ''}</p>
+        ${round.syncPending ? '<p class="note warn-note">Some of this round\'s shots may still be on the tracker. They\'re added the next time it connects to the app.</p>' : ''}
         ${round.entered ? `<p class="note">Added from a scorecard${round.tee?.rating && round.tee?.slope ? `, rating ${round.tee.rating} and slope ${round.tee.slope}` : ''}. Tap a hole number to change its score or putts.</p>` : ''}
       </header>
       <div class="total">
@@ -216,15 +210,25 @@ export async function cardView(root, { roundId }) {
     if (a === 'finish') {
       const unfinished = r.holes.filter((h) => !h.complete).length;
       if (unfinished && !(await confirmSheet(`${unfinished} ${unfinished === 1 ? 'hole has' : 'holes have'} no putts or score. Finish anyway?`, 'Finish round', false))) return;
+      let pending = false;
       if (round.tracker) {
-        // Last swings from the tracker, then close its round.
-        try { await syncCaptures(); await reconcileTrackerShots(round, course); } catch { /* sync again later from the hole screen */ }
+        // Last swings from the tracker, then close its round. If they can't be
+        // fetched now, the round says so and they're added after the next
+        // sync (roundsession.js finishPending, review M4).
+        if (session.roundId === round.id) session.stop();
+        try {
+          if (tracker.state !== 'connected' || !tracker.hasCapture) throw new Error('Tracker not connected');
+          await syncCaptures();
+          round.finishedAt = new Date().toISOString();
+          await reconcileTrackerShots(round, course);
+        } catch { pending = true; }
         await endTrackerRound();
       }
       round.status = 'done';
       round.finishedAt = new Date().toISOString();
+      if (pending) round.syncPending = true; else delete round.syncPending;
       await db.put('rounds', round);
-      toast('Round finished');
+      toast(pending ? "Round finished. Its last shots are still on the tracker; they're added the next time it connects." : 'Round finished', pending ? 'warn' : '');
       location.hash = '#/rounds';
     } else if (a === 'reopen') {
       round.status = 'active';

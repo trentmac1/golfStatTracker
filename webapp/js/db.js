@@ -1,5 +1,6 @@
 // IndexedDB storage. Everything stays on the phone.
 import { mergeImportedRound } from './puttline.js';
+import { same, merge3, assignInPlace, planImport, KEY_OF } from './merge.js';
 const DB_NAME = 'golftracker';
 const DB_VERSION = 2;
 // Stores in a backup. The tracker's capture log (training data, a few MB) has
@@ -8,9 +9,12 @@ export const STORES = ['courses', 'rounds', 'shots', 'settings'];
 
 let dbp = null;
 
+// The open connection is kept, but dropped (and opened again on the next
+// call) when Safari closes it: iOS 17.4+ can drop a site's IndexedDB
+// connection without warning (WebKit bug 273827). Architecture review C2.
 function open() {
   if (dbp) return dbp;
-  dbp = new Promise((resolve, reject) => {
+  const p = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -30,24 +34,57 @@ function open() {
       }
     };
     req.onsuccess = () => {
+      const db = req.result;
+      const forget = () => { if (dbp === p) dbp = null; };
       // Let a newer version of the app (another tab) upgrade the database.
-      req.result.onversionchange = () => { req.result.close(); dbp = null; };
-      resolve(req.result);
+      db.onversionchange = () => { db.close(); forget(); };
+      db.onclose = forget;   // closed by the browser, not by us
+      resolve(db);
     };
     req.onerror = () => reject(req.error);
+    req.onblocked = () => console.warn('Database upgrade waiting for another tab to close');
   });
-  return dbp;
+  dbp = p;
+  p.catch(() => { if (dbp === p) dbp = null; });
+  return p;
 }
 
-function tx(store, mode, fn) {
+// Errors that mean the connection has gone, so opening it again may help.
+const lostConnection = (e) => e?.name === 'InvalidStateError' || e?.name === 'UnknownError'
+  || /connection.*lost|database.*closed|closing/i.test(e?.message ?? '');
+
+// Told when a save fails even after reopening the database (app.js shows a
+// "Not saved" banner).
+let saveFailed = (err) => console.error('Not saved', err);
+export function onSaveFailed(fn) { saveFailed = fn; }
+
+function runTx(store, mode, fn) {
   return open().then((db) => new Promise((resolve, reject) => {
     const t = db.transaction(store, mode);
     let result;
-    Promise.resolve(fn(t)).then((r) => { result = r; });
     t.oncomplete = () => resolve(result);
     t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    t.onabort = () => reject(t.error ?? new DOMException('Not saved', 'AbortError'));
+    let out;
+    // If fn throws part way, nothing it queued is kept.
+    try { out = fn(t); } catch (err) { try { t.abort(); } catch { /* already finished */ } reject(err); return; }
+    Promise.resolve(out).then((r) => { result = r; }, (err) => { try { t.abort(); } catch { /* finished */ } reject(err); });
   }));
+}
+
+// Saves are keyed by id, so trying a transaction again after reopening is safe
+// (an aborted transaction keeps none of its changes).
+async function tx(store, mode, fn) {
+  try {
+    return await runTx(store, mode, fn);
+  } catch (err) {
+    if (lostConnection(err)) {
+      dbp = null;
+      try { return await runTx(store, mode, fn); } catch (err2) { if (mode === 'readwrite') saveFailed(err2); throw err2; }
+    }
+    if (mode === 'readwrite' && err?.name !== 'AbortError') saveFailed(err);
+    throw err;
+  }
 }
 
 const req2p = (req) => new Promise((resolve, reject) => {
@@ -55,18 +92,96 @@ const req2p = (req) => new Promise((resolve, reject) => {
   req.onerror = () => reject(req.error);
 });
 
+// ---------- saving without overwriting newer changes (review C1) ----------
+// Rounds, courses and shots remember how they looked when they were loaded.
+// Saving one merges its changes onto whatever is in the database now
+// (merge3), inside one transaction, and brings the in-memory copy up to date,
+// so a background job (Get hole maps, Update courses, tracker sync) or another
+// screen saving the same record in between isn't overwritten.
+const MERGED = new Set(['rounds', 'courses', 'shots']);
+const loadedAs = new WeakMap();
+const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+function remember(store, v) {
+  if (MERGED.has(store) && v && typeof v === 'object') loadedAs.set(v, clone(v));
+  return v;
+}
+
+function putMerged(store, value) {
+  const base = loadedAs.get(value);
+  value.updatedAt = new Date().toISOString();
+  let saved = value;
+  return tx(store, 'readwrite', (t) => new Promise((resolve, reject) => {
+    const os = t.objectStore(store);
+    if (!base) { saved = value; os.put(value); resolve(value.id); return; }
+    const g = os.get(value.id);
+    g.onerror = () => reject(g.error);
+    g.onsuccess = () => {
+      const latest = g.result;
+      // Deleted since it was loaded (Delete round): don't bring it back.
+      if (latest === undefined) { saved = null; resolve(value.id); return; }
+      saved = same(latest, base) ? value : merge3(base, value, latest);
+      os.put(saved);
+      resolve(value.id);
+    };
+  })).then((id) => {
+    if (saved && saved !== value) assignInPlace(value, saved);
+    if (saved) remember(store, value);
+    return id;
+  });
+}
+
 export const uid = () =>
   (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
-export const get = (store, id) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).get(id)));
-export const all = (store) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).getAll()));
-export const put = (store, value) => tx(store, 'readwrite', (t) => req2p(t.objectStore(store).put(value)));
+export const get = (store, id) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).get(id))).then((v) => remember(store, v));
+export const all = (store) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).getAll())).then((list) => { list.forEach((v) => remember(store, v)); return list; });
+export const put = (store, value) => (MERGED.has(store) && value?.id != null
+  ? putMerged(store, value)
+  : tx(store, 'readwrite', (t) => req2p(t.objectStore(store).put(value))));
 export const del = (store, id) => tx(store, 'readwrite', (t) => req2p(t.objectStore(store).delete(id)));
 export const byIndex = (store, index, key) =>
-  tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAll(key)));
+  tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAll(key))).then((list) => { list.forEach((v) => remember(store, v)); return list; });
+export const keysByIndex = (store, index, key) =>
+  tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAllKeys(key)));
+
+// Brings an in-memory record up to date with the database, in place (nested
+// objects kept), e.g. after a background job changed it.
+export async function reload(store, value) {
+  const latest = await tx(store, 'readonly', (t) => req2p(t.objectStore(store).get(value[KEY_OF[store] ?? 'id'])));
+  if (latest) { assignInPlace(value, latest); remember(store, value); }
+  return value;
+}
+
+// Reads the latest copy, lets fn change it, and saves it, all in one
+// transaction. fn may change the record in place or return a new one; a
+// falsy return from fn with no record leaves things as they are. Returns the
+// saved record (or undefined if there was none).
+export function update(store, id, fn) {
+  let saved;
+  return tx(store, 'readwrite', (t) => new Promise((resolve, reject) => {
+    const os = t.objectStore(store);
+    const g = os.get(id);
+    g.onerror = () => reject(g.error);
+    g.onsuccess = () => {
+      const latest = g.result;
+      if (latest === undefined) { resolve(); return; }
+      try { saved = fn(latest) ?? latest; } catch (err) { reject(err); return; }
+      if (MERGED.has(store)) saved.updatedAt = new Date().toISOString();
+      os.put(saved);
+      resolve();
+    };
+  })).then(() => (saved ? remember(store, saved) : saved));
+}
 
 export const shotsForRound = (roundId) => byIndex('shots', 'roundId', roundId);
 export const capturesForLog = (logId) => byIndex('captures', 'logId', logId);
+
+// Deletes a whole capture log from the phone (Training data screen).
+export async function deleteCaptureLog(logId) {
+  const keys = await keysByIndex('captures', 'logId', logId);
+  await tx('captures', 'readwrite', (t) => { for (const k of keys) t.objectStore('captures').delete(k); });
+  return keys.length;
+}
 
 export async function deleteRound(roundId) {
   const shots = await shotsForRound(roundId);
@@ -90,22 +205,37 @@ export async function exportAll() {
   return out;
 }
 
-// Import merges by id: records in the file replace records with the same id,
-// nothing else is deleted, so importing an old backup never loses a newer round.
+// Import never deletes anything, and never replaces a newer record with an
+// older one (architecture review C3):
+//   prepareImport(data) checks the whole file and works out what it would do
+//   (merge.js planImport: added / updated / kept / unchanged / undated), and
+//   applyImport(plan, { undated }) writes it in one transaction, so either all
+//   of it is saved or none of it. undated: 'theirs' takes the file's copy where
+//   neither copy is dated, 'mine' keeps the phone's.
 // A round's putt trays on the phone are kept when the file's copy has none
 // (mergeImportedRound).
-export async function importAll(data) {
-  if (!data || data.app !== 'golftracker') throw new Error('This file is not a Golf Tracker backup.');
-  const counts = {};
-  const have = new Map((await all('rounds')).map((r) => [r.id, r]));
+export async function prepareImport(data) {
+  const have = {};
+  for (const s of STORES) have[s] = new Map((await all(s)).map((r) => [r[KEY_OF[s]], r]));
+  return planImport(data, STORES, have);
+}
+
+export async function applyImport(plan, { undated = 'mine' } = {}) {
+  const items = [...plan.added, ...plan.updated, ...(undated === 'theirs' ? plan.undated : [])];
   await tx(STORES, 'readwrite', (t) => {
-    for (const s of STORES) {
-      const rows = Array.isArray(data[s]) ? data[s] : [];
-      counts[s] = rows.length;
-      for (const r of rows) t.objectStore(s).put(s === 'rounds' ? mergeImportedRound(have.get(r?.id), r) : r);
+    for (const { store, theirs, mine } of items) {
+      t.objectStore(store).put(store === 'rounds' ? mergeImportedRound(mine, theirs) : theirs);
     }
   });
-  return counts;
+  return items;
+}
+
+// Imports everything that's new or newer, keeping the phone's copy where it
+// can't tell. Returns the plan.
+export async function importAll(data, opts) {
+  const plan = await prepareImport(data);
+  await applyImport(plan, opts);
+  return plan;
 }
 
 // Ask Safari not to evict our data under storage pressure.

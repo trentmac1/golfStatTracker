@@ -370,13 +370,13 @@ test('Refresh: stale map data never replaces hole maps saved from newer data', a
     }
     return Promise.resolve({ ok: true, json: async () => ({}) });
   };
-  await assert.rejects(buildCourseGreens(c, { fetchFn, now: NOW }), /only have data up to 31 May 2026.*nothing was changed/);
+  await assert.rejects(buildCourseGreens(c, { fetchFn, now: NOW }), /only have data up to (31 May|1 June) 2026.*nothing was changed/);
   assert.equal(JSON.stringify(c), before);
   // A course with no saved maps takes it, and the result says how old it is.
   const fresh = staleCourse();
   for (const h of fresh.holes) { delete h.features; delete h.shape; }
   const r = await buildCourseGreens(fresh, { fetchFn, now: NOW });
-  assert.equal(r.staleData, '31 May 2026');
+  assert.match(r.staleData, /^(31 May|1 June) 2026$/);   // the day in the phone's time zone
   assert.equal(fresh.holes[0].features.dataAt, '2026-05-31T22:37:44.000Z');
 });
 

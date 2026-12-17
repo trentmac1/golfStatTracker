@@ -1,10 +1,12 @@
-# Status (updated 10 Dec 2026)
+# Status (updated 17 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
 Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted to Trent's measured 4.10 V full / 3.15 V empty. The XIAO's charger (BQ25101) stops on its own when full; avoid heat. Firmware charges at 100 mA, about 11 hours from flat.
 
 ## Decisions
+
+- 17 Dec: all of the 17 Dec architecture review's fixes go ahead, including the ones that change behaviour: app updates wait for "Update ready" between rounds (M2), a checked erase and fresh-sector writes in firmware 0.8.0 (M5, C4), "Delete exported data" for training data (M1), the round session that syncs off the hole screen (M3), and Bluetooth pairing (firmware 0.8.0).
 
 - 10 Dec: Best 18 means closest to par, not lowest total score.
 - 10 Dec: Stats page shows whether missed first putts finish short or long.
@@ -23,6 +25,21 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.13.0 + firmware 0.8.0 + course server (17 Dec, PR open): fixes from the architecture review of a52a4e2.
+  - C1: rounds, courses and shots remember how they were loaded; `db.put` merges this copy's changes onto the latest record in one transaction (`merge.js` merge3) and refreshes the in-memory copy in place, so background jobs and screens can't overwrite each other. `db.update(store, id, fn)` and `db.reload` for code that only touches its own fields. Records get `updatedAt`.
+  - C2: the database connection is dropped on close and reopened; a failed transaction is retried once after reopening; a save that still fails shows a "Not saved, reload" banner (`db.onSaveFailed`).
+  - C3: import checks the whole file first, shows a summary sheet, and applies in one transaction (all or nothing). Newer `updatedAt` wins; a finished round beats an in-progress copy; undated differences are asked about (keep the phone's or use the backup's).
+  - C4: a capture record missed by two syncs below records that arrived gets a `damaged` placeholder so the sync point moves on (`damagedPlaceholders`). Firmware 0.8.0 continues in a fresh sector after a failed write (`skipToFreshSector`, host test).
+  - M1: sync point from keys only (`seqsOnPhone`); rounds keep `trackerLogs` and reconcile loads only those logs; tracker shots whose log isn't on the phone are never removed; *Delete exported data from this phone* (whole logs, all synced before the last export, not from unfinished rounds).
+  - M2: each service worker version serves only its own cache; new versions wait and are applied at launch with no round in play or from the "Update ready" banner between rounds. The one switch from 0.12.x happens straight away (old pages don't ask).
+  - M3: `roundsession.js` owns the tracker round (prepare, reconnect every 20 s, sync, reconcile); started from the hole screen and at launch for an unfinished tracker round from the last 12 hours. The hole screen subscribes.
+  - M4: finishing a round whose last sync failed (or with the tracker not connected) sets `syncPending`, shown on the round and the Rounds list; cleared after the next good sync (`finishPending`).
+  - M5: erase carries the next seq the app checked (`OP.eraseLog` 7 bytes, firmware 0.8.0+); the firmware refuses if it has moved on.
+  - M7: Bluetooth setup (45 s, to allow the pairing prompt) and control writes (10 s) time out, so the state can't stick at "connecting".
+  - Firmware 0.8.0 pairing: LESC numeric comparison, accepted only in the first 3 minutes after start or wake; all characteristics need an encrypted MITM link. Checked against Seeed's Adafruit_nRF52_Arduino `BLESecurity` (master); not yet built (no PlatformIO registry here): the firmware workflow now also builds on pull requests.
+  - Course server (C5, M6): client address from the last X-Forwarded-For entry on loopback connections (cf-connecting-ip ignored), writes need an allowed Origin, a total write budget, caps on courses (2000), versions per course (300) and data size (500 MB), the log records hole numbers only; damaged course files load from history; history files are never overwritten; restores run through a local admin port (8788) and bump card edit times too.
+  - Smaller: values from the course server go through `cleanValue`/`cleanCard` in `applyShared`; Leaflet and leaflet-rotate are served from `webapp/vendor/leaflet` (no unpkg); `scoreClass` moved to ui.js (no card/review import loop); the Keperra stale-data test passes in any time zone; the deploy workflow runs after "Refresh course map data".
 
 - App 0.12.6 (10 Dec, PR open): approach misses drawn on a green. The Stats page's 3×3 miss grid is replaced by one drawn green with the space round it (rings at 10 and 20 m), seen from where each shot was hit. Each miss is a dot as far off the edge, and in the direction, it finished (edge from the hole's green outline in that direction, else the round green the stats use); each green hit is a dot where it finished on that hole's green (ball on the green, the next shot, or the putt tray's first putt), scaled so every green is drawn the same size. Misses beyond the drawing sit on its edge as rings. Counts by direction round the edge. `approachSpot`/`greenEdge` in stats.js, `round.approachSpots` from `deriveRound`. Greens hit with no spot marked are counted but not drawn.
 - App 0.12.5 (10 Dec): putt trays edited before 0.12.3 (or 0.11.1) count in the short/long and first-putt-left stats: `deriveHole` works the figures out from the saved, edited tray when they weren't saved.
@@ -70,6 +87,10 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - Rounds 15, 20 and 23 Nov have motion tracks in the 26 Nov export but no backup/CSV yet (no putt labels).
 
 ## Next
+
+- Trent (17 Dec fixes): flash firmware 0.8.0 and pair the tracker (press its button, connect, tap Pair); update the Pi (`git pull && sudo systemctl restart golf-courses`); then run the on-course checklist from the 17 Dec handover. Keep the 0.7.1 UF2 in case pairing doesn't work in Bluefy.
+- Check after the Pi update: whether Tailscale Funnel adds X-Forwarded-For. If not, every player shares one 120-an-hour budget; raise `WRITES_PER_HOUR` if Update courses starts saying "Too many updates".
+- Not done from the review: one query per round on the Stats, Home and Rounds screens (fine at this size).
 
 - Trent: try the grouped Stats page (0.12.0): checklist in the handover.
 

@@ -7,7 +7,7 @@ import { previewRing, smoothed, LIE_LABEL } from '../holemap.js';
 import { holeLayers, holePreview } from './holeart.js';
 import { createMap, pin, line, circle, polygon, frame, fit, hasMap, drawHoleMap } from '../map.js';
 import { esc, signed } from '../ui.js';
-import { scoreClass } from './card.js';
+import { scoreClass } from '../ui.js';
 import { mountPuttTray } from './putttray.js';
 
 const f = (n) => n.toFixed(1);

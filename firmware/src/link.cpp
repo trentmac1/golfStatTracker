@@ -27,6 +27,26 @@ static volatile bool isConnected = false;
 static volatile uint16_t connHandle = BLE_CONN_HANDLE_INVALID;
 
 static void onConnect(uint16_t h) { isConnected = true; connHandle = h; }
+
+// Pairing (architecture review, firmware 0.8.0). Every characteristic needs
+// an encrypted, bonded link, so only a phone paired with this tracker can
+// read its position or erase its log. A new phone can pair only in the first
+// PAIR_WINDOW_MS after the tracker starts or wakes (reset, button wake, or
+// just after flashing): iOS shows a "Pair" prompt with a code (numeric
+// comparison, LE Secure Connections); the tracker has no screen, so it
+// accepts the code while the window is open and refuses it after. A phone
+// already paired reconnects any time without a prompt.
+static const uint32_t PAIR_WINDOW_MS = 180000;
+static bool onPasskey(uint16_t, uint8_t const passkey[6], bool match) {
+  bool open = blelink::pairingOpen();
+  Serial.printf("pairing request, code %.6s: %s\n", (const char*)passkey, open ? "accepted" : "refused (wake or reset the tracker, then pair within 3 minutes)");
+  (void)match;
+  return open;
+}
+static void onPairComplete(uint16_t, uint8_t status) {
+  Serial.printf("pairing %s\n", status == BLE_GAP_SEC_STATUS_SUCCESS ? "done" : "failed");
+}
+bool blelink::pairingOpen() { return millis() < PAIR_WINDOW_MS; }
 static void onDisconnect(uint16_t, uint8_t) { isConnected = false; connHandle = BLE_CONN_HANDLE_INVALID; }
 static void onWrite(uint16_t, BLECharacteristic*, uint8_t* data, uint16_t len) {
   if (handler && len) handler(data, len);
@@ -46,6 +66,11 @@ void blelink::begin(ControlHandler onControl, AckHandler onAck) {
   Bluefruit.setName("Golf Tracker");
   Bluefruit.Periph.setConnectCallback(onConnect);
   Bluefruit.Periph.setDisconnectCallback(onDisconnect);
+  // Display + yes/no: numeric comparison with LESC, MITM protected.
+  Bluefruit.Security.setIOCaps(true, true, false);
+  Bluefruit.Security.setMITM(true);
+  Bluefruit.Security.setPairPasskeyCallback(onPasskey);
+  Bluefruit.Security.setPairCompleteCallback(onPairComplete);
 
   dis.setManufacturer("golfStatTracker");
   dis.setModel("XIAO nRF52840 Sense + L76K");
@@ -56,34 +81,34 @@ void blelink::begin(ControlHandler onControl, AckHandler onAck) {
 
   svc.begin();
   chrStatus.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
-  chrStatus.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  chrStatus.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_NO_ACCESS);
   chrStatus.setFixedLen(sizeof(StatusPacket));
   chrStatus.begin();
 
   chrLive.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
-  chrLive.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  chrLive.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_NO_ACCESS);
   chrLive.setFixedLen(sizeof(LivePacket));
   chrLive.begin();
 
   chrControl.setProperties(CHR_PROPS_WRITE | CHR_PROPS_WRITE_WO_RESP);
-  chrControl.setPermission(SECMODE_NO_ACCESS, SECMODE_OPEN);
+  chrControl.setPermission(SECMODE_NO_ACCESS, SECMODE_ENC_WITH_MITM);
   chrControl.setMaxLen(20);
   chrControl.setWriteCallback(onWrite);
   chrControl.begin();
 
   chrData.setProperties(CHR_PROPS_NOTIFY);
-  chrData.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  chrData.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_NO_ACCESS);
   chrData.setMaxLen(244);
   chrData.begin();
 
   chrAck.setProperties(CHR_PROPS_WRITE | CHR_PROPS_WRITE_WO_RESP);
-  chrAck.setPermission(SECMODE_NO_ACCESS, SECMODE_OPEN);
+  chrAck.setPermission(SECMODE_NO_ACCESS, SECMODE_ENC_WITH_MITM);
   chrAck.setMaxLen(4);
   chrAck.setWriteCallback(onAckWrite);
   chrAck.begin();
 
   chrCapture.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
-  chrCapture.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  chrCapture.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_NO_ACCESS);
   chrCapture.setFixedLen(sizeof(CapturePacket));
   chrCapture.begin();
 

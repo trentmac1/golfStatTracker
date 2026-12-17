@@ -20,6 +20,8 @@ Base UUID `7a1e0000-3c5b-4f0e-9a52-6b8d2f4c1e90`; the third and fourth hex digit
 
 The standard Device Information service (0x180A) also reports the firmware version.
 
+**Pairing (firmware 0.8.0).** Every characteristic of the service needs an encrypted, MITM-protected link (LE Secure Connections, numeric comparison; the tracker declares a display and yes/no). The tracker has no screen, so it accepts the comparison only in the first 3 minutes after it starts or wakes (reset, button wake, flashing) and refuses it after that. A bonded phone reconnects without pairing. Earlier firmware is open to any phone in range.
+
 ## Status (20 bytes)
 
 Fits in one default-MTU notification.
@@ -63,7 +65,7 @@ Fits in one default-MTU notification.
 | 0x07 | sleep | – | Firmware 0.5.0. Ignored during a round. Otherwise the tracker goes to sleep at once (System OFF, GPS standby; the connection drops) and wakes on a button press. It also sleeps by itself after an hour with no phone connected and no round on, unless on USB, and after two hours of a round with no swing, press or connection (ending the round first) |
 | 0x08 | set recording | uint8, 1 on / 0 off | Firmware 0.6.0. A practice recording: while a session is on, a Recording record (kind 7) is written every second instead of the track. Sent before or after start round; ends with the session or when the log is full |
 | 0x10 | sync from seq | uint16 seq | Phase 3; streams the capture log from that seq (see Sync) |
-| 0x11 | erase log | uint32 log_id | Phase 3; only if log_id matches the tracker's current log |
+| 0x11 | erase log | uint32 log_id [, uint16 next_seq] | Phase 3; only if log_id matches the tracker's current log. Firmware 0.8.0: with next_seq (the next seq the app saw when it checked it had every record), refused if the tracker has saved anything since, so a swing saved in between isn't lost. The app sends next_seq to 0.8.0+ only |
 | 0x12 | stop sync | – | Phase 3 |
 | 0x20 | set trigger | uint16 deg/s | Phase 3; gyro magnitude that starts a swing candidate, 30–2000, default 150. Phase 5 may add fields |
 | 0x21 | set sound gate | uint16 level | Firmware 0.3.0; 0 off (range mode). Otherwise (round mode, 1000) a candidate is saved only if the envelope (0–65535) reaches this level within −400…+250 ms of the peak rotation, the mean rotation over the 0.3 s before the peak is at least 110 deg/s (firmware 0.3.1; rules out knocks), no button press came within 0.6 s of the peak (0.3.1; rules out the jolt of reaching for the button), and the mean rotation 1.5–1.0 s before the peak is at most 70 deg/s (0.3.2; still at address, rules out knocks while moving about; 80 since 0.4.1) |
@@ -217,7 +219,10 @@ Each entry: gyro_peak uint16 (deg/s); gyro_mean uint16 (deg/s × 4); accel_sd ui
 2. It writes **sync from seq** and listens on Data. Each notification is `seq uint16, offset uint16`, then up to MTU − 7 bytes of the record (a multiple of 4), starting at that offset. Records arrive whole and in order; filler records are skipped.
 3. A notification of the single byte 0xFF ends the sync. Records added during a sync come in the next one.
 4. The app checks each record's CRC, stores it, and may write the last stored seq to Ack (informational for now). A dropped connection simply means syncing again from the last stored seq.
-5. After the data is safely exported, **erase log** with the current log_id starts a new, empty log.
+   Since app 0.13.0, a seq still missing below records that did arrive, after two syncs, is stored as a placeholder (`{ id, logId, seq, damaged: true }`, no bytes) so the sync point can move past it and the log can still be cleared. Placeholders are left out of rounds and the training-data export.
+5. After the data is safely exported, **erase log** with the current log_id (and next_seq, firmware 0.8.0) starts a new, empty log.
+
+Firmware 0.8.0: if a flash write fails part way, the next record starts in a fresh, erased sector after a filler record, instead of on top of the half-written bytes.
 
 ## Shot record (28 bytes) — Phase 5
 

@@ -71,8 +71,9 @@ cd ~/golfStatTracker
 node pi/course-server/restore.mjs                 # list courses
 node pi/course-server/restore.mjs keperra         # its versions, and what changed in each
 node pi/course-server/restore.mjs keperra 4       # make version 4 current again
-sudo systemctl restart golf-courses
 ```
+
+With the server running, the restore goes through it (on its local admin port, 8788, which only answers on the Pi itself), so no restart is needed. The newest 300 versions of each course are kept.
 
 Phones pick up the restored version the next time they update.
 
@@ -80,9 +81,10 @@ Phones pick up the restored version the next time they update.
 
 ## Limits and protection
 
-- Requests are only accepted from the app's own address (`https://trentmac1.github.io`).
+- Browsers on other sites are refused (`ALLOW_ORIGINS`), and updates without an Origin header are refused. This stops casual misuse only: anyone can copy the address and header out of the public app.
 - Positions more than 6 km from the course are refused, as are pars outside 3–6 and stroke indexes outside the hole count.
-- Each address can send 120 updates an hour. One Update courses press is one update per course with changes.
+- Each address can send 120 updates an hour (`WRITES_PER_HOUR`), and everyone together 1000 (`ALL_WRITES_PER_HOUR`). One Update courses press is one update per course with changes. The address is the one the tunnel adds last to `X-Forwarded-For`; addresses a caller writes into headers itself are ignored.
+- Storage is capped: 2000 courses (`MAX_COURSES`), the newest 300 versions per course (`MAX_VERSIONS`), and no more writes once the data folder reaches 500 MB (`MAX_DATA_MB`). The history log records which holes changed, not the whole request.
 - Anyone using the app can edit. If that becomes a problem, the history makes it easy to undo, and a club code can be added later.
 
-Settings live in `/etc/systemd/system/golf-courses.service`: `PORT`, `DATA_DIR`, `ALLOW_ORIGINS` and `WRITES_PER_HOUR`. After changing them, run `sudo systemctl daemon-reload && sudo systemctl restart golf-courses`.
+Settings live in `/etc/systemd/system/golf-courses.service`: `PORT`, `DATA_DIR`, `ALLOW_ORIGINS`, `WRITES_PER_HOUR` and the limits above. After changing them, run `sudo systemctl daemon-reload && sudo systemctl restart golf-courses`.

@@ -827,6 +827,10 @@ dialog.sheet:focus { outline: none; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
 
+/* The screen shrinking into a tapped hole (motion.js leaveView). */
+.genie-leave { position: fixed; inset: 0; z-index: 1500; overflow: hidden; pointer-events: none; background: var(--paper); }
+.genie-leave * { animation: none !important; }
+
 /* Segmented selectors: a pill slides to the new choice (motion.js). */
 .seg { position: relative; }
 .seg-pill { position: absolute; z-index: 0; border-radius: 0; transform-origin: left center; pointer-events: none; }

@@ -40,43 +40,98 @@ let lastHash = null;
 let lastTab = null;
 let genieFrom = null; // where the tap that opened the scorecard was
 
-const HOLE = /^#\/round\/([^/]+)\/hole\/\d+$/;
+const HOLE = /^#\/round\/([^/]+)\/hole\/(\d+)$/;
 const CARD = /^#\/round\/([^/]+)\/card$/;
+const REVIEW = /^#\/round\/([^/]+)\/review\/(\d+)(?:\?.*)?$/;
+const HOME = /^#?\/?$/;
+let holeStep = null; // +1 / -1 from the last next / previous hole tap
 
 // Remember the button that leads to a scorecard, so the genie comes out of it.
 if (typeof document !== 'undefined') {
   document.addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href*="/card"], [data-a="next"]');
+    const step = e.target.closest?.('[data-a="next"], [aria-label="Next hole"]') ? 1
+      : e.target.closest?.('[data-a="prev"], [aria-label="Previous hole"]') ? -1 : 0;
+    if (step) holeStep = { step, at: Date.now() };
+    const a = e.target.closest?.('a[href*="/card"], a[href*="/hole/"], a[href*="/review/"], [data-a="next"]');
     if (!a) return;
     const r = a.getBoundingClientRect();
-    genieFrom = { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, at: Date.now() };
+    genieFrom = { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, at: Date.now() };
   }, true);
 }
 
-// How a screen change should look: 'left' / 'right' between tabs, 'genie'
-// from a round's hole to its scorecard, otherwise 'fade'.
-export function transitionFor(fromHash, toHash, fromTab, toTab) {
+// How a screen change should look: 'left' / 'right' between tabs and
+// between holes (step: +1 next, -1 previous, else by hole number), 'genie'
+// from a round's hole to its scorecard, 'ungenie' (the screen shrinks into
+// the tapped hole) from a scorecard or a home hole preview into a hole,
+// otherwise 'fade'.
+export function transitionFor(fromHash, toHash, fromTab, toTab, step = 0) {
   if (fromHash == null) return null;
   const h = fromHash.match(HOLE), c = toHash.match(CARD);
   if (h && c && h[1] === c[1]) return 'genie';
+  const into = toHash.match(HOLE) ?? toHash.match(REVIEW);
+  const fromCard = fromHash.match(CARD);
+  if (into && fromCard && fromCard[1] === into[1]) return 'ungenie';
+  if (into && HOME.test(fromHash) && toHash.match(REVIEW)) return 'ungenie';
+  const was = fromHash.match(HOLE) ?? fromHash.match(REVIEW);
+  if (was && into && was[1] === into[1] && (fromHash.match(HOLE) ? 'h' : 'r') === (toHash.match(HOLE) ? 'h' : 'r')) {
+    const d = step || Math.sign(Number(into[2]) - Number(was[2]));
+    if (d) return d > 0 ? 'left' : 'right';
+  }
   const a = TABS.indexOf(fromTab), b = TABS.indexOf(toTab);
   if (a >= 0 && b >= 0 && a !== b) return b > a ? 'left' : 'right';
   return 'fade';
 }
 
 // Called by the router once the new screen has drawn.
+const stepNow = () => (holeStep && Date.now() - holeStep.at < 3000 ? holeStep.step : 0);
+
+// Called by the router before the old screen is taken away. For 'ungenie'
+// the old screen is kept on top and shrinks into the hole that was tapped.
+export function leaveView(oldEl, toHash, toTab) {
+  if (!oldEl || !canAnimate()) return;
+  if (transitionFor(lastHash, toHash, lastTab, toTab, stepNow()) !== 'ungenie') return;
+  const W = innerWidth, H = innerHeight;
+  const from = genieFrom && Date.now() - genieFrom.at < 5000 ? genieFrom : { x: W / 2, y: H / 2, w: 60 };
+  genieFrom = null;
+  const bx = Math.max(0, Math.min(W, from.x)), by = Math.max(0, Math.min(H, from.y));
+  const bw = Math.max(30, Math.min(W, from.w));
+  const box = document.createElement('div');
+  box.className = 'genie-leave';
+  box.setAttribute('aria-hidden', 'true');
+  // A still copy: no ids (the new screen looks things up by id), no taps.
+  for (const x of oldEl.querySelectorAll('[id]')) x.removeAttribute('id');
+  oldEl.style.transform = `translateY(${-scrollY}px)`;
+  box.appendChild(oldEl);
+  document.body.appendChild(box);
+  const frames = [];
+  const N = 16;
+  for (let i = 0; i <= N; i++) frames.push({ clipPath: genieShape(1 - i / N, W, H, bx, by, bw), offset: i / N });
+  frames[0].clipPath = `polygon(0px 0px, ${W}px 0px, ${W}px ${H}px, 0px ${H}px)`;
+  try {
+    const a = box.animate(frames, { duration: 560, easing: 'cubic-bezier(.55,0,.6,1)' });
+    box.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0.3 }], { duration: 560 });
+    a.finished.catch(() => {}).then(() => box.remove());
+  } catch { box.remove(); }
+}
+
 export function enterView(el, hash, tab) {
-  const kind = transitionFor(lastHash, hash, lastTab, tab);
-  lastHash = hash; lastTab = tab;
+  let kind = transitionFor(lastHash, hash, lastTab, tab, stepNow());
+  lastHash = hash; lastTab = tab; holeStep = null;
   if (!kind || !canAnimate()) return;
   if (kind === 'genie') { genie(el); return; }
-  // Full-screen views (the hole's map) only fade: a transform would move
-  // the map's fixed bars while it runs.
-  if (kind === 'fade' || !tab) {
+  if (kind === 'ungenie') {
+    // The hole screen only fades in (no transform under its map).
+    const grow = el.querySelector('.hole') ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }];
+    el.animate(grow, { duration: 420, delay: 120, easing: 'ease-out', fill: 'backwards' });
+    return;
+  }
+  // The full-screen map only fades: a transform would move its fixed bars.
+  if (el.querySelector('.map-full')) kind = 'fade';
+  if (kind === 'fade') {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
     return;
   }
-  const dx = kind === 'left' ? 42 : -42;
+  const dx = (kind === 'left' ? 1 : -1) * (tab ? 42 : 70);
   el.animate([
     { transform: `translateX(${dx}px)`, opacity: 0 },
     { transform: 'none', opacity: 1 },

@@ -205,11 +205,11 @@ test('a new round copies the tracker to the phone, then clears it, once', async 
   const r = { id: 'r9', tracker: true };
 
   // A copy that never completes: nothing is cleared.
-  await assert.rejects(clearTrackerForRound(r, { sync: async () => {}, have, save: () => saved++ }), /wasn't cleared/);
+  await assert.rejects(clearTrackerForRound(r, { sync: async () => {}, have, save: () => saved++, note: async () => {} }), /wasn't cleared/);
   assert.equal(tracker.capture.logId, oldLog);
   assert.equal(r.trackerCleared, undefined);
 
-  const res = await clearTrackerForRound(r, { sync, have, save: () => saved++ });
+  const res = await clearTrackerForRound(r, { sync, have, save: () => { saved++; r.trackerCleared = true; }, note: async () => {} });
   assert.deepEqual(res, { cleared: true });
   assert.notEqual(tracker.capture.logId, oldLog);
   assert.ok(phone.length >= 3 && (await have(oldLog)) >= 3);
@@ -217,7 +217,32 @@ test('a new round copies the tracker to the phone, then clears it, once', async 
   assert.equal(saved, 1);
   // Reconnecting mid-round doesn't clear again.
   const now = tracker.capture.logId;
-  assert.equal(await clearTrackerForRound(r, { sync, have, save: () => saved++ }), null);
+  assert.equal(await clearTrackerForRound(r, { sync, have, save: () => { saved++; r.trackerCleared = true; }, note: async () => {} }), null);
   assert.equal(tracker.capture.logId, now);
   await tracker.disconnect();
+});
+
+// Architecture review C4: a record that never arrives whole is given up on
+// after two syncs, so the rest of the log can sync and be cleared.
+test('damaged records: placeholder after two missed syncs, only for gaps below what arrived', async () => {
+  const { damagedPlaceholders, cursor, checkedErase } = await import('../js/trackerround.js');
+  const misses = {};
+  // Records 0-4 and 6-9 on the phone; 5 keeps failing its checksum.
+  const seqs = [0, 1, 2, 3, 4, 6, 7, 8, 9];
+  assert.deepEqual(damagedPlaceholders(77, seqs, 9, misses), []);
+  assert.equal(misses['77-5'], 1);
+  const out = damagedPlaceholders(77, seqs, 9, misses);
+  assert.deepEqual(out.map((r) => [r.id, r.seq, r.damaged]), [['77-5', 5, true]]);
+  assert.equal(cursor([...seqs, 5]), 10);
+  // A gap above the last record received isn't counted (it may still come).
+  const m2 = {};
+  damagedPlaceholders(1, [0, 1, 2], 2, m2);
+  assert.deepEqual(m2, {});
+  assert.ok(checkedErase('0.8.0') && checkedErase('1.0.0') && !checkedErase('0.7.1') && !checkedErase(undefined));
+});
+
+test('erase with the expected next seq (M5): encoded as 7 bytes; older form unchanged', async () => {
+  const { encodeControl, OP } = await import('../js/transport.js');
+  assert.deepEqual([...encodeControl(OP.eraseLog, { logId: 0x01020304, nextSeq: 0x0506 })], [OP.eraseLog, 4, 3, 2, 1, 6, 5]);
+  assert.deepEqual([...encodeControl(OP.eraseLog, 0x01020304)], [OP.eraseLog, 4, 3, 2, 1]);
 });

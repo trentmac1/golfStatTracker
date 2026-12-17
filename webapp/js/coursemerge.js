@@ -167,17 +167,23 @@ export function sharedCounts(shared) {
 // newer stay. Returns a summary of what changed.
 export function applyShared(course, shared, { fields: only = FIELDS } = {}) {
   const out = { greens: 0, tees: 0, edges: 0, pars: 0, sis: 0, holesAdded: 0, card: [], moved: [] };
-  const count = Math.min(shared.holeCount ?? 0, MAX_HOLES);
+  // What the server sends is checked like what it receives (cleanValue), so
+  // a bad or hostile server can't put odd values (or markup) into the app.
+  const count = Number.isInteger(shared?.holeCount) ? Math.max(0, Math.min(shared.holeCount, MAX_HOLES)) : 0;
   while (course.holes.length < count) {
     const n = course.holes.length + 1;
     course.holes.push({ n, par: 4, parEstimated: true, si: null, green: null, front: null, back: null, tee: null });
     out.holesAdded++;
   }
-  for (const sh of shared.holes ?? []) {
-    const h = course.holes[sh.n - 1];
+  for (const sh of Array.isArray(shared?.holes) ? shared.holes : []) {
+    const h = Number.isInteger(sh?.n) ? course.holes[sh.n - 1] : null;
     if (!h) continue;
-    for (const [f, edit] of Object.entries(sh.fields ?? {})) {
+    for (const [f, raw] of Object.entries(sh.fields ?? {})) {
       if (!only.includes(f)) continue;
+      if (!raw || !Number.isFinite(raw.ts)) continue;
+      const cv = cleanValue(f, raw.v, validPoint(course.centre) ? course.centre : null, Math.max(course.holes.length, count));
+      if (cv === undefined) continue;
+      const edit = { v: cv, ts: raw.ts };
       const localTs = h.edits?.[f] ?? 0;
       const local = h[f] ?? null;
       // A value from the map (OSM) or a rough guess has no edit time, so any
@@ -202,8 +208,11 @@ export function applyShared(course, shared, { fields: only = FIELDS } = {}) {
   }
   if (only === FIELDS) {
     for (const f of ['tee', 'rating', 'slope']) {
-      const edit = shared.card?.[f];
-      if (!edit) continue;
+      const raw = shared.card?.[f];
+      if (!raw || !Number.isFinite(raw.ts)) continue;
+      const cv = cleanCard(f, raw.v);
+      if (cv === undefined) continue;
+      const edit = { v: cv, ts: raw.ts };
       const localTs = course.edits?.[f] ?? 0;
       if (pickEdit(f, localTs ? { v: course[f], ts: localTs } : null, edit) !== edit) continue;
       if ((course[f] ?? null) !== (edit.v ?? null)) { course[f] = edit.v ?? (f === 'tee' ? '' : null); out.card.push(f === 'tee' ? 'tees' : f); }

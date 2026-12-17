@@ -4,7 +4,8 @@ import * as gps from '../gps.js';
 import { distance } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
-import { syncCaptures, prepareTracker, reconcileTrackerShots, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
+import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
+import { session } from '../roundsession.js';
 import { createMap, pin, line, circle, polygon, fit, ll, hasMap, frame, northUp, canRotate, drawHoleMap } from '../map.js';
 import { openGreenSheet, viewPoint } from './green.js';
 import { smoothed, LIE_LABEL, applyAutoLie, holeMapped } from '../holemap.js';
@@ -785,42 +786,29 @@ export async function holeView(root, { roundId, hole }) {
   db.getSetting('mapFull', false).then((on) => on && setFull(true));
 
   // ---------- shot tracker ----------
-  // A tracker round: connect (Bluefy), keep the tracker in round mode, sync
-  // its swings as they're saved and put them on the map as shots.
-  const trk = { presses: {}, possible: [], busy: false, again: false, seenSeq: null, lastSync: null, error: null, retry: null };
+  // A tracker round: the round session (roundsession.js) keeps the tracker in
+  // round mode, reconnects and syncs whichever screen is open; this screen
+  // shows what it finds and puts new shots on the map.
+  const trk = {
+    get presses() { return session.roundId === roundId ? session.presses : {}; },
+    get possible() { return session.roundId === roundId ? session.possible : []; },
+    set possible(v) { if (session.roundId === roundId) session.possible = v; },
+    get busy() { return session.busy; },
+    get lastSync() { return session.lastSync; },
+    get error() { return session.error; },
+  };
   let offTracker = () => {};
 
-  async function trackerRefresh({ quiet = false } = {}) {
-    if (!round.tracker) return;
-    if (trk.busy) { trk.again = true; return; }
-    trk.busy = true;
-    try {
-      do {
-        trk.again = false;
-        if (tracker.state === 'connected' && tracker.hasCapture) {
-          await syncCaptures();
-          trk.lastSync = Date.now();
-        }
-        const fresh = (await db.get('rounds', roundId)) ?? round;
-        round.trackerDismissed = fresh.trackerDismissed;
-        const res = await reconcileTrackerShots(round, course);
-        trk.presses = res.presses;
-        const before = JSON.stringify((trk.possible ?? []).map((p) => p.id));
-        trk.possible = res.possible ?? [];
-        if (JSON.stringify(trk.possible.map((p) => p.id)) !== before) { drawMap(); drawShots(); }
-        if (res.added || res.removed) {
-          shots = await db.shotsForRound(roundId);
-          render();
-          if (!quiet && res.added) { vibrate(); toast(res.added === 1 ? 'Shot added from the tracker' : `${res.added} shots added from the tracker`); }
-        } else drawStats();
-        trk.error = null;
-      } while (trk.again);
-    } catch (e) {
-      trk.error = e.message || String(e);
-    } finally {
-      trk.busy = false;
-      drawTracker();
+  async function onSession(change) {
+    if (change.roundId && change.roundId !== roundId) return;
+    if (change.possible) {
+      if (change.holesChanged) await db.reload('rounds', round);
+      if (change.added || change.removed) {
+        shots = await db.shotsForRound(roundId);
+        render();
+      } else { drawMap(); drawShots(); drawStats(); }
     }
+    drawTracker();
   }
 
   function drawTracker() {
@@ -853,34 +841,9 @@ export async function holeView(root, { roundId, hole }) {
   }
 
   if (round.tracker) {
-    let prepared = false;
-    offTracker = tracker.on(async (t) => {
-      const now = t.state === 'connected';
-      // Once per connection, when the tracker has said what state it's in:
-      // round mode on and its round started, then catch up on its swings.
-      if (now && t.capture && !prepared) {
-        prepared = true;
-        await prepareTracker(round).then(clearedToast, (err) => toast(err.message, 'warn'));
-        trackerRefresh();
-      }
-      if (!now) prepared = false;
-      // A new record on the tracker: fetch it (and turn it into a shot).
-      // Firmware 0.6.0 also writes a motion-track record every 8 s: those wait
-      // for the next swing, press or rejected swing (or the end of the round).
-      const c = t.capture;
-      const mark = !c ? null : canRecord(t.status) ? `${c.logId}-${c.swings}-${c.labels}-${c.rejects}` : c.nextSeq;
-      if (now && c && mark !== trk.seenSeq && !t.sync) {
-        const first = trk.seenSeq == null;
-        trk.seenSeq = mark;
-        if (!first) trackerRefresh();
-      }
-      drawTracker();
-    });
-    // A dropped connection comes back by itself (the phone remembers the tracker).
-    trk.retry = setInterval(() => {
-      if (tracker.state === 'lost' && tracker.kind === 'ble') tracker.connect('ble').catch(() => {});
-    }, 20000);
-    trackerRefresh({ quiet: true });
+    // Opening a hole catches up on the tracker (start() does it for a new session).
+    if (session.roundId === roundId) session.refresh({ quiet: true }); else session.start(roundId);
+    offTracker = session.on(onSession);
     drawTracker();
   }
 
@@ -891,7 +854,6 @@ export async function holeView(root, { roundId, hole }) {
   return {
     destroy() {
       offTracker();
-      clearInterval(trk.retry);
       unsub();
       document.body.classList.remove('map-full');
       map?.remove();

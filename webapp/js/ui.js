@@ -11,6 +11,16 @@ export const signed = (n) => (n == null ? '–' : n === 0 ? 'E' : n > 0 ? `+${n}
 export const pctText = (n) => (n == null ? '–' : `${n}%`);
 export const one = (n) => (n == null || !Number.isFinite(n) ? '–' : n.toFixed(1));
 
+// Colour class for a hole's score (card, review, home).
+export function scoreClass(toPar) {
+  if (toPar == null) return '';
+  if (toPar <= -2) return 'eagle';
+  if (toPar === -1) return 'birdie';
+  if (toPar === 0) return 'par';
+  if (toPar === 1) return 'bogey';
+  return 'double';
+}
+
 export function fmtDate(iso) {
   const d = new Date(iso);
   return d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });

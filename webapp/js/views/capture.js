@@ -3,9 +3,10 @@
 // the Phase 4 analysis.
 import { tracker, OP, canRecord, RECORDING_KB_PER_MIN } from '../transport.js';
 import * as db from '../db.js';
-import { decodeRecord, sessions, exportJson, swingTraces, impactOffsetMs, NOT_SHOT_TEXT } from '../capturelog.js';
+import { sessions, exportJson, swingTraces, impactOffsetMs, NOT_SHOT_TEXT } from '../capturelog.js';
 import { APP_VERSION } from '../config.js';
 import { esc, toast, saveFile, confirmSheet } from '../ui.js';
+import { syncCaptures, realRows, checkedErase } from '../trackerround.js';
 
 // Round mode defaults, from the 15–16 Oct sessions: trigger 250 and an impact
 // of at least 1000 within -400..+250 ms of the peak kept all 14 full shots and
@@ -16,6 +17,7 @@ const timeText = (unix) => (unix ? new Date(unix * 1000).toLocaleTimeString('en-
 const dateText = (unix) => (unix ? new Date(unix * 1000).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Unknown date');
 
 // Smallest seq of this log not yet on the phone: where the next sync starts.
+// Damaged placeholders count (trackerround.js damagedPlaceholders).
 function cursor(rows) {
   const have = new Set(rows.map((r) => r.seq));
   let s = 0;
@@ -56,7 +58,8 @@ export async function captureView(root) {
   let msg = '';
   let opened = new Set(); // session keys shown open
 
-  const load = async () => { rows = await db.all('captures'); };
+  let real = [];          // rows that hold a record (no damaged placeholders)
+  const load = async () => { rows = await db.all('captures'); real = realRows(rows); };
 
   const draw = () => {
     const t = tracker, c = t.capture;
@@ -125,7 +128,7 @@ export async function captureView(root) {
 
     // Sessions, per log (seq order only means something within one log).
     const byLog = new Map();
-    for (const r of rows) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
+    for (const r of real) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
     const list = [];
     for (const [logId, rs] of byLog) for (const s of sessions(rs)) list.push({ ...s, key: `${logId}-${s.startSeq}` });
     list.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
@@ -164,7 +167,9 @@ export async function captureView(root) {
       ${msg ? `<p class="note" id="capMsg">${esc(msg)}</p>` : ''}
       <h2>On this phone</h2>
       <p class="note">${list.length ? `${totals.swings} swings in ${list.length} session${list.length === 1 ? '' : 's'}: ${totals.real} labelled as shots${totals.missed ? `, ${totals.missed} missed by the trigger` : ''}.` : 'Nothing synced yet.'}</p>
-      <div class="btn-col"><button class="btn ghost" data-a="export" ${busy || !rows.length ? 'disabled' : ''}>Export training data (JSON)</button></div>
+      <div class="btn-col"><button class="btn ghost" data-a="export" ${busy || !real.length ? 'disabled' : ''}>Export training data (JSON)</button>
+        <button class="btn ghost" data-a="prune" ${busy || !rows.length ? 'disabled' : ''}>Delete exported data from this phone</button></div>
+      <p class="note">Training data builds up on the phone and slows syncing down over time. Once you've exported it (and sent it to Claude), deleting it frees the space. Rounds keep their shots; logs from unfinished rounds are kept.${rows.some((r) => r.damaged) ? ` ${rows.filter((r) => r.damaged).length} record${rows.filter((r) => r.damaged).length === 1 ? '' : 's'} couldn't be read off the tracker and ${rows.filter((r) => r.damaged).length === 1 ? 'was' : 'were'} skipped.` : ''}</p>
       ${sessionHtml}
       <h2>How to collect it</h2>
       <ol class="how-list">
@@ -224,21 +229,12 @@ export async function captureView(root) {
       else if (a === 'trig-up') await tracker.send(OP.setTrigger, Math.min(2000, c.trigger + 10));
       else if (a === 'sync') {
         busy = 'sync'; msg = ''; draw();
-        const logId = c.logId;
-        const from = cursor(rows.filter((r) => r.logId === logId));
-        let bad = 0;
-        const res = await tracker.syncLog(from, async (bytes) => {
-          const r = decodeRecord(bytes);
-          if (!r.crcOk) { bad++; return; }
-          const row = { ...r, id: `${logId}-${r.seq}`, logId, bytes, syncedAt: new Date().toISOString() };
-          await db.put('captures', row);
-        });
-        await db.setSetting('captureLastSync', new Date().toISOString());
+        const res = await syncCaptures();
         await load();
-        msg = `Synced ${res.records - bad} record${res.records - bad === 1 ? '' : 's'}.${bad ? ` ${bad} came through damaged; sync again to fetch them.` : ''}`;
+        msg = `Synced ${res.stored} record${res.stored === 1 ? '' : 's'}.${res.bad ? ` ${res.bad} came through damaged; sync again to fetch ${res.bad === 1 ? 'it' : 'them'}.` : ''}${res.damaged ? ` ${res.damaged} record${res.damaged === 1 ? '' : 's'} couldn't be read after two tries and ${res.damaged === 1 ? 'was' : 'were'} skipped, so the rest could sync.` : ''}`;
       } else if (a === 'export') {
         busy = 'export'; draw();
-        const data = exportJson(rows, { appVersion: APP_VERSION });
+        const data = exportJson(real, { appVersion: APP_VERSION });
         const n = data.logs.reduce((k, l) => k + l.sessions.reduce((j, s) => j + s.swings.length, 0), 0);
         await saveFile(`golf-tracker-capture-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data), 'application/json');
         await db.setSetting('captureLastExport', new Date().toISOString());
@@ -249,14 +245,34 @@ export async function captureView(root) {
         const ok = await confirmSheet(`Clear the tracker's storage? This phone keeps its copy of all ${c.swings} swings.${unexported ? ' You haven\'t exported since the last sync, so export too before deleting anything from this phone.' : ''}`, 'Clear tracker');
         if (!ok) return;
         busy = 'erase'; draw();
-        await tracker.send(OP.eraseLog, c.logId);
+        await tracker.send(OP.eraseLog, checkedErase(t.status?.firmware) ? { logId: c.logId, nextSeq: c.nextSeq } : c.logId);
         msg = 'Tracker storage cleared.';
+      } else if (a === 'prune') {
+        // Whole logs only, all synced before the last export, none from a round
+        // that's still open or waiting for its last shots (a log half gone
+        // would make a round's tracker shots disappear at its next sync).
+        const lastExport = await db.getSetting('captureLastExport', null);
+        if (!lastExport) { toast('Export the training data first.', 'warn'); return; }
+        const open = (await db.all('rounds')).filter((r) => r.status !== 'done' || r.syncPending);
+        const keep = new Set(open.flatMap((r) => r.trackerLogs ?? []));
+        if (open.some((r) => r.tracker && !Array.isArray(r.trackerLogs))) for (const r of rows) if (open.some((o) => { const f = Date.parse(o.date) - 120000; return r.time && r.time * 1000 >= f; })) keep.add(r.logId);
+        if (t.state === 'connected' && c) keep.add(c.logId);
+        const byLog = new Map();
+        for (const r of rows) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
+        const logs = [...byLog].filter(([id, rs]) => !keep.has(id) && rs.every((r) => r.syncedAt && r.syncedAt <= lastExport)).map(([id]) => id);
+        const n = logs.reduce((k, id) => k + byLog.get(id).length, 0);
+        if (!n) { msg = 'Nothing to delete: everything on the phone is newer than the last export, or belongs to an unfinished round.'; draw(); return; }
+        if (!(await confirmSheet(`Delete ${n} record${n === 1 ? '' : 's'} exported on ${new Date(lastExport).toLocaleDateString('en-AU')} from this phone? They can't be brought back, so keep the exported file.`, 'Delete'))) return;
+        busy = 'prune'; draw();
+        for (const id of logs) await db.deleteCaptureLog(id);
+        await load();
+        msg = `Deleted ${n} record${n === 1 ? '' : 's'}.`;
       }
     } catch (err) {
       msg = err.message || String(err);
       toast(msg, 'warn');
     } finally {
-      if (['sync', 'export', 'erase'].includes(a)) { busy = null; draw(); }
+      if (['sync', 'export', 'erase', 'prune'].includes(a)) { busy = null; draw(); }
     }
   });
 

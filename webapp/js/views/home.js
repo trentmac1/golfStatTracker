@@ -7,7 +7,7 @@ import { deriveRound, ninesOf, nineLabel, holeFor, holeLabel, REPEAT } from '../
 import { courseStats, pickHomeCourse, byDistance } from '../coursestats.js';
 import { holePreview } from './holeart.js';
 import { holeThumb } from './review.js';
-import { scoreClass } from './card.js';
+import { scoreClass } from '../ui.js';
 import * as gps from '../gps.js';
 import { esc, signed, one, fmtDate, confirmSheet, sheet } from '../ui.js';
 

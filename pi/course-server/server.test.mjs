@@ -10,7 +10,7 @@ process.env.ALLOW_ORIGINS = 'https://trentmac1.github.io';
 const { start } = await import('./server.mjs');
 
 test('course server: create, find, edit, CORS, history', async () => {
-  const server = await start({ port: 0, host: '127.0.0.1' });
+  const server = await start({ port: 0, host: '127.0.0.1', adminPort: -1 });
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const O = { Origin: 'https://trentmac1.github.io', 'Content-Type': 'application/json' };
   const post = (p, body, h = O) => fetch(base + p, { method: 'POST', headers: h, body: JSON.stringify(body) });
@@ -51,9 +51,58 @@ test('course server: create, find, edit, CORS, history', async () => {
     assert.equal(hist.length, 2);
   } finally { server.close(); }
   // Restart: data is still there.
-  const s2 = await start({ port: 0, host: '127.0.0.1' });
+  const s2 = await start({ port: 0, host: '127.0.0.1', adminPort: -1 });
   try {
     const r = await fetch(`http://127.0.0.1:${s2.address().port}/api/courses/keperra`);
     assert.equal((await r.json()).course.holes[0].fields.green.v.lat, -27.411);
+  } finally { s2.close(); }
+});
+
+// Architecture review C5 and M6.
+test('course server: writes need the app, spoofed addresses share one budget, history is never overwritten', async () => {
+  const d2 = await fs.mkdtemp(path.join(os.tmpdir(), 'courses-'));
+  process.env.DATA_DIR = d2;
+  process.env.WRITES_PER_HOUR = '5';
+  const mod = await import(`./server.mjs?limits`);
+  const server = await mod.start({ port: 0, host: '127.0.0.1', adminPort: -1 });
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const O = { Origin: 'https://trentmac1.github.io', 'Content-Type': 'application/json' };
+  const edit = (n, h = O) => fetch(`${base}/courses/ashgrove/edits`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Ashgrove Golf Club', centre: { lat: -27.44, lon: 152.98 }, holes: [{ n, fields: { par: { v: 4, ts: Date.now() + n } } }] }) });
+  try {
+    // No Origin header: refused.
+    let r = await edit(1, { 'Content-Type': 'application/json' });
+    assert.equal(r.status, 403);
+    // A different cf-connecting-ip or left-hand X-Forwarded-For each time
+    // doesn't get past the per-address limit.
+    let ok = 0;
+    for (let i = 0; i < 8; i++) {
+      r = await edit(1 + (i % 3), { ...O, 'cf-connecting-ip': `10.0.0.${i}`, 'x-forwarded-for': `10.1.0.${i}, 203.0.113.9` });
+      if (r.status === 200) ok++;
+      else assert.equal(r.status, 429);
+    }
+    assert.equal(ok, 5);
+    // The log holds hole numbers, not the request.
+    const log = (await fs.readFile(path.join(d2, 'history', 'ashgrove.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(log.every((e) => (e.holes ?? []).every((h) => Object.keys(h).join() === 'n')));
+  } finally { server.close(); }
+  const vBefore = JSON.parse(await fs.readFile(path.join(d2, 'courses', 'ashgrove.json'), 'utf8')).version;
+  const v1 = await fs.readFile(path.join(d2, 'history', 'ashgrove', 'v1.json'), 'utf8');
+  // A damaged course file: the server carries on from history, and the next
+  // edit gets a new version number instead of overwriting v1.
+  await fs.writeFile(path.join(d2, 'courses', 'ashgrove.json'), '{"key":"ash');
+  process.env.WRITES_PER_HOUR = '120';
+  const mod2 = await import(`./server.mjs?damaged`);
+  const s2 = await mod2.start({ port: 0, host: '127.0.0.1', adminPort: -1 });
+  try {
+    const b2 = `http://127.0.0.1:${s2.address().port}/api`;
+    let r = await fetch(`${b2}/courses/ashgrove`);
+    assert.equal((await r.json()).course.version, vBefore);
+    r = await fetch(`${b2}/courses/ashgrove/edits`, { method: 'POST', headers: O, body: JSON.stringify({ holes: [{ n: 9, fields: { par: { v: 5, ts: Date.now() + 99 } } }] }) });
+    assert.equal((await r.json()).course.version, vBefore + 1);
+    assert.equal(await fs.readFile(path.join(d2, 'history', 'ashgrove', 'v1.json'), 'utf8'), v1);
+    // Restore through the server: a new version, edit times now.
+    const back = await mod2.restore('ashgrove', 1);
+    assert.equal(back.version, vBefore + 2);
+    assert.ok(back.holes.every((h) => Object.values(h.fields).every((f) => f.ts > Date.now() - 5000)));
   } finally { s2.close(); }
 });

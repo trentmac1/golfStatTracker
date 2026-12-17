@@ -81,7 +81,9 @@ export async function saveFile(name, text, type) {
   const blob = new Blob([text], { type });
   const file = new File([blob], name, { type });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; }
+    // Files only: on iPhone a title (or text) is saved as an extra text file
+    // next to the export when you pick Save to Files.
+    try { await navigator.share({ files: [file] }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');

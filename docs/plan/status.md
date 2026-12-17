@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
 - 17 Dec: switching holes in a round (and in a past round's hole review) slides the way you moved; tapping a hole on the scorecard, or a hole preview on Home, opens it with a genie out of the tapped hole (the reverse genie of 0.15.1 was changed to this the same day).
 - 17 Dec: animations across the app: trays slide up with a small bounce and always open at the top; bottom tabs slide the way the tab moved; a round's scorecard opens with a genie from the Scorecard button; selectors (Last 5 / Last 10 / All and the others) slide their highlight. All off when iOS Reduce Motion is on.
 - 17 Dec: colour themes in Settings (drop-down, max 10, named after VS Code/Linux themes, light and dark). Course drawings (satellite, fairways, greens, bunkers, water, trees) keep real-world colours in every theme.
@@ -28,6 +29,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.16.0 (17 Dec, PR open): info buttons. `ui.info(key, html)` gives a button and a hidden body; `ui.titled(tag, title, key, html)` puts the button in a heading. One capture-phase listener (`initInfoButtons`, app.js) toggles them so a tap never reaches the row or tile around it; open ones stay open through a screen's redraws and close on a new screen. Used on Settings, Stats (and its trend sheets), the round card, Home, Courses, Add a course, a course, Add a past round, the hole screen's tracker line, the green preview, the putt tray, Tracker and Training data.
 
 - App 0.15.2 (17 Dec, PR open): a hole tapped on the scorecard or a Home hole preview opens with the normal genie (out of the tapped hole), replacing 0.15.1's reverse genie; `leaveView` is gone.
 

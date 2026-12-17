@@ -5,7 +5,7 @@
 // can't leave a mix of old and new modules (architecture review M2). A new
 // version installs in the background and waits; the app shows "Update ready"
 // and applies it (SKIP_WAITING) when no round is in play.
-const VERSION = 'v0.15.2';
+const VERSION = 'v0.16.0';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = 'runtime-v1';   // fonts
 const DATA = 'data-v1';

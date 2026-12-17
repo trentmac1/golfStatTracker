@@ -489,6 +489,21 @@ dialog.sheet::backdrop { background: rgba(10,25,15,.55); }
 .sheet-msg { font-size: 18px; margin: 8px 0 16px; }
 .sheet-label { font-weight: 600; color: var(--muted); margin: 14px 0 6px; font-size: 15px; }
 .sheet-note { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+/* Info button: a small blue circled i beside a heading or label. Tapping it
+   opens the explanation (.info-body) below; tapping again closes it. The
+   button is drawn at 20 px but takes taps over 40 px. */
+.info-btn {
+  position: relative; display: inline-grid; place-items: center; vertical-align: middle;
+  width: 20px; height: 20px; margin: -3px 0 0 6px; padding: 0;
+  border: 1.6px solid var(--blue); border-radius: 50%; background: transparent; color: var(--blue);
+  font: italic 700 13px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0; text-transform: none;
+  cursor: pointer; flex: none;
+}
+.info-btn::after { content: ''; position: absolute; inset: -11px; }
+.info-btn[aria-expanded="true"] { background: var(--blue); color: var(--card); }
+.info-body { border-left: 3px solid var(--blue); padding: 2px 0 2px 10px; margin: 8px 0 10px; }
+.info-body p, .info-body ul { margin: 0 0 6px; }
+.info-body p:last-child, .info-body ul:last-child { margin-bottom: 0; }
 .sheet-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .sheet-row.wrap { grid-template-columns: 1fr 1fr; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }

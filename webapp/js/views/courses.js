@@ -5,7 +5,7 @@ import { distance } from '../geo.js';
 import { createMap, pin, circle, fit, ll, hasMap } from '../map.js';
 import { greenRadius, baseHoleN } from '../stats.js';
 import * as gps from '../gps.js';
-import { $, esc, toast, confirmSheet } from '../ui.js';
+import { $, esc, toast, confirmSheet, info, titled } from '../ui.js';
 import { downloadGreens } from './green.js';
 import { holePreview } from './holeart.js';
 import { searchCourses, nearbyCourses, loadCourseOsm, holesFromOsm, mergeCourseResults, nameScore, osmEditUrl } from '../greens.js';
@@ -21,20 +21,20 @@ function previewGrid(course, courseId) {
   if (!tiles.some((t) => t.p.svg)) return '';
   const est = tiles.filter((t) => t.p.estimated).map((t) => t.h.n);
   const fairways = course.holes.filter((h) => h.features?.fairways?.length).length;
+  const notes = `${est.length
+    ? `<p>Lighter, outlined fairways are estimates (hole${est.length === 1 ? '' : 's'} ${est.join(', ')}). Trace them in OpenStreetMap, then tap Refresh hole maps above to replace them.</p>`
+    : fairways ? '<p>Fairways, tees, bunkers, water and trees from OpenStreetMap.</p>' : ''}
+    ${course.holes.some((h) => h.shape || h.features) ? '' : '<p>Tap Get hole maps above for fairways and green outlines.</p>'}
+    ${course.osmIssues?.length ? `<p>To fix in OpenStreetMap, then tap Refresh hole maps:</p>
+    <ul class="osm-issues">${course.osmIssues.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
   return `
-        <h2>Hole previews</h2>
+        ${titled('h2', 'Hole previews', 'course-previews', notes)}
         <div class="hole-grid course-holes">${tiles.map(({ h, p }) => `
           <a class="ht" href="#/course/${courseId}/map/${h.n}" aria-label="Hole ${h.n}, par ${h.par}${p.length ? `, ${p.length} metres` : ''}">
             ${p.svg || '<div class="ht-empty">No tee or green yet</div>'}
             <span class="ht-n">${h.n}</span>
             <span class="ht-par">Par ${h.par}${p.length ? ` · ${h.metres ?? p.length} m` : ''}</span>
-          </a>`).join('')}</div>
-        <p class="note">${est.length
-          ? `Lighter, outlined fairways are estimates (hole${est.length === 1 ? '' : 's'} ${est.join(', ')}). Trace them in OpenStreetMap, then tap Refresh hole maps above to replace them.`
-          : fairways ? 'Fairways, tees, bunkers, water and trees from OpenStreetMap.' : ''}
-          ${course.holes.some((h) => h.shape || h.features) ? '' : ' Tap Get hole maps above for fairways and green outlines.'}</p>
-        ${course.osmIssues?.length ? `<p class="note">To fix in OpenStreetMap, then tap Refresh hole maps:</p>
-        <ul class="note osm-issues">${course.osmIssues.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
+          </a>`).join('')}</div>`;
 }
 
 const SOURCE_LABEL = { osm: 'OpenStreetMap', shared: 'Added by players', gca: 'GolfCourseAPI · not on the map yet' };
@@ -60,20 +60,19 @@ export async function coursesView(root) {
   const homeId = await db.getSetting('homeCourse', null);
   root.innerHTML = `
     <section class="page">
-      <header class="page-head"><a class="back" href="#/">‹ Home</a><h1>Courses</h1></header>
+      <header class="page-head"><a class="back" href="#/">‹ Home</a>${titled('h1', 'Courses', 'courses-home', homeId && courses.some((c) => c.id === homeId) ? 'Your home course shows on the home screen with its stats. Open another course to change it.' : 'Open a course and tap Make this my home course to show it on the home screen. Until then the home screen shows the course nearest you.')}</header>
       <ul class="course-list">${courses.map((c) => {
         const set = c.holes.filter((h) => h.green).length;
         return `<li><a href="#/course/${c.id}"><span>${esc(c.name)}${c.id === homeId ? ' <em class="home-tag">Home course</em>' : ''}<small>Par ${c.holes.reduce((a, h) => a + h.par, 0)} · ${set}/${c.holes.length} greens set</small></span><i>›</i></a></li>`;
       }).join('')}</ul>
-      <p class="note">${homeId && courses.some((c) => c.id === homeId) ? 'Your home course shows on the home screen with its stats. Open another course to change it.' : 'Open a course and tap Make this my home course to show it on the home screen. Until then the home screen shows the course nearest you.'}</p>
-      <h2>Add a course</h2>
+      ${titled('h2', 'Add a course', 'courses-find', 'Searches OpenStreetMap (holes, pars, tees and green outlines filled in where it has them), courses other players have added, then GolfCourseAPI if you\'ve set a key.')}
       <form class="find-form" id="findForm">
         <input id="findQ" type="search" placeholder="Course name" autocomplete="off" enterkeyhint="search" aria-label="Course name">
         <button class="btn primary" type="submit">Search</button>
       </form>
       <button class="btn ghost wide" data-a="near">Courses near me</button>
       <ul class="course-list find-results" id="found"></ul>
-      <p class="note" id="findMsg">Searches OpenStreetMap (holes, pars, tees and green outlines filled in where it has them), courses other players have added, then GolfCourseAPI if you've set a key.</p>
+      <p class="note" id="findMsg"></p>
       <div id="findMore"></div>
       <a class="btn ghost wide" id="addOwn" href="#/courses/add">Not listed? Add it yourself</a>
     </section>`;
@@ -217,7 +216,8 @@ export async function addCourseView(root, { q = '' } = {}) {
   let holeCount = 18;
   root.innerHTML = `
     <section class="page add-course">
-      <header class="page-head"><a class="back" href="#/courses">‹ Courses</a><h1>Add a course</h1></header>
+      <header class="page-head"><a class="back" href="#/courses">‹ Courses</a>${titled('h1', 'Add a course', 'add-course', `<p>The name and spot are shared with other players, so their searches find it too. Pars start as guesses: fill them in from the card or with Look up scorecard.</p>
+        <p>Hole maps and green outlines come from OpenStreetMap. If the course isn't there, you can <a id="acOsm" href="${osmEditUrl(start, 16)}" target="_blank" rel="noopener">draw it in OpenStreetMap</a>: its boundary tagged <code>leisure=golf_course</code> with the name, then greens and fairways when you have time.</p>`)}</header>
       <label class="field">Course name<input id="acName" value="${esc(q)}" placeholder="e.g. Minnippi Golf & Range" autocomplete="off" autocapitalize="words"></label>
       <p class="field">Holes</p>
       <div class="seg small holes-count" role="group" aria-label="Number of holes">
@@ -229,8 +229,6 @@ export async function addCourseView(root, { q = '' } = {}) {
         <button class="btn ghost" data-a="here">Where I am</button>
         <button class="btn primary" data-a="add">Add it here</button>
       </div>
-      <p class="note">The name and spot are shared with other players, so their searches find it too. Pars start as guesses: fill them in from the card or with Look up scorecard.</p>
-      <p class="note">Hole maps and green outlines come from OpenStreetMap. If the course isn't there, you can <a id="acOsm" href="${osmEditUrl(start, 16)}" target="_blank" rel="noopener">draw it in OpenStreetMap</a>: its boundary tagged <code>leisure=golf_course</code> with the name, then greens and fairways when you have time.</p>
     </section>`;
 
   let map = null;
@@ -336,31 +334,32 @@ export async function courseEditView(root, { courseId }) {
 
   function draw() {
     const total = course.holes.reduce((a, h) => a + h.par, 0);
+    const courseInfo = info('course-help', `<p>Tap a par in the table below to change it. Greens and tees can be placed on the map from anywhere.</p>
+      <p><b>Update greens, tees and card</b> brings in the greens, tees, pars, stroke indexes, rating and slope other players have uploaded.</p>
+      <p><b>Hole maps and green slopes</b> come from OpenStreetMap (greens, fairways, tees, bunkers and water) and Queensland LiDAR heights. Needs signal once.</p>`);
     root.innerHTML = `
       <section class="page">
         <header class="page-head"><a class="back" href="#/courses">‹ Courses</a>
           <input class="title-input" id="cname" value="${esc(course.name)}" aria-label="Course name" autocomplete="off"></header>
-        <p class="sub">Par ${total}. Tap a par to change it. Greens and tees can be placed on the map from anywhere.</p>
+        <p class="sub">Par ${total}${courseInfo.btn}</p>${courseInfo.body}
         <button class="btn ${isHome ? 'ghost' : 'primary'} wide home-toggle" data-a="home">${isHome ? '★ Your home course · tap to unset' : 'Make this my home course'}</button>
         ${course.importNotes?.length ? `<div class="note warn-note">From OpenStreetMap, with gaps: ${course.importNotes.map(esc).join('; ')}.</div>` : ''}
         <a class="btn primary wide" href="#/course/${courseId}/map/1">Place greens on the map</a>
         <button class="btn ghost wide" data-a="share">Update greens, tees and card</button>
-        <p class="note" id="sprog">${course.sharedAt ? `Last updated from other players ${new Date(course.sharedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.` : 'Brings in the greens, tees, pars, stroke indexes, rating and slope other players have uploaded.'}</p>
+        <p class="note" id="sprog">${course.sharedAt ? `Last updated from other players ${new Date(course.sharedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.` : ''}</p>
         ${course.source && course.source !== 'osm' && !course.holes.some((h) => h.shape || h.features) && (course.centre ?? course.holes.find((h) => h.green)?.green)
           ? `<div class="note warn-note">Not on OpenStreetMap yet, so there are no hole maps or green outlines. <a href="${osmEditUrl(course.centre ?? course.holes.find((h) => h.green).green, 16)}" target="_blank" rel="noopener">Draw it in OpenStreetMap</a> (the boundary tagged <code>leisure=golf_course</code>, then greens and fairways), then tap Get hole maps below.</div>` : ''}
         <button class="btn ghost wide" data-a="greens">${course.holes.some((h) => h.shape || h.features) ? 'Refresh' : 'Get'} hole maps and green slopes</button>
-        <p class="note" id="gprog">${course.holes.filter((h) => h.shape).length ? `${course.holes.filter((h) => h.shape).length} of ${course.holes.length} greens have shape and slope data, ${course.holes.filter((h) => h.features?.fairways?.length).length} holes have fairways.` : 'Greens, fairways, tees, bunkers and water from OpenStreetMap, and LiDAR heights for Queensland courses. Needs signal once.'}</p>
+        <p class="note" id="gprog">${course.holes.filter((h) => h.shape).length ? `${course.holes.filter((h) => h.shape).length} of ${course.holes.length} greens have shape and slope data, ${course.holes.filter((h) => h.features?.fairways?.length).length} holes have fairways.` : ''}</p>
         ${previewGrid(course, courseId)}
-        <h2>Holes</h2>
+        ${titled('h2', 'Holes', 'course-count', 'Courses with more than 18 holes are split into nines (1–9, 10–18, 19–27…). You pick which ones when you tee off.')}
         <div class="seg small holes-count" role="group" aria-label="Number of holes">
           ${[9, 18, 27, 36].map((v) => `<button data-count="${v}" class="${course.holes.length === v ? 'on' : ''}">${v}</button>`).join('')}
         </div>
-        <p class="note">Courses with more than 18 holes are split into nines (1–9, 10–18, 19–27…). You pick which ones when you tee off.</p>
-        <h2>Scorecard</h2>
+        ${titled('h2', 'Scorecard', 'course-gca', 'Look up scorecard fills in pars, hole lengths, rating and slope from GolfCourseAPI (needs your key in Backup & settings). Stroke indexes aren\'t in its data, so type those in the table below. Values from a lookup stay on this phone and aren\'t shared.')}
         <button class="btn ghost wide" data-a="lookup">Look up scorecard</button>
-        <p class="note">${course.scorecard ? `From GolfCourseAPI: ${esc(course.scorecard.name)}, ${esc(course.scorecard.tee)} tees${course.scorecard.from > 1 ? `, on holes ${course.scorecard.from} onward` : ''}.` : 'Fills in pars, hole lengths, rating and slope from GolfCourseAPI (needs your key in Backup & settings). Stroke indexes aren\'t in its data, so type those in the table below. Values from a lookup stay on this phone and aren\'t shared.'}</p>
-        <h2>Rating for handicap</h2>
-        <p class="note">From the scorecard, for the tees you play. Golf Australia cards list them as scratch (or course) rating and slope.</p>
+        ${course.scorecard ? `<p class="note">From GolfCourseAPI: ${esc(course.scorecard.name)}, ${esc(course.scorecard.tee)} tees${course.scorecard.from > 1 ? `, on holes ${course.scorecard.from} onward` : ''}.</p>` : ''}
+        ${titled('h2', 'Rating for handicap', 'course-rating', 'From the scorecard, for the tees you play. Golf Australia cards list them as scratch (or course) rating and slope.')}
         <div class="rating-row">
           <label>Tees<input id="ctee" value="${esc(course.tee ?? '')}" placeholder="e.g. White" autocomplete="off"></label>
           <label>Rating<input id="crating" inputmode="decimal" value="${course.rating ?? ''}" placeholder="e.g. 68.8"></label>

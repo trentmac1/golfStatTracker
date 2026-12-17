@@ -4,7 +4,7 @@
 // Used in round review (inline) and on the hole screen (in a sheet).
 import { distance } from '../geo.js';
 import { greenRadius, emptyHoleStat, holeLabel } from '../stats.js';
-import { esc, vibrate } from '../ui.js';
+import { esc, vibrate, info } from '../ui.js';
 import { greenSvg, viewPoint } from './green.js';
 import { trayFor, displaySpots, puttLengths, firstPuttLength, firstPuttLeave, firstPuttLong, movePutt, movePin, removePutt, addPutt, addEstimate, applyTrayEdit, greenCentre } from '../puttline.js';
 import { CREDITS } from '../greens.js';
@@ -75,8 +75,10 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
   const f = (n) => n.toFixed(2);
   let shown = tray;    // what's drawn (a drag in progress, or the tray)
 
+  const help = info('tray-help', `Drag a putt or the pin. Tap the green to add a putt where you putted from; tap a putt to remove it. Pinch or use + to zoom in, and drag the green with one finger to move round it. Lengths are approximate: GPS is good to about 2–3 m.${g0.circle ? ' No outline on the map for this green, so it\'s drawn as a circle round its point.' : ''}`, 'sheet-note');
   el.innerHTML = `
-    <div class="pt-head"><h3>Putts on the green</h3><span class="pt-sum"></span></div>
+    <div class="pt-head"><h3>Putts on the green${help.btn}</h3><span class="pt-sum"></span></div>
+    ${help.body}
     <div class="pt-wrap gp-wrap">${g.svg}
       <div class="pt-zoom" role="group" aria-label="Zoom">
         <button data-pt="zin" aria-label="Zoom in">+</button>
@@ -92,7 +94,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       <button class="btn ghost small" data-pt="undo" disabled>Undo</button>
     </div>
     <p class="pt-key"><span><i class="pt-k trk"></i>from the tracker</span><span><i class="pt-k est"></i>estimate</span><span><i class="pt-k nopos"></i>no position (near the pin)</span><span><i class="pt-k you"></i>yours</span><span><i class="pt-k pin"></i>pin</span></p>
-    <p class="sheet-note">Drag a putt or the pin. Tap the green to add a putt where you putted from; tap a putt to remove it. Pinch or use + to zoom in, and drag the green with one finger to move round it. Lengths are approximate: GPS is good to about 2–3 m.${g0.circle ? ' No outline on the map for this green, so it\'s drawn as a circle round its point.' : ''} ${g0.circle ? '' : esc(CREDITS)}</p>`;
+    ${g0.circle ? '' : `<p class="sheet-note">${esc(CREDITS)}</p>`}`;
   const svg = el.querySelector('svg');
   const layer = el.querySelector('.pt-layer');
   svg.classList.add('pt-svg');

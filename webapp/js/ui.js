@@ -125,3 +125,45 @@ export function pickFile(accept) {
     i.click();
   });
 }
+
+// Info buttons: a small blue ⓘ that shows a longer explanation when tapped,
+// so screens stay tidy. info(key, html) gives { btn, body }: put btn in a
+// heading or label and body where the text should open. `key` names the
+// text on its screen; it stays open through redraws until tapped again.
+const openInfo = new Set();
+let infoSeq = 0;
+export function info(key, html, cls = 'note') {
+  const id = `info-${++infoSeq}`;
+  const open = openInfo.has(key);
+  return {
+    btn: `<button type="button" class="info-btn" data-info="${esc(key)}" aria-controls="${id}" aria-expanded="${open}" aria-label="More information"><span aria-hidden="true">i</span></button>`,
+    body: `<div class="${cls} info-body" id="${id}"${open ? '' : ' hidden'}>${html}</div>`,
+  };
+}
+
+// A new screen starts with every explanation closed.
+export function closeAllInfo() { openInfo.clear(); }
+
+// One listener for every info button, run before the views' own click
+// handlers so tapping ⓘ never counts as tapping the row or tile around it.
+export function initInfoButtons(doc = document) {
+  doc.addEventListener('click', (e) => {
+    const b = e.target.closest?.('.info-btn');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const body = doc.getElementById(b.getAttribute('aria-controls'));
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    if (body) body.hidden = !open;
+    if (open) openInfo.add(b.dataset.info); else openInfo.delete(b.dataset.info);
+  }, true);
+}
+
+// A heading with its explanation behind an info button:
+// titled('h2', 'Backup', 'set-backup', 'Rounds live only on this phone…').
+// `title` and `html` are HTML (escape any user text first).
+export function titled(tag, title, key, html, attrs = '') {
+  const i = info(key, html);
+  return `<${tag}${attrs ? ` ${attrs}` : ''}>${title}${i.btn}</${tag}>${i.body}`;
+}

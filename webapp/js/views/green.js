@@ -4,7 +4,7 @@ import * as db from '../db.js';
 import { toLocal, fromLocal, distance } from '../geo.js';
 import { analyse, describeFall, shapePolygon, buildCourseGreens, CREDITS } from '../greens.js';
 import { previewRing, smoothPathD } from '../holemap.js';
-import { esc, sheet, toast } from '../ui.js';
+import { esc, sheet, toast, info } from '../ui.js';
 import { buildGreenMesh, mountGreen3d, hasWebGL, HEAT_STOPS } from '../green3d.js';
 import { holeFor, holeLabel } from '../stats.js';
 
@@ -174,8 +174,12 @@ export function openGreenSheet({ course, hole, from, fromLabel, ball, onUpdated 
   const heatCss = `linear-gradient(to right, ${HEAT_STOPS.map(([t, c]) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')}) ${Math.round(t * 100)}%`).join(', ')})`;
   if (!EXAGGERATIONS.includes(exag)) exag = 4;
   let view3d = null;
+  const help = info('green-help', `${can3d ? `<p class="gp-3dnote"${mode === '3d' ? '' : ' hidden'}>Drag to turn, pinch to zoom, double-tap to reset. <span id="gpx"></span> Lines are ${a.zmax - a.zmin > 1.2 ? '20' : '10'} cm height steps${ball ? '; your ball is the white dot' : ''}.</p>` : ''}
+    <p class="gp-topnote"${mode !== '3d' ? '' : ' hidden'}>${a ? `${esc(fromLabel ?? 'Looking from the front')}: arrows point downhill (none where it's under 1%); lines are 10 cm height steps${a.zmax - a.zmin > 1.2 ? ' (20 cm here)' : ''}.
+      A guide to the main tilt, not every break: LiDAR${year ? ` from ${year}` : ''} at about 1 m, ` : ''}${h.shape.source === 'estimate' ? 'outline estimated from your front and back points' : 'outline from OpenStreetMap'}.</p>`, 'sheet-note');
   sheet(`
-    <h3 class="sheet-title">Green ${holeLabel(hole)}</h3>
+    <h3 class="sheet-title">Green ${holeLabel(hole)}${help.btn}</h3>
+    ${help.body}
     <p class="gp-fall"><b>${esc(g.fall)}</b>${a && a.plane.pct >= 0.6 ? ` · ${a.plane.pct.toFixed(1)}%` : ''}</p>
     <p class="sheet-sub">${Math.round(g.depth)} m deep × ${Math.round(g.width)} m wide${a ? ` · ${a.relief.toFixed(1)} m between the high and low points${a.steepShare > 0.3 ? ' · tiers or steep sections' : ''}` : ''}</p>
     ${can3d ? `<div class="seg small gp-mode">
@@ -197,15 +201,12 @@ export function openGreenSheet({ course, hole, from, fromLabel, ball, onUpdated 
         <div class="seg small">${EXAGGERATIONS.map((x) => `<button data-x="${x}" class="${x === exag ? 'on' : ''}">${x}</button>`).join('')}</div>
         <button class="btn ghost small" data-g="reset">Reset</button>
       </div>
-      <p class="sheet-note">Drag to turn, pinch to zoom, double-tap to reset. <span id="gpx"></span> Lines are ${a.zmax - a.zmin > 1.2 ? '20' : '10'} cm height steps${ball ? '; your ball is the white dot' : ''}.</p>
     </div>` : ''}
     ${a ? `<div class="gp-legend"${mode === '3d' ? ' hidden' : ''}>
       <span><i class="lg-ar gentle"></i>1–1.5%</span><span><i class="lg-ar mod"></i>1.5–3%</span><span><i class="lg-ar steep"></i>over 3%</span>
       <span><i class="lg-shade"></i>lighter is higher</span>
     </div>` : ''}
     ${a ? '' : `<p class="sheet-note">Slopes come from Queensland Government LiDAR, which doesn't cover this course. The outline and distances still work.</p>`}
-    <p class="sheet-note gp-topnote"${a && mode !== '3d' ? '' : ' hidden'}>${esc(fromLabel ?? 'Looking from the front')}: arrows point downhill (none where it's under 1%); lines are 10 cm height steps${a && a.zmax - a.zmin > 1.2 ? ' (20 cm here)' : ''}.
-      A guide to the main tilt, not every break: LiDAR${year ? ` from ${year}` : ''} at about 1 m, ${h.shape.source === 'estimate' ? 'outline estimated from your front and back points' : 'outline from OpenStreetMap'}.</p>
     <p class="sheet-note">${CREDITS}</p>
     <div class="sheet-row"><button class="btn ghost" data-g="refresh">Refresh data</button><button class="btn primary" data-g="close">Done</button></div>
     <p class="sheet-note" id="gprog"></p>`,
@@ -236,7 +237,9 @@ export function openGreenSheet({ course, hole, from, fromLabel, ball, onUpdated 
       const lg = el.querySelector('.gp-legend');
       if (lg) lg.hidden = m === '3d';
       const tn = el.querySelector('.gp-topnote');
-      if (tn && a) tn.hidden = m === '3d';
+      if (tn) tn.hidden = m === '3d';
+      const dn = el.querySelector('.gp-3dnote');
+      if (dn) dn.hidden = m !== '3d';
       if (m === '3d') show3d();
     };
     if (mode === '3d') requestAnimationFrame(show3d);

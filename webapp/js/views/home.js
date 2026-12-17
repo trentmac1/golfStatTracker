@@ -9,7 +9,7 @@ import { holePreview } from './holeart.js';
 import { holeThumb } from './review.js';
 import { scoreClass } from '../ui.js';
 import * as gps from '../gps.js';
-import { esc, signed, one, fmtDate, confirmSheet, sheet } from '../ui.js';
+import { esc, signed, one, fmtDate, confirmSheet, sheet, titled } from '../ui.js';
 
 export async function startRound(courseId, holeList, useTracker = false, shortGame = false) {
   const round = {
@@ -46,13 +46,12 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
         <div class="seg lay-nine">${seg('first', first)}</div>
         ${len === 18 ? `<p class="sheet-label">Second nine</p><div class="seg lay-nine">${seg('second', second)}</div>` : ''}` : ''}
         <p class="sheet-note">${esc(summary())}</p>
-        <p class="sheet-label">Shots</p>
+        ${titled('p', 'Shots', 'lay-shots', !useTracker ? 'Tap Mark ball at your ball before each shot.'
+          : shortGame ? 'Full shots come from the tracker and appear on the map. Chips are added as shots and putts are counted from the tracker (tracker firmware 0.7.0 or later). It\'s a beta: check each hole and correct anything wrong. Connect it in Bluefy on the first hole.'
+          : 'Full shots come from the tracker and appear on the map. Enter chips and putts after each hole. Connect it in Bluefy on the first hole.', 'class="sheet-label"')}
         <div class="seg lay-trk">${[[false, 'Mark by hand'], [true, 'Shot tracker']].map(([v, t]) => `<button data-trk="${v}" class="${useTracker === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         ${useTracker ? `<p class="sheet-label">Chips and putts</p>
-        <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
-        <p class="sheet-note">${!useTracker ? 'Tap Mark ball at your ball before each shot.'
-          : shortGame ? 'Full shots come from the tracker and appear on the map. Chips are added as shots and putts are counted from the tracker (tracker firmware 0.7.0 or later). It\'s a beta: check each hole and correct anything wrong. Connect it in Bluefy on the first hole.'
-          : 'Full shots come from the tracker and appear on the map. Enter chips and putts after each hole. Connect it in Bluefy on the first hole.'}</p>`;
+        <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}`;
     };
     // A nine played a second time gets its own hole numbers in the round
     // (10 -> 110), so the two scores on each hole stay apart.
@@ -186,8 +185,7 @@ function holeStrip(st) {
   for (let i = 0; i < st.holeStats.length; i += 9) rows.push(st.holeStats.slice(i, i + 9));
   const cls = (v) => (v == null ? 'none' : v <= -0.25 ? 'under' : v < 0.5 ? 'even' : v < 1.25 ? 'over' : 'over2');
   return `<div class="hole-strip">${rows.map((row) => `<div class="hs-row">${row.map((h) => `
-    <span class="hs-cell ${cls(h.avgToPar)}" title="Hole ${h.n}: ${h.plays} plays"><i>${h.n}</i><b>${h.avgToPar == null ? '·' : avgSigned(h.avgToPar)}</b></span>`).join('')}</div>`).join('')}</div>
-    <p class="note">Average score to par on each hole. Red is under par, blue over.</p>`;
+    <span class="hs-cell ${cls(h.avgToPar)}" title="Hole ${h.n}: ${h.plays} plays"><i>${h.n}</i><b>${h.avgToPar == null ? '·' : avgSigned(h.avgToPar)}</b></span>`).join('')}</div>`).join('')}</div>`;
 }
 
 function statsHtml(course, st, playOf) {
@@ -218,7 +216,7 @@ function statsHtml(course, st, playOf) {
     ${st.bestHole || st.worstHole ? `<h2 id="home-holes">Best and worst holes</h2>
     ${holeCard('Best hole', st.bestHole, course, playOf)}
     ${holeCard('Worst hole', st.worstHole, course, playOf)}` : ''}
-    <h2>Hole by hole</h2>
+    ${titled('h2', 'Hole by hole', 'home-strip', 'Average score to par on each hole. Red is under par, blue over.')}
     ${holeStrip(st)}
 
     ${st.highlights.length ? `<h2 id="home-highlights">Highlights</h2>${st.highlights.map((h) => highlightCard(h, course, playOf)).join('')}` : ''}

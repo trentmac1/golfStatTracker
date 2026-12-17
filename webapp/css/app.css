@@ -265,7 +265,12 @@ a.tile { color: var(--ink); text-decoration: none; }
   flex: 1; text-align: center; padding: 12px 0 14px; color: var(--bar-muted); text-decoration: none;
   font: 600 17px/1 var(--num); letter-spacing: .2px;
 }
-.tabbar a.on { color: var(--bar-accent); box-shadow: inset 0 3px 0 var(--bar-accent); }
+.tabbar a.on { color: var(--bar-accent); }
+.tabbar a { transition: color .2s; }
+/* Sliding marker over the open tab (motion.js, 0.15.0). */
+.tab-ink { position: absolute; top: 0; left: 0; width: 20%; height: 3px; background: var(--bar-accent); border-radius: 0 0 3px 3px; pointer-events: none;
+  transition: transform .32s cubic-bezier(.3,1.3,.5,1); }
+.tab-ink[hidden] { display: none; }
 body[data-view="full"] .tabbar { display: none; }
 
 /* ---------- hole view ---------- */
@@ -803,6 +808,60 @@ button.sg-row { background: transparent; border: 0; padding: 2px 0; border-radiu
 .toast.show { opacity: 1; transform: none; }
 .toast.warn { background: var(--alert-bg); color: #fff; }
 body[data-view="full"] .toast { bottom: calc(16px + var(--safe-b)); }
+
+/* ---------- motion (0.15.0) ---------- */
+/* Trays slide up with a small bounce; a shadow the colour of the tray hides
+   the gap under it while it overshoots. */
+dialog.sheet[open] { animation: sheet-in .5s cubic-bezier(.2,.85,.3,1) both; box-shadow: 0 60px 0 0 var(--paper); }
+dialog.sheet[open]::backdrop { animation: fade-in .3s ease-out both; }
+dialog.sheet.closing { animation: sheet-out .26s cubic-bezier(.5,0,.8,.4) both; }
+dialog.sheet.closing::backdrop { animation: fade-out .26s ease-in both; }
+dialog.sheet:focus { outline: none; }
+@keyframes sheet-in {
+  0% { transform: translateY(100%); }
+  62% { transform: translateY(-14px); }
+  82% { transform: translateY(4px); }
+  100% { transform: none; }
+}
+@keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+
+/* Segmented selectors: a pill slides to the new choice (motion.js). */
+.seg { position: relative; }
+.seg-pill { position: absolute; z-index: 0; border-radius: 0; transform-origin: left center; pointer-events: none; }
+.seg.seg-sliding > button { position: relative; z-index: 1; }
+.seg.seg-sliding > button.on { background: transparent; }
+.seg button { transition: color .22s, background-color .22s; }
+.chips button { transition: background-color .18s, border-color .18s, color .18s, transform .12s; }
+
+/* A press shrinks buttons and cards a little. */
+.btn, .chips button, .tray-row, .round-list a, .course-list a, .course-list button, .hc-card, .club-row, .tile, .stat-nav button, .nav-btn, .map-btn, .score-mix {
+  transition: transform .12s ease-out, filter .12s;
+}
+.btn:active, .chips button:active, .tray-row:active, .round-list a:active, .course-list a:active, .course-list button:active,
+.hc-card:active, .club-row:active, button.tile:active, .stat-nav button:active, .nav-btn:active, .map-btn:active, button.score-mix:active {
+  transform: scale(.97);
+}
+
+/* Lists rise in one after another. */
+.round-list > li, .course-list > li { animation: rise .32s cubic-bezier(.2,.8,.3,1) both; }
+.round-list > li:nth-child(2), .course-list > li:nth-child(2) { animation-delay: .03s; }
+.round-list > li:nth-child(3), .course-list > li:nth-child(3) { animation-delay: .06s; }
+.round-list > li:nth-child(4), .course-list > li:nth-child(4) { animation-delay: .09s; }
+.round-list > li:nth-child(5), .course-list > li:nth-child(5) { animation-delay: .12s; }
+.round-list > li:nth-child(6), .course-list > li:nth-child(6) { animation-delay: .15s; }
+.round-list > li:nth-child(n+7), .course-list > li:nth-child(n+7) { animation-delay: .18s; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+details[open] > :not(summary) { animation: fade-in .25s ease-out; }
+
+/* Toasts and banners spring in. */
+.toast { transition: opacity .2s, transform .35s cubic-bezier(.3,1.5,.5,1); }
+.update-ready, .not-saved { animation: banner-in .4s cubic-bezier(.3,1.4,.5,1) both; }
+.not-saved { animation-name: banner-down; }
+@keyframes banner-in { from { opacity: 0; transform: translateY(24px); } }
+@keyframes banner-down { from { opacity: 0; transform: translateY(-24px); } }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

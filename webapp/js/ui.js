@@ -40,18 +40,40 @@ export function vibrate(ms = 15) {
 }
 
 // Bottom sheet built on <dialog>. `render(el)` fills it; returns a close fn.
+// It slides up with a small bounce and always opens scrolled to the top
+// (0.15.0); closing slides it back down before the dialog closes.
 export function sheet(html, onMount) {
   const d = document.createElement('dialog');
   d.className = 'sheet';
+  d.tabIndex = -1;
   d.innerHTML = `<div class="sheet-grip" aria-hidden="true"></div>${html}`;
   document.body.appendChild(d);
-  const close = () => { d.close(); };
+  let closing = false;
+  const close = () => {
+    if (!d.open || closing) return;
+    closing = true;
+    if (reduced() || !d.animate) { d.close(); return; }
+    d.classList.add('closing');
+    let done = false;
+    const finish = () => { if (!done) { done = true; d.close(); } };
+    d.addEventListener('animationend', (e) => { if (e.target === d) finish(); });
+    setTimeout(finish, 320); // in case the animation never runs
+  };
   d.addEventListener('close', () => d.remove());
+  d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   d.addEventListener('click', (e) => { if (e.target === d) close(); });
   d.showModal();
+  // showModal focuses the first button, which can scroll a long tray down.
+  const toTop = () => { d.scrollTop = 0; for (const el of d.querySelectorAll('.sheet-list, .trend-rounds')) el.scrollTop = 0; };
+  try { d.focus({ preventScroll: true }); } catch { /* fine */ }
+  toTop();
   onMount?.(d, close);
+  toTop();
+  requestAnimationFrame(toTop);
   return close;
 }
+
+const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
 export function confirmSheet(message, actionLabel, danger = true) {
   return new Promise((resolve) => {

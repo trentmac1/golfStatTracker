@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 17 Dec: colour themes in Settings (drop-down, max 10, named after VS Code/Linux themes, light and dark). Course drawings (satellite, fairways, greens, bunkers, water, trees) keep real-world colours in every theme.
 - 17 Dec: all of the 17 Dec architecture review's fixes go ahead, including the ones that change behaviour: app updates wait for "Update ready" between rounds (M2), a checked erase and fresh-sector writes in firmware 0.8.0 (M5, C4), "Delete exported data" for training data (M1), the round session that syncs off the hole screen (M3), and Bluetooth pairing (firmware 0.8.0).
 
 - 10 Dec: Best 18 means closest to par, not lowest total score.
@@ -25,6 +26,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.14.0 (17 Dec, PR open): colour themes. *Backup › Appearance › Colour theme* drop-down with 5 light (Golf Tracker original, Solarized Light, GitHub Light, Catppuccin Latte, High Contrast Light) and 5 dark (Dracula, Monokai, Nord, Gruvbox Dark, Ubuntu). All UI colours in `app.css` are now variables; a theme sets the base colours on `<html data-theme>` and tints are mixed with `color-mix`. `js/theme.js` lists themes and applies them (also the status-bar `theme-color`); `js/theme-boot.js` applies the last theme from localStorage before first paint; the `theme` setting is the source of truth (travels in backups). `tests/theme.test.mjs` checks every theme defines every colour, text contrast, and that themes and over/under-par colours stay distinct.
 
 - App 0.13.2 (17 Dec): exports (backup, CSV, round CSV, training data) save only the file. iPhone's share sheet saved the share title as a second text file beside it.
 

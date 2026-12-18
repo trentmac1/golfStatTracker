@@ -240,7 +240,7 @@ export class WebBluetoothTransport {
   async ack(seq) {
     if (!this.chr.ack) return;
     const b = new Uint8Array([seq & 0xff, (seq >> 8) & 0xff]);
-    await this.chr.ack.writeValueWithoutResponse(b).catch(() => {});
+    await withTimeout(this.chr.ack.writeValueWithoutResponse(b), SEND_MS).catch(() => {});
   }
 }
 

@@ -246,3 +246,54 @@ test('erase with the expected next seq (M5): encoded as 7 bytes; older form unch
   assert.deepEqual([...encodeControl(OP.eraseLog, { logId: 0x01020304, nextSeq: 0x0506 })], [OP.eraseLog, 4, 3, 2, 1, 6, 5]);
   assert.deepEqual([...encodeControl(OP.eraseLog, 0x01020304)], [OP.eraseLog, 4, 3, 2, 1]);
 });
+
+// A clear the tracker refuses (firmware 0.8.0: it saved a record after the
+// phone checked) is synced and tried again, not left until a reconnect.
+test('a refused clear is synced and tried again', async () => {
+  const { clearTrackerForRound, cursor } = await import('../js/trackerround.js');
+  const { tracker, OP } = await import('../js/transport.js');
+  const { encodeLabel } = await import('../js/capturelog.js');
+  await tracker.connect('fake', { tick: 10 });
+  for (let t = 0; !tracker.capture && t < 2000; t += 10) await new Promise((r) => setTimeout(r, 10));
+  await tracker.send(OP.startRound);
+  await new Promise((r) => setTimeout(r, 300));
+  await tracker.send(OP.endRound);   // no more pretend swings: only the one below
+  await new Promise((r) => setTimeout(r, 30));
+  const ft = tracker.transport;
+  const oldLog = tracker.capture.logId;
+  const phone = [];
+  const sync = () => tracker.syncLog(cursor(phone.filter((r) => r.logId === oldLog)), (b) => { phone.push({ logId: oldLog, seq: b[4] | (b[5] << 8) }); });
+  const have = async (id) => cursor(phone.filter((r) => r.logId === id));
+  let first = true, erases = 0, late = null;
+  // The status the phone checks against is a moment old the first time: a
+  // record lands between the check and the erase.
+  const fresh = async () => {
+    const c = { ...tracker.capture };
+    if (first) { first = false; late = ft.append((q) => encodeLabel(q, ft.ctx(), null, null)); ft.capture.nextSeq = ft.log.length; }
+    return c;
+  };
+  const send = tracker.send.bind(tracker);
+  tracker.send = (op, arg) => { if (op === OP.eraseLog) erases++; return send(op, arg); };
+  const r = { id: 'r10', tracker: true };
+  try {
+    const res = await clearTrackerForRound(r, { sync, have, fresh, firmware: () => '0.8.0', waitMs: 300, save: () => {}, note: async () => {} });
+    assert.deepEqual(res, { cleared: true });
+    assert.equal(erases, 2);
+    assert.notEqual(tracker.capture.logId, oldLog);
+    assert.equal(r.trackerCleared, true);
+    // Every record of the old log reached the phone, the late one included.
+    assert.ok(late != null && phone.some((p) => p.seq === late));
+  } finally {
+    tracker.send = send;
+    await tracker.disconnect();
+  }
+});
+
+test('storage filling up mid-round is cleared only with the checked erase', async () => {
+  const { storageNearlyFull } = await import('../js/trackerround.js');
+  assert.equal(storageNearlyFull({ usedKb: 1500, totalKb: 2048 }, '0.8.0'), true);
+  assert.equal(storageNearlyFull({ usedKb: 900, totalKb: 2048 }, '0.8.0'), false);
+  assert.equal(storageNearlyFull({ usedKb: 100, totalKb: 2048, full: true }, '0.8.1'), true);
+  assert.equal(storageNearlyFull({ usedKb: 1900, totalKb: 2048 }, '0.7.1'), false);
+  assert.equal(storageNearlyFull(null, '0.8.0'), false);
+});

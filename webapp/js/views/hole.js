@@ -727,7 +727,10 @@ export async function holeView(root, { roundId, hole }) {
       if (tracker.error) toast(tracker.error, 'warn');
       return;
     }
-    if (a === 'trkstart') { await prepareTracker(round).then(clearedToast, (err) => toast(err.message, 'warn')); return; }
+    if (a === 'trkstart') {
+      if (session.roundId === roundId) { session._needPrepare = true; session._clearAfter = 0; session.refresh(); return; }
+      await prepareTracker(round).then(clearedToast, (err) => toast(err.message, 'warn')); return;
+    }
     if (a === 'markedit') { startMarking(); return; }
     if (a === 'markdone') { stopMarking(); return; }
     if (a === 'mk') { await placeMark(b.dataset.p, b.dataset.at); return; }

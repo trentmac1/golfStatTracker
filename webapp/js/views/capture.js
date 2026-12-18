@@ -257,6 +257,10 @@ export async function captureView(root) {
         const keep = new Set(open.flatMap((r) => r.trackerLogs ?? []));
         if (open.some((r) => r.tracker && !Array.isArray(r.trackerLogs))) for (const r of rows) if (open.some((o) => { const f = Date.parse(o.date) - 120000; return r.time && r.time * 1000 >= f; })) keep.add(r.logId);
         if (tracker.state === 'connected' && c) keep.add(c.logId);
+        // The log last seen on the tracker may still be on it: deleting the
+        // phone's copy would mean copying it all again before it can be cleared.
+        const onTracker = await db.getSetting('trackerLogId', null);
+        if (onTracker != null) keep.add(onTracker);
         const byLog = new Map();
         for (const r of rows) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
         const logs = [...byLog].filter(([id, rs]) => !keep.has(id) && rs.every((r) => r.syncedAt && r.syncedAt <= lastExport)).map(([id]) => id);

@@ -8,10 +8,16 @@
 // after the next good sync their shots are added and the flag cleared.
 import * as db from './db.js';
 import { tracker, canRecord } from './transport.js';
-import { syncCaptures, prepareTracker, reconcileTrackerShots, noteRoundLog } from './trackerround.js';
+import { syncCaptures, endTrackerRound, prepareTracker, reconcileTrackerShots, noteRoundLog, clearTrackerForRound, clearTrackerNow, storageNearlyFull } from './trackerround.js';
 import { toast, vibrate } from './ui.js';
 
 const RECONNECT_MS = 20000;
+// A sync every minute while connected, whatever the tracker's status says,
+// so records it saved without a status change (motion track, chip and putt
+// candidates) still come over and a missed status can't stall syncing.
+const SYNC_EVERY_MS = 60000;
+// A clear that failed is tried again after a sync this long after.
+const CLEAR_RETRY_MS = 30000;
 
 export const session = {
   roundId: null,
@@ -19,7 +25,7 @@ export const session = {
   // sync, sync state and the last error.
   possible: [], presses: {}, shortGame: null, busy: false, lastSync: null, error: null,
   listeners: new Set(),
-  _again: false, _quiet: true, _prepared: false, _seen: null, _off: null, _retry: null,
+  _again: false, _quiet: true, _prepared: false, _needPrepare: false, _seen: null, _off: null, _retry: null, _tick: null, _clearAfter: 0,
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   emit(change = {}) { for (const fn of this.listeners) { try { fn(change, this); } catch (e) { console.error(e); } } },
@@ -33,47 +39,82 @@ export const session = {
     this.stop();
     this.roundId = roundId;
     this.possible = []; this.presses = {}; this.shortGame = null; this.error = null; this.lastSync = null;
-    this._prepared = false; this._seen = null;
+    this._prepared = false; this._needPrepare = false; this._seen = null; this._clearAfter = 0;
     this._off = tracker.on((t) => this._onTracker(t));
     // A dropped connection comes back by itself (the phone remembers the tracker).
     this._retry = setInterval(() => {
       if (tracker.state === 'lost' && tracker.kind === 'ble') tracker.connect('ble').catch(() => {});
     }, RECONNECT_MS);
+    this._tick = setInterval(() => {
+      if (tracker.state === 'connected' && tracker.hasCapture && !tracker.sync && !this.busy) this.refresh();
+    }, SYNC_EVERY_MS);
+    this._onTracker(tracker);   // already connected: get ready now
     this.refresh({ quiet: true });
   },
 
   stop() {
     this._off?.(); this._off = null;
     clearInterval(this._retry); this._retry = null;
+    clearInterval(this._tick); this._tick = null;
     this.roundId = null;
   },
 
-  async _onTracker(t) {
+  _onTracker(t) {
     const now = t.state === 'connected';
     // Once per connection, when the tracker has said what state it's in:
-    // round mode on and its round started, then catch up on its swings.
+    // round mode on and its storage cleared for the round. Done inside
+    // refresh, so it never runs alongside a sync of its own.
     if (now && t.capture && !this._prepared && this.roundId) {
       this._prepared = true;
-      const round = await db.get('rounds', this.roundId);
-      if (round) {
-        await prepareTracker(round).then((r) => {
-          if (r?.cleared) toast('Tracker storage copied to this phone and cleared for the round');
-        }, (err) => toast(err.message, 'warn'));
-      }
+      this._needPrepare = true;
       this.refresh();
     }
     if (!now) this._prepared = false;
     // A new record on the tracker: fetch it (and turn it into a shot).
     // Firmware 0.6.0 also writes a motion-track record every 8 s: those wait
-    // for the next swing, press or rejected swing (or the end of the round).
+    // for the next swing, press or rejected swing (or the minute's sync).
     const c = t.capture;
-    const mark = !c ? null : canRecord(t.status) ? `${c.logId}-${c.swings}-${c.labels}-${c.rejects}` : c.nextSeq;
+    // Storage filling up counts too, so the safety clear doesn't wait for a swing.
+    const mark = !c ? null : `${canRecord(t.status) ? `${c.logId}-${c.swings}-${c.labels}-${c.rejects}` : c.nextSeq}-${storageNearlyFull(c, t.status?.firmware)}`;
     if (now && c && mark !== this._seen && !t.sync) {
       const first = this._seen == null;
       this._seen = mark;
       if (!first) this.refresh();
     }
     this.emit({ tracker: true });
+  },
+
+  // Round mode on, storage cleared for the round (prepare, once per
+  // connection), or cleared again if a clear failed or it's filling up.
+  async _keepClear(roundId) {
+    const round = await db.get('rounds', roundId);
+    if (!round || tracker.state !== 'connected' || !tracker.hasCapture) return;
+    if (Date.now() < this._clearAfter) return;
+    if (this._needPrepare) {
+      this._needPrepare = false;
+      try {
+        const r = await prepareTracker(round);
+        if (r?.cleared) toast('Tracker storage copied to this phone and cleared for the round');
+      } catch (err) {
+        this._clearAfter = Date.now() + CLEAR_RETRY_MS;
+        // Round mode not on yet: set it up again after the wait.
+        if (!tracker.capture?.session) this._needPrepare = true;
+        toast(err.message, 'warn');
+      }
+      return;
+    }
+    try {
+      if (!round.trackerCleared) {
+        const r = await clearTrackerForRound(round);
+        if (r?.cleared) toast('Tracker storage copied to this phone and cleared for the round');
+      } else if (tracker.capture?.session && storageNearlyFull(tracker.capture, tracker.status?.firmware)) {
+        const r = await clearTrackerNow(round);
+        if (r?.cleared) toast('Tracker storage was filling up: copied to this phone and cleared');
+      }
+    } catch (err) {
+      this._clearAfter = Date.now() + CLEAR_RETRY_MS;
+      console.warn('tracker clear', err);
+    }
   },
 
   // Syncs and reconciles the active round. Calls made while one is running
@@ -89,9 +130,12 @@ export const session = {
         const roundId = this.roundId;
         let synced = false;
         if (tracker.state === 'connected' && tracker.hasCapture) {
-          await syncCaptures();
-          synced = true;
-          this.lastSync = Date.now();
+          await this._keepClear(roundId);
+          if (tracker.state === 'connected') {
+            await syncCaptures();
+            synced = true;
+            this.lastSync = Date.now();
+          }
         }
         const round = await db.get('rounds', roundId);
         if (!round || this.roundId !== roundId) break;
@@ -136,7 +180,10 @@ export async function resumeLatest(now = Date.now()) {
   if (rounds[0]) await session.start(rounds[0].id);
 }
 
-// Syncs pending rounds whenever the tracker connects with no round in play.
+// Syncs pending rounds whenever the tracker connects with no round in play,
+// then ends a round the app left running on the tracker (finished while the
+// tracker wasn't connected): a tracker stuck in its locked round keeps
+// recording and can't go to sleep, and its button can't end it.
 let pendingWatch = null;
 export function watchPending() {
   if (pendingWatch) return;
@@ -148,7 +195,18 @@ export function watchPending() {
     if (rising && !session.roundId) {
       try {
         if ((await db.all('rounds')).some((r) => r.syncPending)) { await syncCaptures(); const n = await finishPending(); if (n) toast(`Last shots from the tracker added to ${n === 1 ? 'a finished round' : `${n} finished rounds`}`); }
+        await new Promise((r) => setTimeout(r, 1500));   // a status from this connection, not the last one
+        if (await strandedRound(tracker, session.roundId)) await endTrackerRound();
       } catch (e) { console.warn('pending sync', e); }
     }
   });
+}
+
+// The tracker is in a round the app started (locked) but no tracker round is
+// in play on this phone: the app finished it while the tracker was away.
+// A practice recording or a round started on the Tracker screen isn't locked.
+export async function strandedRound(t, activeRoundId, now = Date.now(), rounds = null) {
+  if (activeRoundId || t.state !== 'connected' || !t.capture?.session || t.capture.locked !== true) return false;
+  const list = rounds ?? await db.all('rounds');
+  return !list.some((r) => r.tracker && r.status !== 'done' && now - Date.parse(r.date) < 12 * 3600e3);
 }

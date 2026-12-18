@@ -89,6 +89,7 @@ export async function syncCaptures() {
     await db.setSetting('captureMisses', misses);
   }
   await db.setSetting('captureLastSync', new Date().toISOString());
+  await db.setSetting('trackerLogId', logId);   // kept by Delete exported data while it's on the tracker
   return { stored, bad, damaged };
 }
 
@@ -125,47 +126,83 @@ export async function noteRoundLog(round, logId) {
 // can't fill it mid-round. Nothing is cleared unless the phone has every
 // record; the phone keeps its copy (the Training data screen exports it).
 // Returns { cleared } once done for this round, or null if it can't be done
-// yet (no tracker); throws if the copy didn't complete, and tries again at
-// the next connection.
+// yet (no tracker); throws if the copy didn't complete. The round session
+// tries again after its next syncs (roundsession.js), not only on reconnect.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let clearing = null;
 export function clearTrackerForRound(round, deps) {
-  clearing ??= clearOnce(round, deps).finally(() => { clearing = null; });
+  if (!round || round.trackerCleared) return Promise.resolve(null);
+  clearing ??= copyAndClear(round, deps).then(async (res) => {
+    if (!res) return null;
+    round.trackerCleared = true;
+    await (deps?.save ?? saveCleared)(round);
+    return res;
+  }).finally(() => { clearing = null; });
   return clearing;
 }
-async function clearOnce(round, {
+const saveCleared = (r) => db.update('rounds', r.id, (x) => { x.trackerCleared = true; x.trackerLogs = [...new Set([...(x.trackerLogs ?? []), ...(r.trackerLogs ?? [])])]; });
+
+// Mid-round safety net: storage this full during a round means the clear at
+// the start didn't happen (or the round is very long). Copied and cleared
+// then, so the tracker never runs out of room. Firmware 0.8.0+ only, where
+// the erase is refused if a swing lands between the check and the erase.
+export const CLEAR_AT = 0.7;
+export function storageNearlyFull(capture, firmware) {
+  if (!capture?.totalKb || !checkedErase(firmware)) return false;
+  return capture.full || capture.usedKb / capture.totalKb >= CLEAR_AT;
+}
+export function clearTrackerNow(round, deps) {
+  clearing ??= copyAndClear(round, deps).finally(() => { clearing = null; });
+  return clearing;
+}
+
+// The next capture status from the tracker (it sends one a second), so the
+// erase is checked against where its log is now, not a second ago.
+function freshCapture(ms = 2500) {
+  const was = tracker.capture;
+  return new Promise((resolve) => {
+    const done = () => { off(); clearTimeout(timer); resolve(tracker.capture); };
+    const off = tracker.on((t) => { if (t.capture !== was) done(); });
+    const timer = setTimeout(done, ms);
+  });
+}
+
+// Copies the tracker's log to the phone and clears it. A clear the tracker
+// refuses (firmware 0.8.0+: it saved a record after the phone checked) is
+// tried again after syncing that record, up to three times.
+async function copyAndClear(round, {
   sync = syncCaptures,
   have = async (logId) => cursor(await seqsOnPhone(logId)),
-  save = (r) => db.update('rounds', r.id, (x) => { x.trackerCleared = true; x.trackerLogs = [...new Set([...(x.trackerLogs ?? []), ...(r.trackerLogs ?? [])])]; }),
   note = noteRoundLog,
   firmware = () => tracker.status?.firmware,
+  fresh = freshCapture,
   waitMs = 5000,
 } = {}) {
-  if (!round || round.trackerCleared) return null;
+  if (!round) return null;
   if (tracker.state !== 'connected' || !tracker.hasCapture || !tracker.capture) return null;
   const logId = tracker.capture.logId;
   const used = tracker.capture.nextSeq > 1;   // seq 0 is the log-start record
-  if (used) {
-    let copied = false, checkedSeq = null;
-    for (let i = 0; i < 3 && !copied; i++) {
-      for (let t = 0; tracker.sync && t < 60000; t += 200) await sleep(200);   // a sync already running
-      await sync();
-      const c = tracker.capture;
-      checkedSeq = c?.nextSeq;
-      copied = c?.logId === logId && (await have(logId)) >= checkedSeq;
-    }
-    if (!copied) throw new Error("Couldn't copy everything off the tracker, so its storage wasn't cleared. It tries again when the tracker reconnects.");
+  if (!used) return { cleared: false };
+  let copied = false;
+  for (let i = 0; i < 3; i++) {
+    for (let t = 0; tracker.sync && t < 120000; t += 200) await sleep(200);   // a sync already running
+    if (tracker.state !== 'connected') break;
+    await sync();
+    const c = await fresh();
+    if (c?.logId !== logId) return { cleared: true };   // cleared some other way
+    const checkedSeq = c.nextSeq;
+    copied = (await have(logId)) >= checkedSeq;
+    if (!copied) continue;
     // Its swings may belong to this round (the tracker connected late).
     await note(round, logId);
     // Firmware 0.8.0+ only erases if nothing new was saved since the phone
     // checked (review M5); older firmware takes the log id alone.
     await tracker.send(OP.eraseLog, checkedErase(firmware()) ? { logId, nextSeq: checkedSeq } : logId);
     for (let t = 0; tracker.capture?.logId === logId && t < waitMs; t += 100) await sleep(100);
-    if (tracker.capture?.logId === logId) throw new Error("The tracker didn't confirm its storage was cleared (it may have saved a swing just then). It tries again when the tracker reconnects.");
+    if (tracker.capture?.logId !== logId) return { cleared: true };
   }
-  round.trackerCleared = true;
-  await save(round);
-  return { cleared: used };
+  if (!copied) throw new Error("Couldn't copy everything off the tracker, so its storage wasn't cleared yet. It tries again after the next sync.");
+  throw new Error("The tracker didn't confirm its storage was cleared. It tries again after the next sync.");
 }
 
 // Round mode on the tracker (trigger 250, impact needed) and a session open,

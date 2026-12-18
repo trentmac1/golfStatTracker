@@ -14,7 +14,7 @@ import { esc, signed, one, fmtDate, confirmSheet, sheet, titled } from '../ui.js
 export async function startRound(courseId, holeList, useTracker = false, shortGame = false) {
   const round = {
     id: db.uid(), courseId, date: new Date().toISOString(), status: 'active', holes: {}, holeList, currentHole: holeList[0],
-    ...(useTracker ? { tracker: true, holeLog: [{ hole: holeList[0], at: Date.now() }], trackerDismissed: [] } : {}),
+    ...(useTracker ? { tracker: true, trackerLogs: [], holeLog: [{ hole: holeList[0], at: Date.now() }], trackerDismissed: [] } : {}),
     ...(useTracker && shortGame ? { shortGame: true } : {}),
   };
   await db.put('rounds', round);

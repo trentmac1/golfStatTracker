@@ -8,7 +8,7 @@
 // after the next good sync their shots are added and the flag cleared.
 import * as db from './db.js';
 import { tracker, canRecord } from './transport.js';
-import { syncCaptures, prepareTracker, reconcileTrackerShots, noteRoundLog, clearTrackerForRound, clearTrackerNow, storageNearlyFull } from './trackerround.js';
+import { syncCaptures, endTrackerRound, prepareTracker, reconcileTrackerShots, noteRoundLog, clearTrackerForRound, clearTrackerNow, storageNearlyFull } from './trackerround.js';
 import { toast, vibrate } from './ui.js';
 
 const RECONNECT_MS = 20000;
@@ -180,7 +180,10 @@ export async function resumeLatest(now = Date.now()) {
   if (rounds[0]) await session.start(rounds[0].id);
 }
 
-// Syncs pending rounds whenever the tracker connects with no round in play.
+// Syncs pending rounds whenever the tracker connects with no round in play,
+// then ends a round the app left running on the tracker (finished while the
+// tracker wasn't connected): a tracker stuck in its locked round keeps
+// recording and can't go to sleep, and its button can't end it.
 let pendingWatch = null;
 export function watchPending() {
   if (pendingWatch) return;
@@ -192,7 +195,18 @@ export function watchPending() {
     if (rising && !session.roundId) {
       try {
         if ((await db.all('rounds')).some((r) => r.syncPending)) { await syncCaptures(); const n = await finishPending(); if (n) toast(`Last shots from the tracker added to ${n === 1 ? 'a finished round' : `${n} finished rounds`}`); }
+        await new Promise((r) => setTimeout(r, 1500));   // a status from this connection, not the last one
+        if (await strandedRound(tracker, session.roundId)) await endTrackerRound();
       } catch (e) { console.warn('pending sync', e); }
     }
   });
+}
+
+// The tracker is in a round the app started (locked) but no tracker round is
+// in play on this phone: the app finished it while the tracker was away.
+// A practice recording or a round started on the Tracker screen isn't locked.
+export async function strandedRound(t, activeRoundId, now = Date.now(), rounds = null) {
+  if (activeRoundId || t.state !== 'connected' || !t.capture?.session || t.capture.locked !== true) return false;
+  const list = rounds ?? await db.all('rounds');
+  return !list.some((r) => r.tracker && r.status !== 'done' && now - Date.parse(r.date) < 12 * 3600e3);
 }

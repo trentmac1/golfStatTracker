@@ -10,6 +10,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [hole-maps.md](docs/plan/hole-maps.md): fairways, bunkers and lies from OpenStreetMap
   - [green-preview.md](docs/plan/green-preview.md): green outlines, LiDAR slopes and the 3D view
   - [course-sharing.md](docs/plan/course-sharing.md) and [course-search.md](docs/plan/course-search.md): the course server on the Pi and finding courses
+  - [aim.md](docs/plan/aim.md): the club and aim circle on the hole map (wind, layups, miss size)
   - [native-app.md](docs/plan/native-app.md): optional Phase 7, a native wrapper built with xtool (no Mac)
 - Reference: [docs/ble-protocol.md](docs/ble-protocol.md) (the contract between app and firmware), [docs/tracker-build.md](docs/tracker-build.md) (wiring and flashing), [docs/green-preview.md](docs/green-preview.md) (how the green preview works).
 

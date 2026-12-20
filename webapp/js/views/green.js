@@ -3,6 +3,7 @@
 import * as db from '../db.js';
 import { toLocal, fromLocal, distance } from '../geo.js';
 import { analyse, describeFall, shapePolygon, buildCourseGreens, CREDITS } from '../greens.js';
+import { updateTerrain } from '../terrain.js';
 import { previewRing, smoothPathD } from '../holemap.js';
 import { esc, sheet, toast, info } from '../ui.js';
 import { buildGreenMesh, mountGreen3d, hasWebGL, HEAT_STOPS } from '../green3d.js';
@@ -291,9 +292,16 @@ export async function downloadGreens(course, say = () => {}, { osm } = {}) {
     const { ok, slopes, problems, fairways, tees, issues, treesFailed, staleData } = await buildCourseGreens(course, {
       osmData, onProgress: (d, t, label) => say(`${label}: ${d} of ${t}`),
     });
+    // Heights over the whole course for uphill/downhill distances. Queensland
+    // only; a failure leaves the rest saved (and any earlier heights kept).
+    let terrain = 'none';
+    if (ok && slopes) {
+      say('Getting heights for uphill and downhill distances…');
+      try { terrain = await updateTerrain(course); } catch { terrain = 'failed'; }
+    }
     await db.put('courses', course);
     const msg = ok
-      ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}${tees ? `; ${tees} tee${tees === 1 ? '' : 's'} from the map` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}${issues?.length ? ` ${issues.length} thing${issues.length === 1 ? '' : 's'} to fix in OpenStreetMap (listed under the hole previews).` : ''}${treesFailed ? " Trees couldn't be fetched this time." : ''}${staleData ? ` The map servers only had data up to ${staleData}: edits made in OpenStreetMap since then aren't in yet. Refresh again later.` : ''}`
+      ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}${tees ? `; ${tees} tee${tees === 1 ? '' : 's'} from the map` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}${issues?.length ? ` ${issues.length} thing${issues.length === 1 ? '' : 's'} to fix in OpenStreetMap (listed under the hole previews).` : ''}${treesFailed ? " Trees couldn't be fetched this time." : ''}${terrain === 'failed' ? " Heights for uphill and downhill distances couldn't be fetched this time." : ''}${staleData ? ` The map servers only had data up to ${staleData}: edits made in OpenStreetMap since then aren't in yet. Refresh again later.` : ''}`
       : 'No greens found on the map for this course.';
     say(msg); toast(msg, problems.length || staleData ? 'warn' : '');
     return ok > 0;

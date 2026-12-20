@@ -336,7 +336,7 @@ export async function courseEditView(root, { courseId }) {
     const total = course.holes.reduce((a, h) => a + h.par, 0);
     const courseInfo = info('course-help', `<p>Tap a par in the table below to change it. Greens and tees can be placed on the map from anywhere.</p>
       <p><b>Update greens, tees and card</b> brings in the greens, tees, pars, stroke indexes, rating and slope other players have uploaded.</p>
-      <p><b>Hole maps and green slopes</b> come from OpenStreetMap (greens, fairways, tees, bunkers and water) and Queensland LiDAR heights. Needs signal once.</p>`);
+      <p><b>Hole maps and green slopes</b> come from OpenStreetMap (greens, fairways, tees, bunkers and water) and Queensland LiDAR heights (green slopes, and uphill and downhill distances on the hole map). Needs signal once.</p>`);
     root.innerHTML = `
       <section class="page">
         <header class="page-head"><a class="back" href="#/courses">‹ Courses</a>

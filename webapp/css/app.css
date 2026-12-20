@@ -305,7 +305,11 @@ body[data-view="full"] .tabbar { display: none; }
 .yd span { display: block; font: 700 46px/0.95 var(--num); }
 .yd i { display: block; font-style: normal; font-size: 13px; color: var(--muted); font-weight: 600; }
 .yd.small span { font-size: 28px; }
-.yd-acc { align-self: flex-start; background: color-mix(in srgb, var(--bar) 80%, transparent); color: var(--bar-ink); font-size: 13px; padding: 3px 8px; border-radius: 8px; }
+.yd-plays { display: block; font-style: normal; font-size: 13px; font-weight: 700; color: var(--turf-deep); }
+.yd-plays { white-space: nowrap; }
+.yd-plays small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mc-plays small { font-size: 12px; font-weight: 600; }
+.yd-acc { align-self: flex-start; white-space: nowrap; background: color-mix(in srgb, var(--bar) 80%, transparent); color: var(--bar-ink); font-size: 13px; padding: 3px 8px; border-radius: 8px; }
 .yd-note { background: color-mix(in srgb, var(--card) 95%, transparent); color: var(--ink); border-radius: 12px; padding: 8px 12px; font-size: 15px; pointer-events: auto; }
 .map-btn.fourth { top: 172px; display: grid; place-items: center; color: var(--turf-deep); }
 .map-btn.third { top: 118px; display: grid; place-items: center; }
@@ -419,6 +423,8 @@ body.map-full { overflow: hidden; }
 .measure-card[hidden], .measure-tip[hidden] { display: none; }
 .mc-cell { flex: 1; text-align: center; padding: 2px 4px; }
 .mc-cell b { display: block; font: 700 38px/1 var(--num); color: var(--bar-accent); }
+.mc-plays { display: block; font-style: normal; font-size: 13px; font-weight: 700; color: var(--bar-ink); }
+.mc-plays small { color: var(--bar-muted); }
 .mc-cell + .mc-cell { border-left: 1px solid color-mix(in srgb, var(--bar-ink) 20%, transparent); }
 .mc-cell i { display: block; font-style: normal; font-size: 13px; font-weight: 600; color: var(--bar-muted); }
 .mc-close { width: 48px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--bar-ink) 12%, transparent); color: var(--bar-ink); font: 600 30px/1 var(--num); cursor: pointer; }
@@ -1144,6 +1150,7 @@ path.aim-drift { stroke: #9be3ff; stroke-width: 2; stroke-opacity: .8; }
 .aim-info { flex: 1; min-width: 0; }
 .aim-dist b { font: 700 24px/1 var(--num); color: var(--bar-accent); }
 .aim-dist span { font-weight: 600; color: var(--bar-ink); }
+.aim-dist .aim-rise { font-weight: 600; color: var(--bar-muted); }
 .aim-dist em { font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 8px; background: color-mix(in srgb, var(--bar-ink) 14%, transparent); }
 .aim-wind { display: flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0; border: 0; background: none; color: var(--bar-muted); font: 600 13px/1.25 var(--body); text-align: left; cursor: pointer; }
 .aim-arrow { flex: none; color: #9be3ff; }

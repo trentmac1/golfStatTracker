@@ -14,7 +14,8 @@ import { $, esc, m, signed, toast, vibrate, sheet, confirmSheet, info } from '..
 import { markEdited } from '../coursemerge.js';
 import { mountPuttTray, traySummary } from './putttray.js';
 import { keepTrayInStep, greenCentre } from '../puttline.js';
-import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, dest } from '../aim.js';
+import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, dest, playsLikeTo } from '../aim.js';
+import { heightOf, needsTerrain, backfillTerrain } from '../terrain.js';
 import { windForRound, needsRefresh, fetchWind, logWind, compass, kmh, REFRESH_MS } from '../wind.js';
 
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
@@ -28,6 +29,8 @@ export async function holeView(root, { roundId, hole }) {
   const bag = await db.getSetting('bag', DEFAULT_BAG);
   const order = playOrder(course, round);
   const n = order.includes(hole) ? hole : order[0];
+  // Ground height for uphill/downhill plays-like (null without terrain: Get hole maps).
+  const height = (p) => heightOf(course, p);
   const pos = order.indexOf(n);
 
   if (round.currentHole !== n || (round.tracker && round.holeLog?.at(-1)?.hole !== n)) {
@@ -274,6 +277,20 @@ export async function holeView(root, { roundId, hole }) {
     toast('Green centre moved for this course');
   }
 
+  // ---------- plays like ----------
+  // Uphill/downhill (course terrain) and the wind. The rise or drop shows
+  // from 1 m; the plays-like distance when it's 2 m or more off the real one.
+  const riseText = (rise) => (rise == null || Math.abs(rise) < 1 ? '' : `${rise > 0 ? '↑' : '↓'}${Math.round(Math.abs(rise))} m`);
+  function playsLine(origin, spot, cls) {
+    if (!origin || !spot) return '';
+    const r = playsLikeTo({ origin, spot, wind, height });
+    const plays = Math.abs(r.playsLike - r.dist) >= 2;
+    const rise = riseText(r.rise);
+    if (!plays && !rise) return '';
+    const label = `${plays ? `plays ${m(r.playsLike)}` : 'plays the same'}${rise ? ` · ${r.rise > 0 ? 'uphill' : 'downhill'} ${rise.slice(1)}` : ''}`;
+    return `<em class="${cls}" aria-label="${label}">${plays ? `plays ${m(r.playsLike)}` : ''}${rise ? `${plays ? ' ' : ''}<small>${rise}</small>` : ''}</em>`;
+  }
+
   // ---------- measure: me -> point -> green ----------
   // From the live GPS position, or from your last marked shot when there's no fix.
   function measureOrigin() {
@@ -318,8 +335,8 @@ export async function holeView(root, { roundId, hole }) {
     const toGreen = g ? distance(measure, g) : null;
     card.hidden = false;
     card.innerHTML = `
-      <div class="mc-cell"><b>${o ? m(toPt) : '–'}</b><i>${o ? `From ${o.label}` : 'No GPS fix'}</i></div>
-      ${g ? `<div class="mc-cell"><b>${m(toGreen)}</b><i>Then to green</i></div>` : ''}
+      <div class="mc-cell"><b>${o ? m(toPt) : '–'}</b><i>${o ? `From ${o.label}` : 'No GPS fix'}</i>${o ? playsLine(o.p, measure, 'mc-plays') : ''}</div>
+      ${g ? `<div class="mc-cell"><b>${m(toGreen)}</b><i>Then to green</i>${playsLine(measure, g, 'mc-plays')}</div>` : ''}
       <button class="mc-close" data-a="clearmeasure" aria-label="Clear measure point">×</button>`;
   }
 
@@ -345,13 +362,13 @@ export async function holeView(root, { roundId, hole }) {
   }
 
   function currentPlan(from) {
-    const base = { origin: from.p, model, wind, lie: from.lie };
+    const base = { origin: from.p, model, wind, lie: from.lie, height };
     const g = ch().green;
     if (aimSpot) return planTo({ ...base, spot: aimSpot, club: aimClub });
     if (aimClub) {
       const c = model.find((x) => x.club === aimClub);
       if (c) {
-        const full = fullSpot(from.p, c, bearing(from.p, g), wind, from.lie);
+        const full = fullSpot(from.p, c, bearing(from.p, g), wind, from.lie, height);
         return planTo({ ...base, spot: distance(from.p, full) >= distance(from.p, g) ? g : full, club: aimClub });
       }
     }
@@ -398,7 +415,7 @@ export async function holeView(root, { roundId, hole }) {
     const from = aimFrom();
     if (!from) return;
     aimSpot = spot; aimClub = null; aimSetAt = from.p;
-    const p = planTo({ origin: from.p, spot, model, wind, lie: from.lie });
+    const p = planTo({ origin: from.p, spot, model, wind, lie: from.lie, height });
     if (!p) return;
     const changed = aimPlan?.club !== p.club;
     aimPlan = p;
@@ -441,7 +458,9 @@ export async function holeView(root, { roundId, hole }) {
     const card = $('#aimCard', root);
     const p = aimPlan;
     if (!card || !p) { showAimCard(); return; }
-    const plays = Math.abs(p.playsLike - p.dist) >= 2 ? ` <span>plays ${m(p.playsLike)}</span>` : '';
+    const rise = riseText(p.rise);
+    const plays = (Math.abs(p.playsLike - p.dist) >= 2 ? ` <span>plays ${m(p.playsLike)}</span>` : '')
+      + (rise ? ` <span class="aim-rise" aria-label="${p.rise > 0 ? 'uphill' : 'downhill'} ${rise.slice(1)}">${rise}</span>` : '');
     const tag = p.part ? 'part shot' : p.long ? 'stretch' : aimSpot ? 'moved' : p.goingFor === 'layup' ? 'lay up' : p.goingFor === 'green' ? 'green' : '';
     card.innerHTML = `
       <button class="aim-club" data-a="aimclub" aria-label="Club ${esc(p.club)}. Tap to choose another"><b>${esc(p.club)}</b><i>±${Math.round(p.radius)} m</i></button>
@@ -467,6 +486,7 @@ export async function holeView(root, { roundId, hole }) {
     if (!model?.length || !from) return;
     const i = info('aim-how', `<p>The circle is where the ball should finish, as big as your usual miss with that club: 80% of your shots land inside it, left or right and long or short, with outliers (tops, shanks) left out. It comes from your own shots with that club in every round on this phone; clubs with few shots lean on typical distances scaled to how far you hit your other clubs.</p>
       <p>The recommendation tries each club in a fan of directions and picks the spot with the fewest expected strokes to finish the hole, allowing for bunkers, water, trees and rough on the hole map and the live wind. Into the wind a shot plays about 2% longer per m/s (8 km/h); downwind about 1% shorter; a crosswind moves it sideways, so aim at the small ring.</p>
+      <p>Uphill and downhill: a shot to a spot above you plays 1 m longer for every metre it's higher; one below you plays about 0.8 m shorter per metre lower (↑ and ↓ on the card, and under the green and measure distances). Heights come with the hole maps (Courses › the course › Refresh hole maps), from Queensland LiDAR (© State of Queensland), so they're only there for courses in Queensland.</p>
       <p>Drag the circle to choose your own spot: the club and the circle's size follow its distance. <b>Auto</b> goes back to the recommendation.</p>
       <p>Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), asked for the course (not your position) every 10 minutes. Tap the wind line to update it. With no signal it uses the round's Wind choice (strength only).</p>`);
     const rows = model.filter((c) => from.lie === 'tee' || !/^(dr|driver|1w)$/i.test(c.club)).map((c) => `
@@ -516,6 +536,18 @@ export async function holeView(root, { roundId, hole }) {
     refreshWind();
     windTimer = setInterval(() => refreshWind(), REFRESH_MS);
   }
+  // A course with green slopes from before 0.18.0 has no heights for
+  // uphill/downhill yet: get them once, in the background.
+  if (needsTerrain(course)) {
+    backfillTerrain(course).then(async (r) => {
+      if (r !== 'fetched') return;
+      const t = course.terrain;
+      await db.update('courses', course.id, (c) => { c.terrain = t; });
+      aimAuto = null;
+      drawYardage();
+      drawAim();
+    }).catch(() => {});
+  }
 
   // ---------- live position + yardage ----------
   const unsub = gps.subscribe((fix, err) => {
@@ -557,7 +589,7 @@ export async function holeView(root, { roundId, hole }) {
     const b = h.back ? distance(fix, h.back) : null;
     el.innerHTML = `
       ${f != null ? `<div class="yd small"><span>${m(f)}</span><i>Front</i></div>` : ''}
-      <div class="yd"><span>${m(c)}</span><i>${h.green.estimated ? 'Green (approx.)' : 'Centre'}</i></div>
+      <div class="yd"><span>${m(c)}</span><i>${h.green.estimated ? 'Green (approx.)' : 'Centre'}</i>${playsLine(fix, h.green, 'yd-plays')}</div>
       ${b != null ? `<div class="yd small"><span>${m(b)}</span><i>Back</i></div>` : ''}
       <div class="yd-acc">±${Math.round(fix.accuracy)} m</div>`;
   }

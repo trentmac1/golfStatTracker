@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 20 Dec: shots on a hole can be renumbered from the shot sheet (a shot the tracker missed, or one marked late by hand); the other shots renumber around it.
 - 20 Dec: club and aim recommendation on the hole map (aim circle sized to Trent's miss, live wind, layups by expected strokes, draggable). Trent left the assumptions to Claude; they're in [aim.md](aim.md).
 - 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
 - 17 Dec: switching holes in a round (and in a past round's hole review) slides the way you moved; tapping a hole on the scorecard, or a hole preview on Home, opens it with a genie out of the tapped hole (the reverse genie of 0.15.1 was changed to this the same day).
@@ -30,6 +31,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.18.0 (20 Dec, PR open): reorder shots. Tapping a shot shows **Shot number** buttons (1 to n) above Club; tapping one moves the shot there and the rest shift. `reorderShots` (stats.js) stores `order` 1..n on every shot of the hole; `sortShots` keeps that order, and a shot without one (marked or synced afterwards) goes after the last ordered shot hit before it. The tee lie follows the first place (unless set by hand). `countChips` now uses `sortShots`, so chips follow the new order too. Checked in Chromium with a pretend hole; not yet on the course.
 
 - App 0.17.0 (20 Dec, PR open): club and aim. `aim.js` (club model from all rounds with Tukey outlier trimming, wind effect, `autoPlan` scoring each club and direction by expected strokes over the circle, `planTo` for a dragged spot), `wind.js` (Open-Meteo current wind for the course centre, `round.windLog`), hole screen circle + card + club sheet + on/off button, aims saved on the hole (`holes[n].aims`) to measure sideways misses later. Checked in Chromium with a pretend par 5, GPS and wind; not yet on the course. Details in [aim.md](aim.md).
 

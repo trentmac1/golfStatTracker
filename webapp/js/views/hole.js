@@ -2,7 +2,7 @@
 import * as db from '../db.js';
 import * as gps from '../gps.js';
 import { distance, bearing } from '../geo.js';
-import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
+import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
 import { session } from '../roundsession.js';
@@ -841,6 +841,8 @@ export async function holeView(root, { roundId, hole }) {
     sheet(`
       <h3 class="sheet-title">Shot ${s.index + 1}${s.dist ? ` · ${Math.round(s.dist)} m` : ''}</h3>
       ${s.result ? `<p class="sheet-sub">${esc(s.result)}</p>` : ''}
+      ${d.shots.length > 1 ? `<p class="sheet-label">Shot number</p>
+      <div class="chips nums">${d.shots.map((_, k) => `<button data-num="${k}" class="${k === s.index ? 'on' : ''}">${k + 1}</button>`).join('')}</div>` : ''}
       <p class="sheet-label">Club</p>
       <div class="chips clubs">${[...bag.filter((c) => c !== PUTTER), PUTTER].map((c) => `<button data-club="${esc(c)}" class="${raw.club === c ? 'on' : ''}${c === PUTTER ? ' putter' : ''}">${esc(c)}</button>`).join('')}</div>
       <p class="sheet-label">Lie</p>
@@ -863,7 +865,13 @@ export async function holeView(root, { roundId, hole }) {
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.club) {
+        if (b.dataset.num != null) {
+          const to = Number(b.dataset.num);
+          if (to === s.index) return;
+          close();
+          await renumberShot(id, to);
+          openShot(id);
+        } else if (b.dataset.club) {
           raw.club = raw.club === b.dataset.club ? null : b.dataset.club;
           await db.put('shots', raw);
           render();
@@ -909,6 +917,24 @@ export async function holeView(root, { roundId, hole }) {
         await save();
       });
     });
+  }
+
+  // Moves a shot to another number on this hole (a shot the tracker missed,
+  // or one marked late by hand); the hole's other shots renumber around it.
+  async function renumberShot(id, to) {
+    const oldFirst = firstShotId();
+    const changed = new Set(reorderShots(holeShots(), id, to));
+    const newFirst = shots.find((x) => x.id === firstShotId());
+    if (newFirst?.id !== oldFirst) {
+      // The tee shot follows the first place: the map's lie or none for the
+      // shot that left it, unless the player chose its lie.
+      const was = shots.find((x) => x.id === oldFirst);
+      if (was && was.lie === 'tee' && !was.lieByHand) { was.lie = null; delete was.lieAuto; applyAutoLie(was, ch(), false); changed.add(was); }
+      if (newFirst && applyAutoLie(newFirst, ch(), true)) changed.add(newFirst);
+    }
+    for (const x of changed) await db.put('shots', x);
+    render();
+    toast(`Now shot ${to + 1}; the others renumbered`);
   }
 
   function editScore() {

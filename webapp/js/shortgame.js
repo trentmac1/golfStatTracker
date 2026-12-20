@@ -9,7 +9,7 @@
 // corrected.
 import { distance, toLocal } from './geo.js';
 import { pointInPolygon } from './greens.js';
-import { greenRadius, holeFor as roundHole } from './stats.js';
+import { greenRadius, holeFor as roundHole, sortShots } from './stats.js';
 
 export const STROKE = {
   peak: 18, area: 10, pre: 8, durLo: 250, durHi: 1200, // a stroke: turn size, stillness before, length
@@ -144,6 +144,6 @@ export function planShortGame({ round, course, strokes, shots, holeAt, R = STROK
 // detector, a ? accepted, the beta, or Mark ball).
 export function countChips(course, hole, shots, R = STROKE) {
   const ch = roundHole(course, hole);
-  const mine = shots.filter((s) => s.hole === hole && s.lat != null).sort((a, b) => a.time - b.time).slice(1);
+  const mine = sortShots(shots.filter((s) => s.hole === hole && s.lat != null)).slice(1);
   return mine.filter((s) => { const g = greenPlace(ch, s); return g && !g.inside && g.edge <= R.nearGreenM; }).length;
 }

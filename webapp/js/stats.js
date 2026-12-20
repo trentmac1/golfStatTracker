@@ -76,9 +76,39 @@ export function emptyHoleStat() {
 
 // In the order they were hit: by time when both have one (shots from the
 // tracker arrive after the fact, between ones marked by hand), else by number.
+const byPlay = (a, b) => (a.time != null && b.time != null && a.time !== b.time ? a.time - b.time : 0)
+  || (a.seq ?? 0) - (b.seq ?? 0) || (a.time ?? 0) - (b.time ?? 0);
+
+// Shots the player put in order by hand (`order`, set by reorderShots) keep
+// that order. A shot without one, such as a tracker shot synced later or one
+// marked after the reorder, goes after the last ordered shot hit before it.
 export function sortShots(shots) {
-  return [...shots].sort((a, b) => (a.time != null && b.time != null && a.time !== b.time ? a.time - b.time : 0)
-    || (a.seq ?? 0) - (b.seq ?? 0) || (a.time ?? 0) - (b.time ?? 0));
+  const fixed = shots.filter((s) => s.order != null).sort((a, b) => a.order - b.order || byPlay(a, b));
+  const loose = shots.filter((s) => s.order == null).sort(byPlay);
+  if (!fixed.length) return loose;
+  const after = new Map(); // index in fixed (-1 = before all) -> loose shots
+  for (const s of loose) {
+    let k = -1;
+    fixed.forEach((f, i) => { if (byPlay(f, s) <= 0) k = i; });
+    after.set(k, [...(after.get(k) ?? []), s]);
+  }
+  const out = [...(after.get(-1) ?? [])];
+  fixed.forEach((f, i) => out.push(f, ...(after.get(i) ?? [])));
+  return out;
+}
+
+// Moves one shot of a hole to a new place (0 = the first shot) and numbers
+// every shot of the hole in the new order, so the others shift up or down.
+// Changes the shots in place and returns the ones whose `order` changed.
+export function reorderShots(holeShots, id, to) {
+  const list = sortShots(holeShots);
+  const from = list.findIndex((s) => s.id === id);
+  if (from < 0) return [];
+  const [s] = list.splice(from, 1);
+  list.splice(Math.max(0, Math.min(list.length, to)), 0, s);
+  const changed = [];
+  list.forEach((x, i) => { if (x.order !== i + 1) { x.order = i + 1; changed.push(x); } });
+  return changed;
 }
 
 // ---------- where approaches finished, relative to the green ----------

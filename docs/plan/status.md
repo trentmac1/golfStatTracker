@@ -7,6 +7,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 ## Decisions
 
 - 21 Dec: plays-like distances for uphill and downhill (1 m per metre up, 0.8 m per metre down), on the hole screen and in the aim circle ([aim.md](aim.md#uphill-and-downhill-21-dec-2026-app-0180)). Picked from a review of other golf apps' features (21 Dec) after the shortlist: strokes gained against your own level, a plain-words round summary and practice plan, Stableford/net and playing partners, automatic carry numbers, auto-advance holes, club dispersion charts, hole notes, sharing a round as a picture, a course game plan, putt break lines.
+- 20 Dec: shots on a hole can be renumbered from the shot sheet (a shot the tracker missed, or one marked late by hand); the other shots renumber around it.
 - 20 Dec: club and aim recommendation on the hole map (aim circle sized to Trent's miss, live wind, layups by expected strokes, draggable). Trent left the assumptions to Claude; they're in [aim.md](aim.md).
 - 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
 - 17 Dec: switching holes in a round (and in a past round's hole review) slides the way you moved; tapping a hole on the scorecard, or a hole preview on Home, opens it with a genie out of the tapped hole (the reverse genie of 0.15.1 was changed to this the same day).
@@ -31,6 +32,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.19.0 (21 Dec, PR open): reorder shots. Tapping a shot shows **Shot number** buttons (1 to n) above Club; tapping one moves the shot there and the rest shift. `reorderShots` (stats.js) stores `order` 1..n on every shot of the hole; `sortShots` keeps that order, and a shot without one (marked or synced afterwards) goes after the last ordered shot hit before it. The tee lie follows the first place (unless set by hand). `countChips` now uses `sortShots`, so chips follow the new order too. Checked in Chromium with a pretend hole; not yet on the course.
 
 - App 0.18.0 (21 Dec, PR open): uphill and downhill plays-like. `terrain.js` fetches one QldDem grid over the whole course with the hole maps (`course.terrain`, base64 16-bit decimetres; back-filled in the background for courses with green slopes); `elevationAdjust`/`playsLikeTo` in aim.js and a `height` function through `planTo`, `fullSpot` and `autoPlan`. Hole screen: *plays …* and ↑/↓ under the centre distance, on the measure card and the aim card. Checked in Chromium with a pretend hole climbing 12 m to the green; not checked against the real QldDem service (the sandbox can't reach it), though it's the same `exportImage` call the green slopes use, at up to 450 × 450 cells.
 

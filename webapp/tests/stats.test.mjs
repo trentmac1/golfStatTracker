@@ -207,3 +207,47 @@ test('deriveRound: approach spots for misses and greens hit, from the ball, the 
   assert.ok(r.approachSpots.find((x) => x.hole === 3).right > 0);
   assert.equal(r.approachHits, 4);
 });
+
+test('reordering shots: the moved shot takes the new number and the others shift', async () => {
+  const { sortShots, reorderShots } = await import('../js/stats.js');
+  const mk = (id, seq, time) => ({ id, seq, time, hole: 1 });
+  // Marked by hand: tee shot, then the third, then the forgotten second one.
+  const shots = [mk('a', 1, 100), mk('b', 2, 300), mk('c', 3, 500)];
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['a', 'b', 'c']);
+  const changed = reorderShots(shots, 'c', 1);
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['a', 'c', 'b']);
+  assert.deepEqual(changed.map((s) => s.id).sort(), ['a', 'b', 'c']);
+  // Moving back to the end and to the front.
+  reorderShots(shots, 'a', 2);
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['c', 'b', 'a']);
+  reorderShots(shots, 'a', 0);
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['a', 'c', 'b']);
+  // Out-of-range targets clamp; an unknown id changes nothing.
+  reorderShots(shots, 'a', 99);
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['c', 'b', 'a']);
+  assert.deepEqual(reorderShots(shots, 'zz', 0), []);
+});
+
+test('reordering shots: shots added later go after the last ordered shot hit before them', async () => {
+  const { sortShots, reorderShots } = await import('../js/stats.js');
+  const mk = (id, seq, time) => ({ id, seq, time, hole: 1 });
+  const shots = [mk('a', 1, 100), mk('b', 2, 300), mk('c', 3, 500)];
+  reorderShots(shots, 'c', 1);                  // a, c(500), b(300)
+  shots.push(mk('d', 4, 700));                  // marked by hand afterwards
+  shots.push(mk('t', 5, 200));                  // tracker shot synced later, hit after a
+  assert.deepEqual(sortShots(shots).map((s) => s.id), ['a', 't', 'c', 'b', 'd']);
+  // A deleted shot just closes the gap.
+  assert.deepEqual(sortShots(shots.filter((s) => s.id !== 'c')).map((s) => s.id), ['a', 't', 'b', 'd']);
+});
+
+test('reordering shots: the hole stats follow the new order', async () => {
+  const { deriveHole, reorderShots } = await import('../js/stats.js');
+  const shots = [
+    { id: 'a', seq: 1, time: 1, lat: -27.4, lon: 153.0 },
+    { id: 'b', seq: 2, time: 2, lat: -27.398, lon: 153.0 },
+    { id: 'c', seq: 3, time: 3, lat: -27.399, lon: 153.0 },
+  ];
+  reorderShots(shots, 'c', 1);
+  const d = deriveHole({ par: 4, green: { lat: -27.397, lon: 153.0 } }, {}, shots);
+  assert.deepEqual(d.shots.map((s) => [s.id, s.index]), [['a', 0], ['c', 1], ['b', 2]]);
+});

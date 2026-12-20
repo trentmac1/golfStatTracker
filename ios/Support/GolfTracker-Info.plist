@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>Golf Tracker</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Golf Tracker uses your location to mark your ball and measure shots.</string>
+    <!-- golftracker:// links from the widget open the app at Home or the hole in play. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.trentmac.golftracker</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>golftracker</string>
+            </array>
+        </dict>
+    </array>
+    <!-- Lets the web app's service worker run in the WKWebView, so it works offline on the course. -->
+    <key>WKAppBoundDomains</key>
+    <array>
+        <string>trentmac1.github.io</string>
+    </array>
+    <key>UIStatusBarStyle</key>
+    <string>UIStatusBarStyleDefault</string>
+</dict>
+</plist>

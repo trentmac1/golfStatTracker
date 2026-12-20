@@ -26,6 +26,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
 | Folder | What |
 |---|---|
 | `webapp/` | Offline-first PWA, plain HTML/CSS/JS ES modules, IndexedDB, no build step. Views in `js/views/`. |
+| `ios/` | Native wrapper with the home screen widget (xtool, Phase 7). See `ios/README.md`. |
 | `firmware/` | PlatformIO project, Seeed non-mbed (Adafruit Bluefruit) core. See `firmware/README.md`. |
 | `pi/course-server/` | Course sharing server for Trent's Raspberry Pi. Plain Node, no packages. |
 | `analysis/` | Python scripts for detector tuning, OSM extracts and service probes. |

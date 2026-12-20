@@ -1,4 +1,4 @@
-# Status (updated 17 Dec 2026)
+# Status (updated 21 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 21 Dec: Trent asked for a home screen widget: Start a round when no round is in play, else score to par with the total smaller beside it and a preview of the holes played, in the Settings colour theme. iPhone web apps can't have widgets, so it comes with the start of Phase 7: a native wrapper built with xtool (`ios/`). Waiting on Trent's pick between the wrapper and a Scriptable widget fed by the Pi (which would break the rounds-stay-on-the-phone rule).
 - 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
 - 17 Dec: switching holes in a round (and in a past round's hole review) slides the way you moved; tapping a hole on the scorecard, or a hole preview on Home, opens it with a genie out of the tapped hole (the reverse genie of 0.15.1 was changed to this the same day).
 - 17 Dec: animations across the app: trays slide up with a small bounce and always open at the top; bottom tabs slide the way the tab moved; a round's scorecard opens with a genie from the Scorecard button; selectors (Last 5 / Last 10 / All and the others) slide their highlight. All off when iOS Reduce Motion is on.
@@ -29,6 +30,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.17.0 + ios/ (21 Dec, PR open): home screen widget. `webapp/js/widget.js` builds the widget's data (`widgetSnapshot`: idle with the Home screen's course, or the round in play from the last 12 hours with to par, total, thru, current hole and every hole's score; theme colours read from the CSS variables) and posts it to the native wrapper's `golfWidget` handler after any save (`db.onChange`, new). Nothing happens in Safari or Bluefy. `ios/`: xtool package; `GolfTracker` app (WKWebView of the GitHub Pages app, App-Bound Domains for the service worker, `golftracker://` links), `GolfWidget` (WidgetKit small and medium), `GolfShared` (snapshot, app group worked out from the bundle ID because xtool renames it). Not compiled here (no iOS SDK); first build is Trent's `xtool dev`. No Bluetooth in the wrapper yet.
 
 - App 0.16.1 (18 Dec, PR open): tracker storage cleared again. Trent found the tracker stopped clearing itself and filled up mid-round after 0.13.0. The start-of-round copy-and-clear ran once per connection, alongside the round session's own sync, and with firmware 0.8.0's checked erase a single refusal (a record saved after the phone checked) left it until the next reconnect. Now: the clear runs inside the session's sync pass (never alongside a sync), waits for a fresh status before the checked erase and retries a refused erase up to three times; a failed clear is tried again after the next sync 30 s on, without reconnecting; the session syncs every minute while connected (not only on a swing or press); and if storage passes 70% (or is full) during a round on firmware 0.8.0+, it's copied and cleared then (`storageNearlyFull`, `clearTrackerNow`; the new log joins the round's `trackerLogs`). New rounds start with `trackerLogs: []` (no scan of every capture); *Delete exported data* keeps the log last seen on the tracker (`trackerLogId` setting); ack writes time out. Not reproduced on the real tracker here: checked with the pretend tracker (refused erases, full storage mid-round). Sleep: a round finished while the tracker wasn't connected left the tracker in its locked round (recording, can't sleep for 2 hours, button can't end it); now the app ends it when the tracker next connects with no tracker round in play (`strandedRound`, roundsession.js).
 
@@ -108,6 +111,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: pick how the widget gets the score (card in the widget thread). If the wrapper: set up xtool (ios/README.md), `xtool dev`, send build errors back; then score a few holes by hand in the wrapper and check the widget (small and medium, a light and a dark theme, Start a round after finishing). Next Phase 7 step: `NativeTransport` (CoreBluetooth) so tracker rounds can move from Bluefy to the wrapper.
 - Trent (17 Dec fixes): flash firmware 0.8.0 and pair the tracker (press its button, connect, tap Pair); update the Pi (`git pull && sudo systemctl restart golf-courses`); then run the on-course checklist from the 17 Dec handover. Keep the 0.7.1 UF2 in case pairing doesn't work in Bluefy.
 - Check after the Pi update: whether Tailscale Funnel adds X-Forwarded-For. If not, every player shares one 120-an-hour budget; raise `WRITES_PER_HOUR` if Update courses starts saying "Too many updates".
 - Not done from the review: one query per round on the Stats, Home and Rounds screens (fine at this size).

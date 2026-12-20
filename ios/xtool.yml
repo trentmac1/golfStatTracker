@@ -1,0 +1,10 @@
+version: 1
+bundleID: com.trentmac.golftracker
+product: GolfTracker
+infoPath: Support/GolfTracker-Info.plist
+entitlementsPath: Support/GolfTracker.entitlements
+iconPath: Support/AppIcon.png
+extensions:
+  - product: GolfWidget
+    infoPath: Support/GolfWidget-Info.plist
+    entitlementsPath: Support/GolfWidget.entitlements

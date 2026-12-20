@@ -20,6 +20,7 @@ import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet, titled, init
 import { countText } from './merge.js';
 import { enterView, placeTabInk } from './motion.js';
 import { applyTheme, themeOptions, DEFAULT_THEME, THEME_KEY } from './theme.js';
+import { startWidget } from './widget.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
 
@@ -359,5 +360,7 @@ async function setupUpdates() {
   // rounds finished before their last sync catch up when the tracker connects (M4).
   resumeLatest().catch((e) => console.warn('round session', e));
   watchPending();
+  // Home screen widget (native wrapper only; nothing in Safari or Bluefy).
+  startWidget();
   if ('serviceWorker' in navigator && location.protocol === 'https:') setupUpdates();
 })();

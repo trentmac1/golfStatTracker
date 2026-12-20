@@ -38,3 +38,12 @@ Repo layout: add `/ios` (the SwiftPM package created by `xtool new`) beside `/we
 ## Done when
 
 A full round is played with the phone locked in the bag, the tracker syncs in the background without Bluefy, and the stats match what the web app produces from the same data.
+
+## Home screen widget (21 Dec 2026)
+
+Trent asked for a home screen widget showing Start a round, or the round's score to par with the total and the holes so far, in the app's colour theme. Web apps can't have widgets on iPhone, so the wrapper was started for it (see [ios/README.md](../../ios/README.md)), with two changes to the approach above:
+
+- The wrapper loads the hosted app (GitHub Pages) instead of a bundled copy, so it updates with every deploy without reinstalling, and stays a secure context for GPS. `WKAppBoundDomains` lets its service worker cache it for offline use. A bundled copy (custom scheme) can still come later.
+- The widget's data goes from the web app (`webapp/js/widget.js`) through a `golfWidget` script message handler into the app group's UserDefaults; the widget never reads IndexedDB.
+
+Bluetooth (`NativeTransport`) isn't in it yet, so tracker rounds stay in Bluefy for now.

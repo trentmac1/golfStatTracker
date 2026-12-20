@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Shared by the app and the widget. xtool renames it for your team when
+         signing; GolfShared/WidgetStore.swift works the real name out at run time. -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.com.trentmac.golftracker</string>
+    </array>
+</dict>
+</plist>

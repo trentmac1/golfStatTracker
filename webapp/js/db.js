@@ -137,8 +137,17 @@ export const get = (store, id) => tx(store, 'readonly', (t) => req2p(t.objectSto
 export const all = (store) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).getAll())).then((list) => { list.forEach((v) => remember(store, v)); return list; });
 export const put = (store, value) => (MERGED.has(store) && value?.id != null
   ? putMerged(store, value)
-  : tx(store, 'readwrite', (t) => req2p(t.objectStore(store).put(value))));
-export const del = (store, id) => tx(store, 'readwrite', (t) => req2p(t.objectStore(store).delete(id)));
+  : tx(store, 'readwrite', (t) => req2p(t.objectStore(store).put(value)))).then((v) => changed(store, v));
+export const del = (store, id) => tx(store, 'readwrite', (t) => req2p(t.objectStore(store).delete(id))).then((v) => changed(store, v));
+
+// Told after a record is saved or deleted (the home screen widget listens
+// for rounds). A listener's error never affects the save.
+const listeners = new Set();
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function changed(store, v) {
+  for (const fn of listeners) { try { fn(store); } catch { /* not the save's problem */ } }
+  return v;
+}
 export const byIndex = (store, index, key) =>
   tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAll(key))).then((list) => { list.forEach((v) => remember(store, v)); return list; });
 export const keysByIndex = (store, index, key) =>
@@ -170,7 +179,7 @@ export function update(store, id, fn) {
       os.put(saved);
       resolve();
     };
-  })).then(() => (saved ? remember(store, saved) : saved));
+  })).then(() => changed(store, saved ? remember(store, saved) : saved));
 }
 
 export const shotsForRound = (roundId) => byIndex('shots', 'roundId', roundId);

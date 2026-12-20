@@ -12,6 +12,10 @@
 // - Wind (wind.js) changes how far a shot plays (into the wind: +2.2% per
 //   m/s, downwind: −1.1% per m/s) and pushes it sideways (1.3% of the
 //   distance per m/s of crosswind), so the aim point sits upwind of the circle.
+// - Uphill and downhill (ground heights from terrain.js): a shot to a spot
+//   higher than the player plays 1 m longer per metre of rise; one to a
+//   lower spot plays 0.8 m shorter per metre of drop (the ball lands at a
+//   shallower angle, so it gains a little less than it loses uphill).
 // - With no spot chosen, every club in the bag is tried at its full
 //   distance in a fan of directions, plus going for the green when it's in
 //   reach; each is scored by the expected strokes to hole out from 19 points
@@ -42,6 +46,12 @@ export const LIE_REACH = { tee: 1, fairway: 1, rough: 0.93, bunker: 0.85, recove
 export const HEAD_PER_MS = 0.022;   // into the wind plays 2.2% longer per m/s
 export const TAIL_PER_MS = 0.011;   // downwind plays 1.1% shorter per m/s
 export const DRIFT_PER_MS = 0.013;  // crosswind moves the ball 1.3% of the distance per m/s
+
+// Elevation rules of thumb (TrackMan's "1 to 1": a yard per yard of rise or
+// drop; a little less going down).
+export const UP_PER_M = 1.0;    // plays 1 m longer per metre the target is above you
+export const DOWN_PER_M = 0.8;  // plays 0.8 m shorter per metre it's below you
+export const MAX_RISE_M = 40;   // anything bigger is bad data
 
 const MISS_Q = 0.8;  // the circle covers this share of the (non-outlier) misses
 const PRIOR_N = 4;   // shots' worth of weight on the typical miss for a club
@@ -201,6 +211,28 @@ export function windEffect(deg, wind, dist) {
   return { along, cross, factor, drift: DRIFT_PER_MS * cross * dist, speed };
 }
 
+// ---------- uphill and downhill ----------
+// Metres to add to a shot's distance for a rise (target above the player,
+// positive) or a drop (negative).
+export function elevationAdjust(rise) {
+  if (!Number.isFinite(rise)) return 0;
+  const r = Math.max(-MAX_RISE_M, Math.min(MAX_RISE_M, rise));
+  return r >= 0 ? UP_PER_M * r : DOWN_PER_M * r;
+}
+
+// How far a shot from `origin` to `spot` plays, with the ground heights from
+// `height` (p -> metres or null, from terrain.js) and the wind. Lie is not
+// included: it changes the club, not the distance.
+// { dist, rise (m, null when unknown), elev (m added), wind, playsLike }
+export function playsLikeTo({ origin, spot, wind = null, height = null }) {
+  const dist = distance(origin, spot);
+  const h0 = height?.(origin), h1 = height?.(spot);
+  const rise = h0 != null && h1 != null ? h1 - h0 : null;
+  const elev = elevationAdjust(rise);
+  const w = windEffect(bearing(origin, spot), wind, dist);
+  return { dist, rise, elev, wind: w, playsLike: Math.max(0, dist + elev) * w.factor };
+}
+
 // ---------- choosing ----------
 const allowed = (model, lie) => model.filter((c) => lie === 'tee' || !isDriver(c.club));
 
@@ -221,27 +253,42 @@ export function radiusFor(c, playsLike, windSpeed = 0) {
 }
 
 // The plan for a ball finishing at `spot`: club, plays-like distance,
-// circle and where to aim. `club` forces a club (picked by hand).
-export function planTo({ origin, spot, model, wind = null, lie = 'fairway', club = null }) {
+// circle and where to aim. `club` forces a club (picked by hand). `height`
+// (p -> ground height in metres, or null) brings in uphill and downhill.
+export function planTo({ origin, spot, model, wind = null, lie = 'fairway', club = null, height = null }) {
   if (!origin || !spot || !model?.length) return null;
-  const dist = distance(origin, spot);
   const deg = bearing(origin, spot);
-  const w = windEffect(deg, wind, dist);
+  const { dist, rise, elev, wind: w, playsLike: pl } = playsLikeTo({ origin, spot, wind, height });
   const reach = LIE_REACH[lie] ?? 1;
-  const playsLike = (dist * w.factor) / reach;
+  const playsLike = pl / reach;
   const c = (club && model.find((x) => x.club === club)) || clubFor(model, playsLike, lie);
   if (!c) return null;
   return {
     origin, spot, aim: sideways(spot, deg, -w.drift), club: c.club, clubDist: c.dist,
-    dist, playsLike, bearing: deg, radius: radiusFor(c, playsLike, w.speed), wind: w,
+    dist, playsLike, bearing: deg, radius: radiusFor(c, playsLike, w.speed), wind: w, rise, elev,
     part: playsLike < c.dist * 0.88, long: playsLike > c.dist + 5, lie,
   };
 }
 
-// Where to finish a club hit at full distance on bearing `deg` (wind and lie allowed for).
-export function fullSpot(origin, c, deg, wind, lie = 'fairway') {
+// Where to finish a club hit at full distance on bearing `deg` (wind, lie
+// and, with `height`, the slope allowed for). Uphill and downhill depend on
+// where the ball lands, so it's found in a few steps.
+export function fullSpot(origin, c, deg, wind, lie = 'fairway', height = null) {
   const f = windEffect(deg, wind, c.dist).factor;
-  return dest(origin, deg, (c.dist * (LIE_REACH[lie] ?? 1)) / f);
+  const flat = (c.dist * (LIE_REACH[lie] ?? 1)) / f;
+  let spot = dest(origin, deg, flat);
+  const h0 = height?.(origin);
+  if (h0 == null) return spot;
+  for (let k = 0; k < 4; k++) {
+    const h1 = height(spot);
+    if (h1 == null) break;
+    const d = Math.max(flat * 0.5, flat - elevationAdjust(h1 - h0));
+    const next = dest(origin, deg, d);
+    const moved = distance(next, spot);
+    spot = next;
+    if (moved < 0.5) break;
+  }
+  return spot;
 }
 
 // What a ball at p is lying in, from the hole map, for the cost of a plan.
@@ -294,7 +341,7 @@ export function circleCost(spot, radius, surf) {
 // The recommended plan from `origin`, or null when there's nothing to aim at.
 // Each plan comes back with `cost` (expected strokes to hole out after it)
 // and `goingFor` ('green' or 'layup').
-export function autoPlan({ origin, courseHole, model, wind = null, lie = 'fairway' }) {
+export function autoPlan({ origin, courseHole, model, wind = null, lie = 'fairway', height = null }) {
   const g = courseHole?.green;
   if (!origin || !g || !model?.length) return null;
   const surf = surfaces(courseHole, origin);
@@ -303,14 +350,14 @@ export function autoPlan({ origin, courseHole, model, wind = null, lie = 'fairwa
   const clubs = allowed(model, lie);
   if (!clubs.length) return null;
   const plans = [];
-  const toGreen = planTo({ origin, spot: g, model, wind, lie });
+  const toGreen = planTo({ origin, spot: g, model, wind, lie, height });
   const longest = Math.max(...clubs.map((c) => c.dist));
   if (toGreen && toGreen.playsLike <= longest + 5) plans.push({ ...toGreen, goingFor: 'green', turn: 0 });
   for (const c of clubs) {
     for (let a = -36; a <= 36; a += 4) {
-      const spot = fullSpot(origin, c, base + a, wind, lie);
+      const spot = fullSpot(origin, c, base + a, wind, lie, height);
       if (distance(origin, spot) > D - 10) continue; // at or past the green: the green plan covers it
-      const p = planTo({ origin, spot, model, wind, lie, club: c.club });
+      const p = planTo({ origin, spot, model, wind, lie, club: c.club, height });
       if (p) plans.push({ ...p, goingFor: 'layup', turn: Math.abs(a) });
     }
   }

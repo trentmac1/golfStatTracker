@@ -1,4 +1,4 @@
-# Status (updated 20 Dec 2026)
+# Status (updated 21 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 21 Dec: plays-like distances for uphill and downhill (1 m per metre up, 0.8 m per metre down), on the hole screen and in the aim circle ([aim.md](aim.md#uphill-and-downhill-21-dec-2026-app-0180)). Picked from a review of other golf apps' features (21 Dec) after the shortlist: strokes gained against your own level, a plain-words round summary and practice plan, Stableford/net and playing partners, automatic carry numbers, auto-advance holes, club dispersion charts, hole notes, sharing a round as a picture, a course game plan, putt break lines.
 - 20 Dec: shots on a hole can be renumbered from the shot sheet (a shot the tracker missed, or one marked late by hand); the other shots renumber around it.
 - 20 Dec: club and aim recommendation on the hole map (aim circle sized to Trent's miss, live wind, layups by expected strokes, draggable). Trent left the assumptions to Claude; they're in [aim.md](aim.md).
 - 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
@@ -32,7 +33,9 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Built (on main)
 
-- App 0.18.0 (20 Dec, PR open): reorder shots. Tapping a shot shows **Shot number** buttons (1 to n) above Club; tapping one moves the shot there and the rest shift. `reorderShots` (stats.js) stores `order` 1..n on every shot of the hole; `sortShots` keeps that order, and a shot without one (marked or synced afterwards) goes after the last ordered shot hit before it. The tee lie follows the first place (unless set by hand). `countChips` now uses `sortShots`, so chips follow the new order too. Checked in Chromium with a pretend hole; not yet on the course.
+- App 0.19.0 (21 Dec, PR open): reorder shots. Tapping a shot shows **Shot number** buttons (1 to n) above Club; tapping one moves the shot there and the rest shift. `reorderShots` (stats.js) stores `order` 1..n on every shot of the hole; `sortShots` keeps that order, and a shot without one (marked or synced afterwards) goes after the last ordered shot hit before it. The tee lie follows the first place (unless set by hand). `countChips` now uses `sortShots`, so chips follow the new order too. Checked in Chromium with a pretend hole; not yet on the course.
+
+- App 0.18.0 (21 Dec, PR open): uphill and downhill plays-like. `terrain.js` fetches one QldDem grid over the whole course with the hole maps (`course.terrain`, base64 16-bit decimetres; back-filled in the background for courses with green slopes); `elevationAdjust`/`playsLikeTo` in aim.js and a `height` function through `planTo`, `fullSpot` and `autoPlan`. Hole screen: *plays …* and ↑/↓ under the centre distance, on the measure card and the aim card. Checked in Chromium with a pretend hole climbing 12 m to the green; not checked against the real QldDem service (the sandbox can't reach it), though it's the same `exportImage` call the green slopes use, at up to 450 × 450 cells.
 
 - App 0.17.0 (20 Dec, PR open): club and aim. `aim.js` (club model from all rounds with Tukey outlier trimming, wind effect, `autoPlan` scoring each club and direction by expected strokes over the circle, `planTo` for a dragged spot), `wind.js` (Open-Meteo current wind for the course centre, `round.windLog`), hole screen circle + card + club sheet + on/off button, aims saved on the hole (`holes[n].aims`) to measure sideways misses later. Checked in Chromium with a pretend par 5, GPS and wind; not yet on the course. Details in [aim.md](aim.md).
 
@@ -114,6 +117,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: after 0.18.0, open a hole at Ashgrove with signal (or Refresh hole maps) and check *plays …* and ↑/↓ on a hole you know is up or downhill.
 - Trent: try the aim circle (0.17.0) at the range or on the course: checklist in the handover. Then Claude: compare circle sizes with where shots finished (`aims` vs shots).
 - Trent (17 Dec fixes): flash firmware 0.8.0 and pair the tracker (press its button, connect, tap Pair); update the Pi (`git pull && sudo systemctl restart golf-courses`); then run the on-course checklist from the 17 Dec handover. Keep the 0.7.1 UF2 in case pairing doesn't work in Bluefy.
 - Check after the Pi update: whether Tailscale Funnel adds X-Forwarded-For. If not, every player shares one 120-an-hour budget; raise `WRITES_PER_HOUR` if Update courses starts saying "Too many updates".

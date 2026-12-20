@@ -18,7 +18,17 @@ Trent asked (20 Dec) for a club and aim recommendation on the round screen: an a
 - **Wind**: Open-Meteo's current 10 m wind and gusts for the course centre (not the phone's position), every 10 minutes while the hole screen is open, saved on the round as `windLog` (in backups, not on the course server). Gusts count 30%. Into the wind +2.2% per m/s, downwind −1.1% per m/s, crosswind drift 1.3% of the distance per m/s (rules of thumb: about 1% per mph into, ½% per mph down). Readings older than 90 minutes aren't used; with none, the round's *Wind* choice gives a strength (calm 0, light 3, breezy 6, strong 10 m/s) with no direction, which only grows the circle.
 - **Lie**: from the hole map; distance from the rough ×0.93, bunker ×0.85, trees ×0.8. Driver only from the tee.
 - **Choosing**: every club at full distance in directions 36° either side of the green (4° steps), plus going for the green when the longest club reaches it (within 5 m). Each is scored by expected strokes to hole out (Broadie's baseline in `sg.js`) averaged over 19 points spread over its circle: fairway, rough, bunker, trees ("recovery"), water (penalty + rough), green (putts). Points more than 40 m off the line of play count as trees. On holes with no fairway mapped, a 30 m strip along the line counts as fairway. The lowest wins, with a tiny nudge towards straighter lines.
-- Not used: temperature, elevation change, the pin (distances are to the green centre), out of bounds (not on the map), other holes' fairways.
+- Not used: temperature, the pin (distances are to the green centre), out of bounds (not on the map), other holes' fairways.
+
+## Uphill and downhill (21 Dec 2026, app 0.18.0)
+
+Trent asked (21 Dec) for plays-like distances for uphill and downhill, used by the aim circle too.
+
+- **Heights**: one grid of QldDem (the bare-ground LiDAR the green slopes use) over the whole course: every tee, green, front/back, line of play and mapped fairway, tee, bunker and water, plus 60 m, at 4 m a cell or coarser so it's at most 450 × 450 cells (one `exportImage` request). Saved as `course.terrain` (whole decimetres packed in a base64 string of 16-bit numbers, ~0.5 MB for a big course). In backups; never sent to the course server. Fetched with Get/Refresh hole maps when the green slopes worked (so Queensland), kept on later refreshes while it still covers the course. Courses with green slopes but no terrain (from before 0.18.0) get it once per app session in the background when a hole opens.
+- **Maths** (Claude's assumption): TrackMan's "1 to 1" rule. Target above you: +1 m per metre of rise. Below you: −0.8 m per metre of drop (going down, the ball lands at a shallower angle, so it gains a little less than it loses uphill; Blue Tees and others say the full drop is too much). Rises over 40 m are capped (bad data). Plays like = (distance + elevation) × wind factor, then ÷ lie reach for the club.
+- **Where**: under the centre distance (*plays 162* and *↑12 m*; shown when the plays-like distance is 2 m+ off or the rise or drop 1 m+), on the measure card (to the point and on to the green) and on the aim card. The aim circle chooses the club for the plays-like distance; a full club's spot is found in a few steps (where it lands sets the rise), so downhill tee shots go further and uphill ones shorter.
+- Not allowed for: the player's own height above the ground (the same everywhere), the ball's lie on a slope (stance), and GPS height (too rough; the map height under the GPS position is used).
+- Code: `webapp/js/terrain.js` (fetch, pack, `heightOf`), `elevationAdjust`/`playsLikeTo` in `aim.js`, `height` passed to `planTo`/`fullSpot`/`autoPlan`. Tests: `tests/terrain.test.mjs`.
 
 ## Code
 
@@ -30,4 +40,4 @@ Trent asked (20 Dec) for a club and aim recommendation on the round screen: an a
 
 - After a few rounds with it on, check the circle sizes against where shots finish and tune `MISS_Q` and the priors.
 - Possible: fill the shot's club from the aim's club when the player doesn't set one (asked first: it would change club distances).
-- Possible: temperature and elevation in "plays like".
+- Possible: temperature in "plays like".

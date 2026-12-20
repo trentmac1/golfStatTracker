@@ -1,7 +1,7 @@
 // Hole view: map, Mark ball, On green, shot list and the hole's stats.
 import * as db from '../db.js';
 import * as gps from '../gps.js';
-import { distance } from '../geo.js';
+import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
@@ -14,6 +14,8 @@ import { $, esc, m, signed, toast, vibrate, sheet, confirmSheet, info } from '..
 import { markEdited } from '../coursemerge.js';
 import { mountPuttTray, traySummary } from './putttray.js';
 import { keepTrayInStep, greenCentre } from '../puttline.js';
+import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, dest } from '../aim.js';
+import { windForRound, needsRefresh, fetchWind, logWind, compass, kmh, REFRESH_MS } from '../wind.js';
 
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
 const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
@@ -66,10 +68,12 @@ export async function holeView(root, { roundId, hole }) {
       <button class="map-btn" data-a="locate" aria-label="Show my position">◎</button>
       <button class="map-btn fourth" data-a="greenview" aria-label="Green preview"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><ellipse cx="12" cy="16" rx="9" ry="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 16V3l6 3-6 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
       <button class="map-btn third" data-a="rotate" aria-label="Map faces the hole" aria-pressed="true" hidden><span class="compass-n">N</span></button>
+      <button class="map-btn fifth" data-a="aim" aria-label="Club and aim" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg></button>
       <button class="map-btn second" data-a="fullscreen" aria-label="Full-screen map" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="map-hint" id="mapHint" hidden></div>
       <div class="crosshair" id="editCross" aria-hidden="true" hidden></div>
       <button class="map-chip" data-a="markedit" id="markChip" hidden></button>
+      <div class="aim-card" id="aimCard" hidden></div>
       <div class="measure-card" id="measure" hidden></div>
       <div class="measure-tip" id="measureTip">Tap the map to measure</div>
     </div>
@@ -95,20 +99,34 @@ export async function holeView(root, { roundId, hole }) {
   let fittedToFix = false;
   let measure = null; // a tapped point: distance to it and on to the green
   let measureLayer = null;
+  // Club and aim: the recommended (or dragged) circle from where the player is.
+  let aimLayer = null;
+  let model = null;        // the player's clubs: distance and miss (aim.js)
+  let aimSpot = null;      // where the player dragged the circle (null: recommended)
+  let aimClub = null;      // a club picked by hand
+  let aimSetAt = null;     // where the player was when they moved it
+  let aimPlan = null;
+  let aimAuto = null;      // the last recommendation, kept while the player stands still
+  let aimDragging = false;
+  let aimSavedAt = 0;
+  let wind = windForRound(round);
+  let windTimer = null;
   let editing = false;      // marking the tee and green mid-round
   let fullBeforeEdit = false;
 
   let autoRotate = await db.getSetting('mapRotate', true);
+  let aimOn = await db.getSetting('aimOn', true);
   let lastFrom = null;      // where the view was last aimed from
   let userMovedAt = 0;      // last time the player panned the map by hand
 
   if (hasMap()) {
     map = createMap($('#map', root), course.centre ?? DEFAULT_CENTRE, 17, { rotate: true });
     map.on('dragstart', () => { userMovedAt = Date.now(); });
-    map.on('rotate', drawCompass);
+    map.on('rotate', () => { drawCompass(); drawAimCard(); });
     if (canRotate()) $('[data-a="rotate"]', root).hidden = false;
     layer = window.L.layerGroup().addTo(map);
     measureLayer = window.L.layerGroup().addTo(map);
+    aimLayer = window.L.layerGroup().addTo(map);
     map.on('click', onMapTap);
   } else {
     $('#map', root).innerHTML = `<p class="map-off">Map unavailable offline until the app has loaded once with signal. Marking still works.</p>`;
@@ -181,8 +199,18 @@ export async function holeView(root, { roundId, hole }) {
     if (!from || !g) return false;
     if (!force && Date.now() - userMovedAt < 30000) return false; // don't fight a manual pan
     lastFrom = from;
-    if (autoRotate && canRotate()) frame(map, from, g);
-    else { northUp(map); fit(map, [from, g, ...derived().shots.map((s) => s.start)]); }
+    // With the aim circle up, a long hole is framed out to just past the
+    // circle (still facing the green), so the circle is big enough to see
+    // and drag; the card at the bottom gets room.
+    let to = g;
+    if (aimOn && !aimDragging) drawAim();
+    const plan = aimPlan && distance(aimPlan.origin, from) < 10 ? aimPlan : null;
+    if (plan) {
+      const reach = distance(from, plan.spot) + plan.radius + 20;
+      if (reach < distance(from, g)) to = dest(from, bearing(from, g), reach);
+    }
+    if (autoRotate && canRotate()) frame(map, from, to, plan ? { padBottom: 92 } : {});
+    else { northUp(map); fit(map, [from, plan ? plan.spot : g, ...derived().shots.map((s) => s.start)]); }
     return true;
   }
 
@@ -214,6 +242,7 @@ export async function holeView(root, { roundId, hole }) {
       measure = { lat: e.latlng.lat, lon: e.latlng.lng };
       vibrate(10);
       drawMeasure();
+      showAimCard();
       return;
     }
     const s = shots.find((x) => x.id === targetFor);
@@ -294,6 +323,200 @@ export async function holeView(root, { roundId, hole }) {
       <button class="mc-close" data-a="clearmeasure" aria-label="Clear measure point">×</button>`;
   }
 
+  // ---------- club and aim ----------
+  // A circle as big as the player's usual miss with the recommended club,
+  // where they should finish; a line to the aim point (upwind of the circle
+  // in a crosswind). Drag the circle to choose another spot: the club and
+  // the circle's size follow the distance. Logic in aim.js.
+  function aimFrom() {
+    const fix = gps.latest();
+    const h = ch();
+    if (!h.green) return null;
+    const ds = derived().shots;
+    if (fix && distance(fix, h.green) < 700) {
+      const onTee = !ds.length && (!h.tee || distance(fix, h.tee) < 40);
+      let lie = onTee ? 'tee' : surfaces(h, fix).lie(fix);
+      if (lie === 'water') lie = 'rough';
+      return { p: { lat: fix.lat, lon: fix.lon }, lie, live: true };
+    }
+    // No position on this hole yet: plan the tee shot from the tee.
+    if (!ds.length && h.tee) return { p: h.tee, lie: 'tee', live: false };
+    return null;
+  }
+
+  function currentPlan(from) {
+    const base = { origin: from.p, model, wind, lie: from.lie };
+    const g = ch().green;
+    if (aimSpot) return planTo({ ...base, spot: aimSpot, club: aimClub });
+    if (aimClub) {
+      const c = model.find((x) => x.club === aimClub);
+      if (c) {
+        const full = fullSpot(from.p, c, bearing(from.p, g), wind, from.lie);
+        return planTo({ ...base, spot: distance(from.p, full) >= distance(from.p, g) ? g : full, club: aimClub });
+      }
+    }
+    const a = aimAuto;
+    if (!a || distance(a.p, from.p) > 3 || a.lie !== from.lie || a.wind !== wind || a.model !== model || a.green !== g) {
+      aimAuto = { p: from.p, lie: from.lie, wind, model, green: g, plan: autoPlan({ ...base, courseHole: ch() }) };
+    }
+    return aimAuto.plan;
+  }
+
+  let aimShapes = null;
+  function drawAim() {
+    const btn = $('[data-a="aim"]', root);
+    btn.classList.toggle('on', aimOn);
+    btn.setAttribute('aria-pressed', String(aimOn));
+    if (!map) return;
+    aimLayer.clearLayers();
+    aimShapes = null;
+    aimPlan = null;
+    const from = aimOn && !editing && model?.length ? aimFrom() : null;
+    if (from && (aimSpot || aimClub) && aimSetAt && distance(from.p, aimSetAt) > 25) {
+      aimSpot = null; aimClub = null; aimSetAt = null; // walked to the next shot: back to the recommendation
+    }
+    if (from && from.lie !== 'green') aimPlan = currentPlan(from);
+    if (!aimPlan) { showAimCard(); return; }
+    const p = aimPlan;
+    aimShapes = {
+      circle: circle(p.spot, p.radius, 'aim-circle').addTo(aimLayer),
+      line: line([p.origin, p.aim], 'aim-line').addTo(aimLayer),
+      drift: line([p.aim, p.spot], 'aim-drift').addTo(aimLayer),
+      point: pin(p.aim, 'aim-point', '<span></span>', { interactive: false }).addTo(aimLayer),
+      handle: pin(p.spot, 'aim-handle', `<i></i><span>${esc(p.club)}</span>`, { draggable: true, title: 'Aim circle (drag to move)' })
+        .on('dragstart', () => { aimDragging = true; })
+        .on('drag', (e) => { const q = e.target.getLatLng(); moveAim({ lat: q.lat, lon: q.lng }); })
+        .on('dragend', () => { aimDragging = false; vibrate(10); drawAim(); saveAim('moved'); })
+        .addTo(aimLayer),
+    };
+    placeAimShapes();
+    drawAimCard();
+  }
+
+  // Move the drawn circle without redrawing the layer (the handle is being dragged).
+  function moveAim(spot) {
+    const from = aimFrom();
+    if (!from) return;
+    aimSpot = spot; aimClub = null; aimSetAt = from.p;
+    const p = planTo({ origin: from.p, spot, model, wind, lie: from.lie });
+    if (!p) return;
+    const changed = aimPlan?.club !== p.club;
+    aimPlan = p;
+    placeAimShapes();
+    drawAimCard();
+    if (changed) vibrate(8);
+  }
+
+  function placeAimShapes() {
+    const p = aimPlan, s = aimShapes;
+    if (!p || !s) return;
+    s.circle.setLatLng(ll(p.spot)).setRadius(p.radius);
+    s.line.setLatLngs([ll(p.origin), ll(p.aim)]);
+    const offset = distance(p.aim, p.spot) > 1.5;
+    s.drift.setLatLngs(offset ? [ll(p.aim), ll(p.spot)] : []);
+    s.point.setLatLng(ll(p.aim)).setOpacity(offset ? 1 : 0);
+    const label = s.handle.getElement?.()?.querySelector('span');
+    if (label) label.textContent = p.club;
+  }
+
+  function showAimCard() {
+    const card = $('#aimCard', root);
+    if (card) card.hidden = !aimPlan || !!measure || editing;
+  }
+
+  function windText(p) {
+    if (!wind) return '<button class="aim-wind" data-a="aimwind">No wind reading · tap to get it</button>';
+    const w = p.wind;
+    if (wind.from == null) return `<button class="aim-wind" data-a="aimwind">Wind ${kmh(wind.speed)} km/h (from the round's conditions) · no direction</button>`;
+    const turn = (wind.from + 180 + (map?.getBearing?.() ?? 0)) % 360;
+    const arrow = `<svg class="aim-arrow" viewBox="0 0 20 20" width="18" height="18" style="transform:rotate(${turn.toFixed(0)}deg)" aria-hidden="true"><path d="M10 2l5 8h-3.5v8h-3v-8H5z" fill="currentColor"/></svg>`;
+    const parts = [];
+    if (Math.abs(w.along) >= 1) parts.push(w.along < 0 ? 'into you' : 'helping');
+    if (Math.abs(w.cross) >= 1) parts.push(`from the ${w.cross > 0 ? 'left' : 'right'}`);
+    const aimNote = Math.abs(w.drift) >= 1.5 ? ` · aim ${Math.round(Math.abs(w.drift))} m ${w.drift > 0 ? 'left' : 'right'}` : '';
+    return `<button class="aim-wind" data-a="aimwind" aria-label="Wind ${kmh(wind.speed)} km/h from the ${compass(wind.from)}. Tap to update">${arrow}${kmh(wind.speed)} km/h${parts.length ? ` ${parts.join(', ')}` : ''}${aimNote}</button>`;
+  }
+
+  function drawAimCard() {
+    const card = $('#aimCard', root);
+    const p = aimPlan;
+    if (!card || !p) { showAimCard(); return; }
+    const plays = Math.abs(p.playsLike - p.dist) >= 2 ? ` <span>plays ${m(p.playsLike)}</span>` : '';
+    const tag = p.part ? 'part shot' : p.long ? 'stretch' : aimSpot ? 'moved' : p.goingFor === 'layup' ? 'lay up' : p.goingFor === 'green' ? 'green' : '';
+    card.innerHTML = `
+      <button class="aim-club" data-a="aimclub" aria-label="Club ${esc(p.club)}. Tap to choose another"><b>${esc(p.club)}</b><i>±${Math.round(p.radius)} m</i></button>
+      <div class="aim-info">
+        <div class="aim-dist"><b>${m(p.dist)} m</b>${plays}${tag ? ` <em>${tag}</em>` : ''}</div>
+        ${windText(p)}
+      </div>
+      ${aimSpot || aimClub ? '<button class="aim-reset" data-a="aimreset">Auto</button>' : ''}`;
+    showAimCard();
+  }
+
+  // Saved when the player moves the circle or picks a club, and every 20 s
+  // or so while they stand with it up (throttled), on GPS fixes only.
+  function saveAim(by, throttled = false) {
+    const from = aimFrom();
+    if (!aimPlan || !from?.live) return;
+    if (throttled && Date.now() - aimSavedAt < 20000) return;
+    if (recordAim(hs(), aimPlan, Date.now(), by)) { aimSavedAt = Date.now(); db.put('rounds', round); }
+  }
+
+  function openAimClubs() {
+    const from = aimFrom();
+    if (!model?.length || !from) return;
+    const i = info('aim-how', `<p>The circle is where the ball should finish, as big as your usual miss with that club: 80% of your shots land inside it, left or right and long or short, with outliers (tops, shanks) left out. It comes from your own shots with that club in every round on this phone; clubs with few shots lean on typical distances scaled to how far you hit your other clubs.</p>
+      <p>The recommendation tries each club in a fan of directions and picks the spot with the fewest expected strokes to finish the hole, allowing for bunkers, water, trees and rough on the hole map and the live wind. Into the wind a shot plays about 2% longer per m/s (8 km/h); downwind about 1% shorter; a crosswind moves it sideways, so aim at the small ring.</p>
+      <p>Drag the circle to choose your own spot: the club and the circle's size follow its distance. <b>Auto</b> goes back to the recommendation.</p>
+      <p>Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), asked for the course (not your position) every 10 minutes. Tap the wind line to update it. With no signal it uses the round's Wind choice (strength only).</p>`);
+    const rows = model.filter((c) => from.lie === 'tee' || !/^(dr|driver|1w)$/i.test(c.club)).map((c) => `
+      <button class="aim-row ${aimPlan?.club === c.club ? 'on' : ''}" data-club="${esc(c.club)}">
+        <b>${esc(c.club)}</b><span>${c.dist} m</span><span>±${Math.round(c.radius)} m</span>
+        <small>${c.own ? `${c.n} shot${c.n === 1 ? '' : 's'}` : c.n ? `${c.n} shot${c.n === 1 ? '' : 's'} + typical` : 'typical'}</small>
+      </button>`).join('');
+    sheet(`
+      <h3 class="sheet-title">Club${i.btn}</h3>${i.body}
+      <div class="aim-rows">${rows}</div>
+      <div class="sheet-row"><button class="btn ghost" data-g="auto">Recommended</button><button class="btn primary" data-g="close">Done</button></div>`,
+    (el, close) => {
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.club) { aimClub = b.dataset.club; aimSpot = null; aimSetAt = from.p; close(); drawAim(); saveAim('club'); }
+        else if (b.dataset.g === 'auto') { aimClub = null; aimSpot = null; close(); drawAim(); }
+        else if (b.dataset.g === 'close') close();
+      });
+    });
+  }
+
+  // The player's clubs, from every round on the phone (after the screen is up).
+  (async () => {
+    const [courses, rounds, all] = await Promise.all([db.all('courses'), db.all('rounds'), db.all('shots')]);
+    model = clubModel(clubShots(courses, rounds, all), bag);
+    drawAim();
+    if (aimPlan && !orient()) drawAim(); // frame the circle, unless the player has panned
+  })().catch(() => {});
+
+  async function refreshWind(force = false, tapped = false) {
+    if (!force && !needsRefresh(round)) return;
+    const at = course.centre ?? ch().green ?? ch().tee;
+    if (!at) return;
+    try {
+      const w = await fetchWind(at);
+      logWind(round, w);
+      await db.put('rounds', round);
+      wind = windForRound(round);
+      drawAim();
+      if (tapped) toast(`Wind ${kmh(w.speed)} km/h from the ${compass(w.from)}`);
+    } catch {
+      if (tapped) toast('No wind reading: no signal?', 'warn');
+    }
+  }
+  if (!round.finishedAt) {
+    refreshWind();
+    windTimer = setInterval(() => refreshWind(), REFRESH_MS);
+  }
+
   // ---------- live position + yardage ----------
   const unsub = gps.subscribe((fix, err) => {
     if (err) {
@@ -317,6 +540,7 @@ export async function holeView(root, { roundId, hole }) {
     }
     drawYardage();
     if (measure) drawMeasure();
+    if (!aimDragging) { drawAim(); saveAim(aimSpot ? 'moved' : aimClub ? 'club' : 'auto', true); }
   });
 
   function drawYardage() {
@@ -458,7 +682,7 @@ export async function holeView(root, { roundId, hole }) {
     $('#roundScore', root).textContent = r.holesPlayed ? `${signed(r.toPar)} thru ${r.holesPlayed}` : '';
   }
 
-  function render() { drawMap(); drawShots(); drawStats(); drawYardage(); drawMeasure(); drawRoundScore(); drawMarkChip(); }
+  function render() { drawMap(); drawShots(); drawStats(); drawYardage(); drawMeasure(); drawRoundScore(); drawMarkChip(); drawAim(); }
 
   // ---------- mark the tee and green mid-round ----------
   // A hole with no tee or green gets a "Mark tee & green" chip on the map. It
@@ -504,7 +728,7 @@ export async function holeView(root, { roundId, hole }) {
     const h = ch(), fix = gps.latest(), prev = course.holes[baseHoleN(n) - 2];
     const at = fix ?? h.tee ?? h.green ?? prev?.green ?? course.centre;
     if (at) setTimeout(() => map.setView(ll(at), Math.max(map.getZoom(), 18)), 0);
-    drawMarkTools(); drawMarkChip(); drawMap(); drawMeasure();
+    drawMarkTools(); drawMarkChip(); drawMap(); drawMeasure(); drawAim();
   }
 
   function stopMarking() {
@@ -759,7 +983,16 @@ export async function holeView(root, { roundId, hole }) {
       drawCompass();
       toast(autoRotate ? 'Map faces the hole' : 'North up');
     }
-    else if (a === 'clearmeasure') { measure = null; drawMeasure(); }
+    else if (a === 'clearmeasure') { measure = null; drawMeasure(); showAimCard(); }
+    else if (a === 'aim') {
+      aimOn = !aimOn;
+      db.setSetting('aimOn', aimOn);
+      drawAim();
+      toast(aimOn ? (aimPlan ? `Aim: ${aimPlan.club}` : 'Club and aim on') : 'Club and aim off');
+    }
+    else if (a === 'aimclub') openAimClubs();
+    else if (a === 'aimreset') { aimSpot = null; aimClub = null; drawAim(); saveAim('auto'); }
+    else if (a === 'aimwind') { refreshWind(true, true); }
     else if (a === 'locate') { const f = gps.latest(); if (f && map) map.setView(ll(f), Math.max(map.getZoom(), 18)); else toast('No GPS fix yet'); }
     else if (a === 'putts') {
       const v = Number(b.dataset.v);
@@ -859,6 +1092,7 @@ export async function holeView(root, { roundId, hole }) {
 
   return {
     destroy() {
+      clearInterval(windTimer);
       offTracker();
       unsub();
       document.body.classList.remove('map-full');

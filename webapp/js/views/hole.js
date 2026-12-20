@@ -540,7 +540,7 @@ export async function holeView(root, { roundId, hole }) {
   // uphill/downhill yet: get them once, in the background.
   if (needsTerrain(course)) {
     backfillTerrain(course).then(async (r) => {
-      if (r !== 'fetched') return;
+      if (r !== 'fetched' && r !== 'partial') return;
       const t = course.terrain;
       await db.update('courses', course.id, (c) => { c.terrain = t; });
       aimAuto = null;

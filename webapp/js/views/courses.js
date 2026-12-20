@@ -6,7 +6,8 @@ import { createMap, pin, circle, fit, ll, hasMap } from '../map.js';
 import { greenRadius, baseHoleN } from '../stats.js';
 import * as gps from '../gps.js';
 import { $, esc, toast, confirmSheet, info, titled } from '../ui.js';
-import { downloadGreens } from './green.js';
+import { downloadGreens, getHeights } from './green.js';
+import { terrainStatus } from '../terrain.js';
 import { holePreview } from './holeart.js';
 import { searchCourses, nearbyCourses, loadCourseOsm, holesFromOsm, mergeCourseResults, nameScore, osmEditUrl } from '../greens.js';
 import { searchScorecards, getScorecard, applyScorecard } from '../scorecards.js';
@@ -349,8 +350,9 @@ export async function courseEditView(root, { courseId }) {
         <p class="note" id="sprog">${course.sharedAt ? `Last updated from other players ${new Date(course.sharedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.` : ''}</p>
         ${course.source && course.source !== 'osm' && !course.holes.some((h) => h.shape || h.features) && (course.centre ?? course.holes.find((h) => h.green)?.green)
           ? `<div class="note warn-note">Not on OpenStreetMap yet, so there are no hole maps or green outlines. <a href="${osmEditUrl(course.centre ?? course.holes.find((h) => h.green).green, 16)}" target="_blank" rel="noopener">Draw it in OpenStreetMap</a> (the boundary tagged <code>leisure=golf_course</code>, then greens and fairways), then tap Get hole maps below.</div>` : ''}
-        <button class="btn ghost wide" data-a="greens">${course.holes.some((h) => h.shape || h.features) ? 'Refresh' : 'Get'} hole maps and green slopes</button>
+        <button class="btn ghost wide" data-a="greens"><span class="btn-label">${course.holes.some((h) => h.shape || h.features) ? 'Refresh' : 'Get'} hole maps and green slopes</span></button>
         <p class="note" id="gprog">${course.holes.filter((h) => h.shape).length ? `${course.holes.filter((h) => h.shape).length} of ${course.holes.length} greens have shape and slope data, ${course.holes.filter((h) => h.features?.fairways?.length).length} holes have fairways.` : ''}</p>
+        ${terrainStatus(course) ? `<div class="heights-row"><p class="note" id="hprog">${esc(terrainStatus(course))}</p>${course.terrain?.z && !course.terrain.partial ? '' : '<button class="btn ghost small" data-a="heights"><span class="btn-label">Get heights</span></button>'}</div>` : ''}
         ${previewGrid(course, courseId)}
         ${titled('h2', 'Holes', 'course-count', 'Courses with more than 18 holes are split into nines (1–9, 10–18, 19–27…). You pick which ones when you tee off.')}
         <div class="seg small holes-count" role="group" aria-label="Number of holes">
@@ -377,6 +379,37 @@ export async function courseEditView(root, { courseId }) {
       </section>`;
   }
   draw();
+
+  // Turn a button into a progress bar: a fill that grows with the work, the
+  // step on it, and moving stripes while a step has no count.
+  function progressButton(b, { short = null } = {}) {
+    const label = b.querySelector('.btn-label');
+    const was = label?.textContent ?? '';
+    b.disabled = true;
+    b.classList.add('progress');
+    b.setAttribute('role', 'progressbar');
+    b.setAttribute('aria-valuemin', '0');
+    b.setAttribute('aria-valuemax', '100');
+    let last = 0;
+    const set = (msg, f) => {
+      if (f != null && Number.isFinite(f)) last = Math.max(last, Math.min(1, f));
+      b.style.setProperty('--p', `${Math.round(last * 100)}%`);
+      b.setAttribute('aria-valuenow', String(Math.round(last * 100)));
+      if (label && short) label.textContent = `${short} ${Math.round(last * 100)}%`;
+      else if (label && msg) label.textContent = msg.length > 48 ? `${msg.slice(0, 46)}…` : msg;
+    };
+    set(null, 0);
+    return {
+      set,
+      done() {
+        b.classList.remove('progress');
+        ['role', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow'].forEach((a) => b.removeAttribute(a));
+        b.style.removeProperty('--p');
+        if (label) label.textContent = was;
+        b.disabled = false;
+      },
+    };
+  }
 
   root.addEventListener('change', async (e) => {
     const t = e.target;
@@ -468,11 +501,18 @@ export async function courseEditView(root, { courseId }) {
         toast(err.message, 'warn');
         if (el) el.textContent = err.message;
       } finally { b.disabled = false; }
-    } else if (b.dataset.a === 'greens') {
-      b.disabled = true;
-      await downloadGreens(course, (msg) => { const el = $('#gprog', root); if (el) el.textContent = msg; });
-      b.disabled = false;
+    } else if (b.dataset.a === 'greens' || b.dataset.a === 'heights') {
+      // The button becomes a progress bar while it runs.
+      const bar = progressButton(b, { short: b.dataset.a === 'heights' ? 'Getting' : null });
+      let last = '';
+      const say = (msg, f) => { if (msg) last = msg; bar.set(msg, f); };
+      if (b.dataset.a === 'greens') await downloadGreens(course, say);
+      else await getHeights(course, say);
+      bar.done();
       draw();
+      // The outcome stays under the button.
+      const after = $(b.dataset.a === 'greens' ? '#gprog' : '#hprog', root);
+      if (after && last) after.textContent = last;
     } else if (b.dataset.a === 'delete') {
       if (rounds.length) { toast(`This course has ${rounds.length} rounds. Delete them first.`, 'warn'); return; }
       if (await confirmSheet(`Delete ${course.name}?`, 'Delete course')) {

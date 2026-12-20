@@ -3,7 +3,7 @@
 import * as db from '../db.js';
 import { toLocal, fromLocal, distance } from '../geo.js';
 import { analyse, describeFall, shapePolygon, buildCourseGreens, CREDITS } from '../greens.js';
-import { updateTerrain } from '../terrain.js';
+import { updateTerrain, inQueensland, courseMiddle } from '../terrain.js';
 import { previewRing, smoothPathD } from '../holemap.js';
 import { esc, sheet, toast, info } from '../ui.js';
 import { buildGreenMesh, mountGreen3d, hasWebGL, HEAT_STOPS } from '../green3d.js';
@@ -282,31 +282,57 @@ export function openGreenSheet({ course, hole, from, fromLabel, ball, onUpdated 
 }
 
 // Fetch and save green data for a whole course. Returns true on success.
+// `say(text, fraction)`: fraction 0-1 of the whole job, for a progress bar.
+// The heights for uphill and downhill are fetched even if the map part
+// fails (OpenStreetMap's servers are often slow on big courses).
 export async function downloadGreens(course, say = () => {}, { osm } = {}) {
+  let result = null, error = null;
   try {
     let osmData = osm ?? null;
     if (!osmData && course.seedKey) {
       try { const r = await fetch(`data/osm/${course.seedKey}.json`); if (r.ok) osmData = await r.json(); } catch { /* fall back to Overpass */ }
     }
-    say(osmData ? 'Using saved outlines…' : 'Getting green outlines from OpenStreetMap…');
-    const { ok, slopes, problems, fairways, tees, issues, treesFailed, staleData } = await buildCourseGreens(course, {
-      osmData, onProgress: (d, t, label) => say(`${label}: ${d} of ${t}`),
+    say(osmData ? 'Using saved outlines…' : 'Getting green outlines from OpenStreetMap…', 0.03);
+    // The map part is the first 70% when heights follow, else all of it.
+    const share = inQueensland(courseMiddle(course)) ? 0.7 : 1;
+    result = await buildCourseGreens(course, {
+      osmData, onProgress: (d, t, label) => say(`${label}: ${d} of ${t}`, share * (0.1 + 0.9 * (t ? d / t : 0))),
     });
-    // Heights over the whole course for uphill/downhill distances. Queensland
-    // only; a failure leaves the rest saved (and any earlier heights kept).
-    let terrain = 'none';
-    if (ok && slopes) {
-      say('Getting heights for uphill and downhill distances…');
-      try { terrain = await updateTerrain(course); } catch { terrain = 'failed'; }
-    }
     await db.put('courses', course);
-    const msg = ok
-      ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}${tees ? `; ${tees} tee${tees === 1 ? '' : 's'} from the map` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}${issues?.length ? ` ${issues.length} thing${issues.length === 1 ? '' : 's'} to fix in OpenStreetMap (listed under the hole previews).` : ''}${treesFailed ? " Trees couldn't be fetched this time." : ''}${terrain === 'failed' ? " Heights for uphill and downhill distances couldn't be fetched this time." : ''}${staleData ? ` The map servers only had data up to ${staleData}: edits made in OpenStreetMap since then aren't in yet. Refresh again later.` : ''}`
-      : 'No greens found on the map for this course.';
-    say(msg); toast(msg, problems.length || staleData ? 'warn' : '');
-    return ok > 0;
   } catch (err) {
-    say(err.message); toast(err.message, 'warn');
+    error = err;
+  }
+  const terrain = await getHeights(course, (text, f) => say(text, f == null ? null : 0.7 + 0.3 * f), { quiet: true });
+  if (error) {
+    const msg = `${error.message}${terrain.saved ? ` ${terrain.text}` : ''}`;
+    say(msg); toast(msg, 'warn');
     return false;
+  }
+  const { ok, slopes, problems, fairways, tees, issues, treesFailed, staleData } = result;
+  const msg = ok
+    ? `Saved ${ok} green${ok === 1 ? '' : 's'}${slopes === ok ? ' with slopes' : slopes ? `, ${slopes} with slopes` : ' (no slope data here)'}${fairways ? `, and fairways for ${fairways} hole${fairways === 1 ? '' : 's'}` : ''}${tees ? `; ${tees} tee${tees === 1 ? '' : 's'} from the map` : ''}.${problems.length ? ` Not on the map: hole${problems.length === 1 ? '' : 's'} ${problems.join(', ')}.` : ''}${issues?.length ? ` ${issues.length} thing${issues.length === 1 ? '' : 's'} to fix in OpenStreetMap (listed under the hole previews).` : ''}${treesFailed ? " Trees couldn't be fetched this time." : ''}${terrain.text ? ` ${terrain.text}` : ''}${staleData ? ` The map servers only had data up to ${staleData}: edits made in OpenStreetMap since then aren't in yet. Refresh again later.` : ''}`
+    : 'No greens found on the map for this course.';
+  say(msg); toast(msg, problems.length || staleData || terrain.failed ? 'warn' : '');
+  return ok > 0;
+}
+
+// Heights over the whole course for uphill/downhill distances (Queensland
+// only). Saves only the course's terrain. Returns { saved, failed, text }.
+export async function getHeights(course, say = () => {}, { quiet = false } = {}) {
+  if (!inQueensland(courseMiddle(course))) return { saved: false, failed: false, text: '' };
+  say('Getting heights for uphill and downhill distances…', 0);
+  try {
+    const r = await updateTerrain(course, { onProgress: (d, t) => say(`Heights for uphill and downhill: ${d} of ${t}`, d / t) });
+    if (r === 'none') return { saved: false, failed: false, text: '' };
+    const t = course.terrain;
+    if (r !== 'kept') await db.update('courses', course.id, (c) => { c.terrain = t; });
+    const text = r === 'partial' ? 'Heights for uphill and downhill: only part of the course came through; try again later.'
+      : r === 'kept' ? '' : 'Heights for uphill and downhill saved.';
+    if (!quiet) { say(text || 'Heights for uphill and downhill already saved.'); toast(text || 'Heights already saved', r === 'partial' ? 'warn' : ''); }
+    return { saved: true, failed: r === 'partial', text };
+  } catch (err) {
+    const text = `Heights for uphill and downhill couldn't be fetched (${err.message.replace(/^Couldn't get heights \((.*)\)$/, '$1')}). Try again in a minute.`;
+    if (!quiet) { say(text); toast(text, 'warn'); }
+    return { saved: false, failed: true, text };
   }
 }

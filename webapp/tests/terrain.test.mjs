@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromLocal, toLocal, distance } from '../js/geo.js';
-import { terrainBox, fetchTerrain, updateTerrain, heightOf, heightFn, pack, unpack, covers, needsTerrain, backfillTerrain } from '../js/terrain.js';
+import { terrainBox, fetchTerrain, updateTerrain, heightOf, heightFn, pack, unpack, covers, needsTerrain, backfillTerrain, coursePoints, terrainStatus, RETRY_MS } from '../js/terrain.js';
 import { clubModel, planTo, fullSpot, playsLikeTo, elevationAdjust, autoPlan } from '../js/aim.js';
 
 const O = { lat: -27.44, lon: 152.96 };
@@ -83,17 +83,69 @@ test('fetches the course terrain and reads heights from it', async () => {
   // A hole further out: fetched again.
   c.holes.push({ n: 3, tee: at(0, 600), green: at(0, 800) });
   assert.equal(await updateTerrain(c, { fetchFn: fakeDem(ground, log) }), 'fetched');
-  assert.equal(log.length, 2);
+  assert.equal(log.length, 3, 'two tiles now');
 });
 
-test('no heights outside Queensland is an error, and old courses are back-filled once', async () => {
+test('no heights outside Queensland is an error; Queensland courses are back-filled, and tried again after a failure', async () => {
   await assert.rejects(fetchTerrain(course(), { fetchFn: fakeDem(() => -9999) }), /No LiDAR/);
   const c = course();
-  assert.ok(needsTerrain(c), 'green slopes but no terrain');
-  assert.equal(needsTerrain({ id: 'x', holes: [{ n: 1, tee: at(0, 0), green: at(0, 100) }] }), false, 'no slopes: not in Queensland');
-  await backfillTerrain(c, { fetchFn: fakeDem(ground) });
+  assert.ok(needsTerrain(c, 0), 'Queensland course with no terrain');
+  assert.equal(terrainStatus(c), 'No heights for uphill and downhill yet. Tap Get heights.');
+  const melb = (x, y) => fromLocal({ lat: -37.8, lon: 145 }, { x, y });
+  const vic = { id: 'v', holes: [{ n: 1, tee: melb(0, 0), green: melb(0, 300) }] };
+  assert.equal(needsTerrain(vic, 0), false, 'not in Queensland');
+  assert.equal(terrainStatus(vic), '');
+  // A failed try waits two minutes before the next.
+  await assert.rejects(backfillTerrain(c, { fetchFn: async () => { throw new Error('no signal'); }, now: 1000, timeoutMs: 50 }));
+  assert.equal(needsTerrain(c, 1000 + 60000), false, 'too soon');
+  assert.ok(needsTerrain(c, 1000 + RETRY_MS), 'tried again later');
+  await backfillTerrain(c, { fetchFn: fakeDem(ground), now: 1000 + RETRY_MS });
   assert.ok(c.terrain?.z);
-  assert.equal(needsTerrain({ ...course() }), false, 'asked once per session');
+  assert.equal(needsTerrain(c, 1e15), false, 'has it');
+  assert.match(terrainStatus(c), /^Heights for uphill and downhill saved/);
+});
+
+test('a big course comes in tiles; a tile that fails is tried again, and a lost one leaves a partial grid', async () => {
+  // 27 holes' worth: 1.9 x 1.2 km.
+  const big = { id: 'big', holes: [{ n: 1, tee: at(0, 0), green: at(1800, 0) }, { n: 2, tee: at(0, 1100), green: at(1800, 1100) }] };
+  const sizes = [];
+  let calls = 0;
+  const dem = fakeDem(ground);
+  const flaky = async (url) => {
+    calls++;
+    const size = new URL(url).searchParams.get('size');
+    sizes.push(size);
+    if (calls === 2) throw new Error('timed out'); // the second request fails once
+    return dem(url);
+  };
+  const t = await fetchTerrain(big, { fetchFn: flaky });
+  assert.ok(sizes.every((z) => z.split(',').every((v) => Number(v) <= 150)), sizes.join(' '));
+  assert.ok(sizes.length >= 7, `${sizes.length} requests`); // 6 tiles + one retry
+  assert.ok(!t.partial);
+  big.terrain = t;
+  for (const [x, y] of [[0, 0], [900, 550], [1800, 1100], [1500, 200], [149 * 4.1, 600]]) near(heightOf(big, at(x, y)), ground(at(x, y)), 0.15, `(${x}, ${y})`);
+  // One tile never answers: the rest are kept, marked partial, and tried again later.
+  let first = null;
+  const lost = async (url, opts) => ((first ??= url) === url ? new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(new DOMException('timed out', 'AbortError')))) : dem(url));
+  const c2 = { ...big, terrain: null };
+  assert.equal(await updateTerrain(c2, { fetchFn: lost, timeoutMs: 30 }), 'partial');
+  assert.ok(c2.terrain.partial);
+  assert.equal(heightOf(c2, at(0, 1100)), null, 'the lost tile (north-west corner)');
+  near(heightOf(c2, at(1800, 0)), ground(at(1800, 0)), 0.15);
+  assert.ok(needsTerrain(c2, 1e15), 'a partial grid is fetched again');
+  assert.match(terrainStatus(c2), /only part/);
+  // Nothing at all: an error.
+  await assert.rejects(fetchTerrain(big, { fetchFn: async () => { throw new Error('down'); } }), /Couldn't get heights \(down\)/);
+});
+
+test('a stray point far from the course does not stretch the grid', () => {
+  const c = course();
+  c.holes.push({ n: 3, tee: { lat: 0, lon: 0 }, green: at(0, 100) });
+  c.holes.push({ n: 4, tee: at(30000, 0) });
+  const pts = coursePoints(c);
+  assert.ok(pts.every((p) => distance(p, at(0, 200)) < 1000));
+  const b = terrainBox(c);
+  assert.ok(b.x1 - b.x0 < 400 && b.y1 - b.y0 < 600);
 });
 
 test('elevation: 1 m per metre uphill, 0.8 m per metre downhill', () => {

@@ -4,9 +4,9 @@ An Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF52840 Sen
 
 | Folder | What's in it | Status |
 |---|---|---|
-| `webapp/` | Offline-first PWA (plain HTML/CSS/JS, IndexedDB) | **Phase 1 done: manual mode** |
-| `firmware/` | PlatformIO project for the tracker | **Phase 2: bring-up firmware built**. See [docs/tracker-build.md](docs/tracker-build.md) |
-| `analysis/` | Python notebooks for tuning swing detection | Phase 4 |
+| `webapp/` | Offline-first PWA (plain HTML/CSS/JS, IndexedDB) | **In use**: manual and tracker rounds, stats, hole maps, aim circle, plays-like |
+| `firmware/` | PlatformIO project for the tracker | **Firmware 0.8.0**: swing and stroke candidates, round sync, sleep, pairing. See [docs/tracker-build.md](docs/tracker-build.md) |
+| `analysis/` | Python scripts for detector tuning, OSM extracts and service probes | In use |
 | `pi/course-server/` | Course sharing server for the Raspberry Pi (Node, no packages) | Ready to install. See [its README](pi/course-server/README.md) |
 | `docs/` | BLE protocol, shot record format, tracker build guide, green preview; `docs/plan/` has the build plan and [current status](docs/plan/status.md) | Living |
 
@@ -14,13 +14,16 @@ Setup: right-handed, tracker in the front trouser pocket, home course Ashgrove G
 
 ## Roadmap
 
-1. Web app, manual mode: **built**, on-course test pending
-1b. Green preview: **built**: outlines from OpenStreetMap, slopes from Queensland LiDAR ([details](docs/green-preview.md))
-2. Tracker bring-up: IMU, mic, GPS, BLE status in Bluefy
-3. Training data capture
-4. Offline analysis
-5. On-device detection and sync
-6. Polish: club suggestions, strokes gained, power tuning, enclosure
+Where it stands (21 Dec 2026; details in [docs/plan/status.md](docs/plan/status.md)):
+
+1. Web app, manual mode: **done**
+1b. Green preview: **done**: outlines from OpenStreetMap, slopes from Queensland LiDAR ([details](docs/green-preview.md))
+2. Tracker bring-up: **done** (signed off: battery, GPS and Bluetooth status in Bluefy)
+3. Training data capture: **done** (capture mode, practice recordings, round motion tracks)
+4. Offline analysis: **done**, and ongoing for the short game (`analysis/shortgame`)
+5. On-device detection and sync: **built, not yet signed off**. Full swings are found automatically and synced each minute in a round; chips and putts are an optional beta. Sign-off needs a full tracker round with fewer than 3 manual fixes. **Next: flash firmware 0.8.0, pair the tracker, and play a full round with the beta on.**
+6. Polish: **mostly built**: strokes gained, club and aim recommendation, plays-like distances, OpenStreetMap course import and hole maps, course sharing, themes. Still to do: power tuning down to a 400 mAh battery, and the enclosure.
+7. Native wrapper (optional, [plan](docs/plan/native-app.md)): on hold.
 
 ## Put the app on your iPhone (GitHub Pages)
 
@@ -52,6 +55,7 @@ Geolocation needs HTTPS on a phone, so test on the phone through GitHub Pages.
 - **Measure**: tap anywhere on the hole map (a bunker, water, a layup spot) to see the distance from you to that point and from there to the green. Drag the yellow ring to adjust; tap × to clear.
 - **Club and aim**: the hole map shows a dashed circle where your next shot should finish, labelled with the club, as big as your usual miss with that club (80% of your shots, tops and shanks left out). It uses your own club distances and misses from every round on the phone (typical distances, scaled to you, for clubs with few shots), the live wind (Open-Meteo, for the course, every 10 minutes) and the hole map: on long holes it picks the club and spot with the fewest expected strokes, so it aims at wide fairway and lays up short of water or bunkers you can't carry. The card at the bottom gives the club and miss, the distance and what it plays in the wind, and how far to aim off for a crosswind (aim at the small white ring). Drag the circle anywhere: the club and circle follow the distance. Tap the club to pick another; *Auto* goes back. The dotted-target map button turns it off. Details in [docs/plan/aim.md](docs/plan/aim.md).
 - **Uphill and downhill (plays like)**: under the centre distance, the hole screen shows what the green plays (*plays 162*) and how far it's above or below you (*↑12 m*, *↓5 m*). A shot to a spot above you plays 1 m longer per metre of rise; below you, about 0.8 m shorter per metre of drop. The wind is included too. The same goes for the aim circle (it picks the club for the plays-like distance, and a full club lands further downhill) and the measure card. The heights are a 4–5 m grid of the course from Queensland LiDAR (© State of Queensland), fetched in pieces with *Get/Refresh hole maps* (even when the OpenStreetMap part fails) and saved for offline use. A course's screen says whether its heights are saved, with a *Get heights* button. A Queensland course without them gets them in the background when you open one of its holes with signal (tried again two minutes after a failure). Queensland courses only. While *Refresh hole maps* or *Get heights* runs, the button turns into a progress bar.
+- **Wind on the round**: the round's *Wind* (Calm, Light, Breezy, Strong, on the scorecard screen) fills itself in from the live wind readings taken during the round: the average over the round (under 5 km/h calm, under 14 light, under 29 breezy, else strong), with the km/h shown beneath. Tap another option to set it yourself; it then stays as you set it.
 - **Map faces the hole**: the hole map turns so the line from you (or your last shot) to the green runs up the screen, and re-aims when you walk to your ball or mark a shot. The compass button switches to north-up and back.
 - **Green preview**: the flag button on the hole map shows the green from your side, with downhill arrows, shading and 10 cm contours. Get the data once per course under Courses (or from the preview); it's saved for offline use. See [docs/green-preview.md](docs/green-preview.md).
 - **Full-screen map**: the button under ◎ fills the screen with the map, keeping Mark ball and On green at the bottom. It stays on for the next hole until you turn it off.
@@ -98,7 +102,7 @@ Geolocation needs HTTPS on a phone, so test on the phone through GitHub Pages.
 - On the green: inside a radius of half the front-to-back distance, or 12 m when front/back aren't set.
 - GIR: strokes before putting ≤ par − 2. Scrambling: missed GIR, made par or better.
 - Sand save (for now): a hole with a bunker shot that finished with one putt or fewer.
-- Club distances: median and middle 50%, excluding mishits, penalty shots, and last shots measured only to the green centre.
+- Club distances: median and middle 50%, excluding mishits, penalty shots, and last shots measured only to the green centre. On courses with heights (Queensland), each shot counts as it would have gone on the flat: one hit 150 m up a 10 m rise counts as 160 m, one hit 170 m down a 10 m drop as 162 m. The club's shot list shows both, and the aim circle uses the same figures. The CSV has `rise_m` and `flat_distance_m` for each shot.
 - Fairway: your Hit/Left/Right/Short tap. If you tap a tee target instead, it's inferred (within 15 m of the line = hit).
 
 ## Phase 1 on-course checklist

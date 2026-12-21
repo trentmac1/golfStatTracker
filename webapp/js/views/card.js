@@ -4,7 +4,7 @@ import { deriveRound, layoutLabel, holeLabel } from '../stats.js';
 import { roundCsv } from '../export.js';
 import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
-import { CONDITIONS, setCondition } from '../conditions.js';
+import { CONDITIONS, setCondition, autoWind } from '../conditions.js';
 import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
 import { esc, m, one, signed, pctText, fmtDate, toast, confirmSheet, saveFile, scoreClass, info, titled } from '../ui.js';
 import { syncCaptures, reconcileTrackerShots, endTrackerRound } from '../trackerround.js';
@@ -59,7 +59,7 @@ function sgBlock(r, round, cmp = null) {
 function conditionsPicker(round) {
   const c = round.conditions ?? {};
   return CONDITIONS.map((g) => `<div class="cond-row"><span>${g.label}</span>
-    <div class="seg cond" role="group" aria-label="${g.label}">${g.options.map(([v, t]) => `<button data-cond="${g.key}" data-v="${v}" class="${c[g.key] === v ? 'on' : ''}" aria-pressed="${c[g.key] === v}">${t}</button>`).join('')}</div></div>`).join('');
+    <div class="seg cond" role="group" aria-label="${g.label}">${g.options.map(([v, t]) => `<button data-cond="${g.key}" data-v="${v}" class="${c[g.key] === v ? 'on' : ''}" aria-pressed="${c[g.key] === v}">${t}</button>`).join('')}</div></div>${g.key === 'wind' && c.windAuto ? `<p class="note cond-auto">From the live wind: ${c.windKmh} km/h average.</p>` : ''}`).join('');
 }
 
 export async function cardView(root, { roundId }) {
@@ -68,6 +68,9 @@ export async function cardView(root, { roundId }) {
   const course = await db.get('courses', round.courseId);
   const shots = await db.shotsForRound(roundId);
   const r = deriveRound(course, round, shots);
+  // The Wind fills itself in from the round's live readings (also for rounds
+  // played before it did), unless you've chosen it.
+  if (autoWind(round)) await db.put('rounds', round);
 
   const half = (from, to, label) => {
     const hs = r.holes.slice(from, to);

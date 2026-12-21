@@ -198,3 +198,29 @@ test('a par 3 to an elevated green: one more club', () => {
   assert.equal(raised.club, '5i');
   assert.equal(heightFn(c), null, 'no terrain: no height function');
 });
+
+test('club distances count shots as they would have gone on the flat', async () => {
+  const { deriveRound, clubDistances } = await import('../js/stats.js');
+  const { clubShots } = await import('../js/aim.js');
+  const c = course(); // ground rises 5% to the north
+  await updateTerrain(c, { fetchFn: fakeDem(ground) });
+  const round = { id: 'r', courseId: 'c1', holes: { 1: { putts: 2 } }, holeList: [1] };
+  // Hole 1 runs north: a 7i uphill 150 m (7.5 m up), then a wedge to the green.
+  const shots = [
+    { id: 'a', roundId: 'r', hole: 1, lat: at(0, 0).lat, lon: at(0, 0).lon, time: 1, club: '7i' },
+    { id: 'b', roundId: 'r', hole: 1, lat: at(0, 150).lat, lon: at(0, 150).lon, time: 2, club: 'SW' },
+  ];
+  const r = deriveRound(c, round, shots);
+  const s = r.holes[0].shots[0];
+  near(s.dist, 150, 0.01);
+  near(s.rise, 7.5, 0.15);
+  near(s.flatDist, 157.5, 0.2);
+  near(clubDistances(r.holes).find((x) => x.club === '7i').median, 157.5, 0.2);
+  near(clubShots([c], [round], shots).find((x) => x.club === '7i').dist, 157.5, 0.2);
+  // The wedge finished at the green centre (a guess): no flat distance.
+  assert.equal(r.holes[0].shots[1].flatDist, null);
+  // No heights: as measured.
+  const flat = deriveRound({ ...c, terrain: null }, round, shots);
+  assert.equal(flat.holes[0].shots[0].flatDist, null);
+  near(clubDistances(flat.holes).find((x) => x.club === '7i').median, 150, 0.01);
+});

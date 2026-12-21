@@ -16,6 +16,7 @@ import { mountPuttTray, traySummary } from './putttray.js';
 import { keepTrayInStep, greenCentre } from '../puttline.js';
 import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, dest, playsLikeTo } from '../aim.js';
 import { heightOf, needsTerrain, backfillTerrain } from '../terrain.js';
+import { autoWind } from '../conditions.js';
 import { windForRound, needsRefresh, fetchWind, logWind, compass, kmh, REFRESH_MS } from '../wind.js';
 
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
@@ -524,6 +525,7 @@ export async function holeView(root, { roundId, hole }) {
     try {
       const w = await fetchWind(at);
       logWind(round, w);
+      autoWind(round); // the round's Wind choice follows the live readings
       await db.put('rounds', round);
       wind = windForRound(round);
       drawAim();

@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 21 Dec: the round's Wind fills itself in from the live readings (average over the round); choosing it by hand stops that. Club distances count each shot as it would have gone on the flat on courses with heights.
 - 21 Dec: Refresh hole maps (and Get heights) turns into a progress bar while it runs.
 - 21 Dec: plays-like distances for uphill and downhill (1 m per metre up, 0.8 m per metre down), on the hole screen and in the aim circle ([aim.md](aim.md#uphill-and-downhill-21-dec-2026-app-0180)). Picked from a review of other golf apps' features (21 Dec) after the shortlist: strokes gained against your own level, a plain-words round summary and practice plan, Stableford/net and playing partners, automatic carry numbers, auto-advance holes, club dispersion charts, hole notes, sharing a round as a picture, a course game plan, putt break lines.
 - 20 Dec: shots on a hole can be renumbered from the shot sheet (a shot the tracker missed, or one marked late by hand); the other shots renumber around it.
@@ -33,6 +34,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.20.0 (21 Dec, PR open): automatic Wind and club distances on the flat. `autoWind` (conditions.js) sets `round.conditions.wind` from `round.windLog`'s live readings (average speed, gusts at 30%: under 1.5 m/s calm, 4 light, 8 breezy, else strong) with `windAuto` and `windKmh`; run after each reading on the hole screen and when a scorecard opens (so older rounds with readings fill in); a hand choice sets `windByPlayer` and it stops. Shots get `rise`/`flatDist` from the course heights; club distances and the aim circle use them. README roadmap brought up to date.
 
 - App 0.19.1 (21 Dec, PR open): plays-like heights at Keperra. The 0.18.0 grid packing used `Math.min(...)` over every cell, which fails for a 27-hole course (over 65,000 cells), so Keperra never saved heights. Now a loop; heights in 150 × 150-cell tiles with time limits and retries (partial grids kept and fetched again); fetched even when OpenStreetMap times out; stray far points ignored; back-fill for any Queensland course, retried after 2 minutes; *Get heights* and a status line on the course screen; Refresh/Get heights buttons become progress bars. Details in [aim.md](aim.md#uphill-and-downhill-21-dec-2026-app-0180).
 

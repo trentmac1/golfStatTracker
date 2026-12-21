@@ -1,6 +1,6 @@
 // Stats across rounds: trends, averages, club distances and miss pattern.
 import * as db from '../db.js';
-import { deriveRound, clubDistances, countsForDistance, holeFor, holeLabel, puttingByDistance, extraStats, rate } from '../stats.js';
+import { deriveRound, clubDistances, countsForDistance, clubDist, holeFor, holeLabel, puttingByDistance, extraStats, rate } from '../stats.js';
 import { DEFAULT_BAG } from '../config.js';
 import { roundRating } from './pastround.js';
 import { sgSummary, clubReport, CATEGORIES } from '../sg.js';
@@ -347,7 +347,7 @@ export async function statsView(root) {
       ${strongest ? `<p class="note">Strongest club: <b>${esc(strongest.club)}</b>, ${strongest.perShot >= 0 ? 'gaining' : 'losing only'} ${Math.abs(strongest.perShot).toFixed(2)} per shot.</p>` : ''}`
         : `<p class="empty">${sg.shots.some((x) => x.club) ? 'Not enough shots per club yet. Clubs need 3 or more tagged shots.' : 'Tag the club on your shots (tap a shot on the hole screen) to see which clubs cost you the most.'}</p>`}
 
-      ${titled('h3', 'Club distances', 'stats-dist', 'Tap a club for its distances over time and to leave shots out (a layup or punch-out, say). Mishits and penalty shots are always left out. Set a shot\'s club by tapping it on the hole screen.')}
+      ${titled('h3', 'Club distances', 'stats-dist', 'Tap a club for its distances over time and to leave shots out (a layup or punch-out, say). Mishits and penalty shots are always left out. Set a shot\'s club by tapping it on the hole screen.<br><br>On courses with heights (Queensland, from the hole maps), each shot counts as it would have gone on the flat: one hit 150 m up a 10 m rise counts as 160 m, one hit 170 m down a 10 m drop as 162 m (1 m per metre up, 0.8 m per metre down). The shot list shows both. The aim circle uses the same distances.')}
       ${clubs.length ? `<p class="club-key"><span><i class="ck-box"></i>middle half of shots</span><span><i class="ck-avg"></i>average</span><span>lowest and highest shots at each end</span></p>
         <ul class="club-list">${clubs.map(clubRow).join('')}</ul>`
         : '<p class="empty">Tap a shot on the hole screen and pick its club to build these.</p>'}
@@ -496,7 +496,7 @@ export function clubBody(club, items, range) {
   const head = sheetHead(club, metric.sub, range);
   const shots = clubShots(items, club);
   if (!shots.length) return `${head}<p class="empty">${esc(metric.empty)}</p>`;
-  const counted = shots.filter((c) => countsForDistance(c.shot)).map((c) => c.shot.dist).sort((a, b) => a - b);
+  const counted = shots.filter((c) => countsForDistance(c.shot)).map((c) => clubDist(c.shot)).sort((a, b) => a - b);
   const q = (p) => quantile(counted, p); // same as the Club distances list
   const summary = counted.length
     ? `<p class="club-sum"><b>${m(counted.reduce((a, b) => a + b, 0) / counted.length)} m</b> average · middle half ${m(q(0.25))}–${m(q(0.75))} m · lowest ${m(counted[0])}, highest ${m(counted.at(-1))} m · ${counted.length} of ${shots.length} shots counted</p>`
@@ -505,7 +505,10 @@ export function clubBody(club, items, range) {
   const rows = [...shots].reverse().map(({ x, shot }) => {
     const fixed = shot.mishit ? 'Mishit' : shot.penalty ? 'Penalty' : null;
     const out = !countsForDistance(shot);
-    return `<li class="${out ? 'left-out' : ''}"><span><i class="d">${m(shot.dist)} m</i><small>${shortDate(x.round.date)} · hole ${holeLabel(shot.hole)} · shot ${shot.index + 1}${shot.result ? ` · ${esc(shot.result)}` : ''}</small></span>
+    // Uphill or downhill by 1 m or more: what it counts as on the flat.
+    const slope = shot.rise != null && Math.abs(shot.rise) >= 1 && shot.flatDist != null
+      ? ` · ${shot.rise > 0 ? '↑' : '↓'}${m(Math.abs(shot.rise))} m, ${m(shot.flatDist)} m on the flat` : '';
+    return `<li class="${out ? 'left-out' : ''}"><span><i class="d">${m(shot.dist)} m</i><small>${shortDate(x.round.date)} · hole ${holeLabel(shot.hole)} · shot ${shot.index + 1}${shot.result ? ` · ${esc(shot.result)}` : ''}${slope}</small></span>
       ${fixed ? `<em class="pill fixed" title="${fixed} shots are always left out">${fixed}</em>`
         : `<button class="pill ${out ? 'off' : 'on'}" data-nodist="${esc(shot.id)}" aria-pressed="${out ? 'false' : 'true'}">${out ? 'Left out' : 'Counted'}</button>`}</li>`;
   }).join('');

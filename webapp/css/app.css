@@ -1173,3 +1173,4 @@ path.aim-drift { stroke: #9be3ff; stroke-width: 2; stroke-opacity: .8; }
 .aim-row b { font: 700 22px/1 var(--num); }
 .aim-row small { color: var(--muted); font-size: 13px; }
 .aim-row.on { border-color: #0b7fb8; background: color-mix(in srgb, #9be3ff 22%, var(--card)); }
+.cond-auto { margin: -2px 0 8px; font-size: 13px; }

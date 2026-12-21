@@ -13,9 +13,26 @@
 // 16-bit numbers (a 450 x 450 grid is about 540 KB). Only on the phone and in
 // backups: never sent to the course server.
 //
-// The plays-like maths (how much a rise or drop changes a shot) is in aim.js.
+// How much a rise or drop changes a shot is here too (elevationAdjust): the
+// aim circle's plays-like distances (aim.js) and club distances on the flat
+// (stats.js) both use it.
 import { toLocal, fromLocal, distance, median } from './geo.js';
 import { DEM_URL, readTiff, heightAt } from './greens.js';
+
+// Elevation rules of thumb (TrackMan's "1 to 1": a yard per yard of rise or
+// drop; a little less going down).
+export const UP_PER_M = 1.0;    // plays 1 m longer per metre the target is above you
+export const DOWN_PER_M = 0.8;  // plays 0.8 m shorter per metre it's below you
+export const MAX_RISE_M = 40;   // anything bigger is bad data
+
+// Metres to add to a shot's distance for a rise (target above the player,
+// positive) or a drop (negative). The same figure turns a shot's distance
+// into what it would have gone on the flat: 150 m up a 10 m rise is 160 m.
+export function elevationAdjust(rise) {
+  if (!Number.isFinite(rise)) return 0;
+  const r = Math.max(-MAX_RISE_M, Math.min(MAX_RISE_M, rise));
+  return r >= 0 ? UP_PER_M * r : DOWN_PER_M * r;
+}
 
 export const PAD_M = 60;       // around the course's tees, greens and mapped features
 export const MAX_CELLS = 450;  // per side, so one request covers the course

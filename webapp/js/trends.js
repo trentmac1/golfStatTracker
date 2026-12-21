@@ -3,7 +3,7 @@
 // to show (no fairway chances, no putts entered…). Values are per 18 holes
 // where a count would otherwise favour longer rounds.
 import { sgSummary, CATEGORIES } from './sg.js';
-import { countsForDistance, extraStats, rate } from './stats.js';
+import { countsForDistance, clubDist, extraStats, rate } from './stats.js';
 
 const pct = (a, b) => (b ? (100 * a) / b : null);
 const per18 = (v, holes) => (holes ? (v / holes) * 18 : null);
@@ -156,10 +156,10 @@ export function clubMetric(club) {
     label: club, sub: 'Average distance per round. Dots are single shots.', better: null, upWord: 'Longer', downWord: 'Shorter',
     fmt: mFmt, unit: ' m',
     value: (x) => {
-      const d = x.r.holes.flatMap((h) => h.shots.filter((s) => s.club === club && countsForDistance(s)).map((s) => s.dist));
+      const d = x.r.holes.flatMap((h) => h.shots.filter((s) => s.club === club && countsForDistance(s)).map(clubDist));
       return d.length ? d.reduce((a, b) => a + b, 0) / d.length : null;
     },
-    scatter: (items) => clubShots(items, club).filter((c) => countsForDistance(c.shot)).map((c) => ({ i: c.i, v: c.shot.dist })),
+    scatter: (items) => clubShots(items, club).filter((c) => countsForDistance(c.shot)).map((c) => ({ i: c.i, v: clubDist(c.shot) })),
     empty: `No ${club} shots with a measured distance in these rounds.`,
   };
 }

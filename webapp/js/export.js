@@ -9,7 +9,7 @@ const cell = (v) => {
 const row = (arr) => arr.map(cell).join(',');
 
 const HOLE_COLS = ['date', 'course', 'round_id', 'hole', 'par', 'score', 'to_par', 'putts', 'chips', 'bunker', 'penalties', 'fairway', 'gir', 'scramble', 'sand_save', 'proximity_m', 'first_putt_left_m', 'first_putt_long_m'];
-const SHOT_COLS = ['date', 'course', 'round_id', 'hole', 'shot', 'club', 'lie', 'distance_m', 'result', 'long_m', 'right_m', 'penalty', 'mishit', 'source', 'lat', 'lon', 'accuracy_m', 'time'];
+const SHOT_COLS = ['date', 'course', 'round_id', 'hole', 'shot', 'club', 'lie', 'distance_m', 'result', 'long_m', 'right_m', 'penalty', 'mishit', 'source', 'lat', 'lon', 'accuracy_m', 'time', 'rise_m', 'flat_distance_m'];
 
 function roundRows(course, round, shots) {
   const r = deriveRound(course, round, shots);
@@ -21,6 +21,7 @@ function roundRows(course, round, shots) {
   const shotRows = r.holes.flatMap((h) => h.shots.map((s) => row([
     date, course.name, round.id, holeLabel(h.hole), s.index + 1, s.club, s.lie, s.dist, s.result, s.miss?.long, s.miss?.right,
     s.penalty, s.mishit, s.source, s.lat, s.lon, s.accuracy, new Date(s.time).toISOString(),
+    s.rise, s.flatDist != null ? Math.round(s.flatDist * 10) / 10 : '',
   ])));
   return { holes, shotRows };
 }

@@ -28,6 +28,9 @@ import { distance, toLocal, fromLocal, bearing, miss, median, quantile } from '.
 import { deriveHole, playOrder, holeFor, countsForDistance, greenRadius } from './stats.js';
 import { smoothed, inside, holeLine } from './holemap.js';
 import { expected } from './sg.js';
+import { elevationAdjust, heightFn } from './terrain.js';
+
+export { elevationAdjust, UP_PER_M, DOWN_PER_M, MAX_RISE_M } from './terrain.js';
 
 // Typical full-shot distances (total, metres) for a mid-handicap male golfer.
 export const DEFAULT_DIST = {
@@ -46,12 +49,6 @@ export const LIE_REACH = { tee: 1, fairway: 1, rough: 0.93, bunker: 0.85, recove
 export const HEAD_PER_MS = 0.022;   // into the wind plays 2.2% longer per m/s
 export const TAIL_PER_MS = 0.011;   // downwind plays 1.1% shorter per m/s
 export const DRIFT_PER_MS = 0.013;  // crosswind moves the ball 1.3% of the distance per m/s
-
-// Elevation rules of thumb (TrackMan's "1 to 1": a yard per yard of rise or
-// drop; a little less going down).
-export const UP_PER_M = 1.0;    // plays 1 m longer per metre the target is above you
-export const DOWN_PER_M = 0.8;  // plays 0.8 m shorter per metre it's below you
-export const MAX_RISE_M = 40;   // anything bigger is bad data
 
 const MISS_Q = 0.8;  // the circle covers this share of the (non-outlier) misses
 const PRIOR_N = 4;   // shots' worth of weight on the typical miss for a club
@@ -131,15 +128,17 @@ export function clubShots(courses, rounds, shots) {
     const course = byCourse.get(r.courseId);
     const rs = byRound.get(r.id);
     if (!course || !rs?.length) continue;
+    const height = heightFn(course);
     for (const n of playOrder(course, r)) {
       const hShots = rs.filter((s) => s.hole === n);
       if (!hShots.length) continue;
       const ch = holeFor(course, n);
       const hs = r.holes?.[n] ?? {};
-      const dh = deriveHole(ch, hs, hShots);
+      const dh = deriveHole(ch, hs, hShots, { height });
       for (const s of dh.shots) {
         if (!countsForDistance(s)) continue;
-        const e = { club: s.club, dist: s.dist, lateral: null };
+        // On the flat: a shot hit uphill would have gone further (terrain.js).
+        const e = { club: s.club, dist: s.flatDist ?? s.dist, lateral: null };
         const realEnd = s.endKind === 'shot' || s.endKind === 'ball-on-green';
         if (realEnd) {
           const aim = aimFor(s.start, s.time, hs.aims);
@@ -212,14 +211,6 @@ export function windEffect(deg, wind, dist) {
 }
 
 // ---------- uphill and downhill ----------
-// Metres to add to a shot's distance for a rise (target above the player,
-// positive) or a drop (negative).
-export function elevationAdjust(rise) {
-  if (!Number.isFinite(rise)) return 0;
-  const r = Math.max(-MAX_RISE_M, Math.min(MAX_RISE_M, rise));
-  return r >= 0 ? UP_PER_M * r : DOWN_PER_M * r;
-}
-
 // How far a shot from `origin` to `spot` plays, with the ground heights from
 // `height` (p -> metres or null, from terrain.js) and the wind. Lie is not
 // included: it changes the club, not the distance.

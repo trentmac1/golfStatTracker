@@ -4,6 +4,7 @@ import { distance, miss, missLabel, missBucket, median, quantile, toLocal } from
 import { pointInPolygon } from './greens.js';
 import { lieAt } from './holemap.js';
 import { firstPuttLeave, firstPuttLong } from './puttline.js';
+import { elevationAdjust, heightFn } from './terrain.js';
 
 export const DEFAULT_GREEN_RADIUS = 12; // m, used until front/back are known
 export const FAIRWAY_HALF_WIDTH = 15;   // m, for auto fairway result from a tee target
@@ -155,7 +156,9 @@ export function approachSpot(courseHole, start, end) {
 }
 
 // Everything the UI and the round totals need for one hole.
-export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
+// `height` (p -> ground height, terrain.js) gives each shot its rise or drop
+// and the distance it would have gone on the flat (`flatDist`).
+export function deriveHole(courseHole, holeStat = {}, holeShots = [], { height = null } = {}) {
   const hs = { ...emptyHoleStat(), ...holeStat };
   const par = courseHole?.par ?? 4;
   const green = courseHole?.green ?? null;
@@ -172,6 +175,13 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
     else if (green) { end = green; endKind = 'green-centre'; }
 
     const dist = end ? distance(start, end) : null;
+    // Uphill shots would have gone further on the flat, downhill ones less
+    // (club distances use this). Only with a real finish and heights for both ends.
+    let rise = null, flatDist = null;
+    if (dist && height && (endKind === 'shot' || endKind === 'ball-on-green')) {
+      const h0 = height(start), h1 = height(end);
+      if (h0 != null && h1 != null) { rise = Math.round((h1 - h0) * 10) / 10; flatDist = Math.max(0, dist + elevationAdjust(h1 - h0)); }
+    }
     const isTee = i === 0;
     const isLast = i === n - 1;
     const onGreen =
@@ -219,7 +229,7 @@ export function deriveHole(courseHole, holeStat = {}, holeShots = []) {
       if (at) spot = approachSpot(courseHole, start, at);
     }
     return {
-      ...s, index: i, start, end, endKind, dist, isTee, isLast, onGreen, startLie, endLie,
+      ...s, index: i, start, end, endKind, dist, rise, flatDist, isTee, isLast, onGreen, startLie, endLie,
       target, targetKind, miss: m, result,
       approach: targetKind === 'green', spot,
     };
@@ -287,13 +297,14 @@ const pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
 
 // Totals for one round. `course` has holes[], `round.holes` maps n -> holeStat.
 export function deriveRound(course, round, shots) {
+  const height = heightFn(course);
   const byHole = new Map();
   for (const s of shots) {
     if (!byHole.has(s.hole)) byHole.set(s.hole, []);
     byHole.get(s.hole).push(s);
   }
   const holes = playOrder(course, round).map((n) => holeFor(course, n))
-    .map((h) => deriveHole(h, round.holes?.[h.n], byHole.get(h.n) ?? []));
+    .map((h) => deriveHole(h, round.holes?.[h.n], byHole.get(h.n) ?? [], { height }));
   const played = holes.filter((h) => h.complete);
   const sum = (arr, f) => arr.reduce((a, h) => a + (f(h) ?? 0), 0);
 
@@ -504,12 +515,15 @@ export const rate = (c) => (c.of ? (100 * (c.hit ?? c.made)) / c.of : null);
 export const hasClubDistance = (s) => !!(s.club && s.dist && s.club !== 'Putter' && s.endKind !== 'green-centre');
 // …and that count towards club distances: not a mishit, a penalty, or left out by hand.
 export const countsForDistance = (s) => hasClubDistance(s) && !s.mishit && !s.penalty && !s.noDist;
+// The distance a shot counts for in club distances: on the flat when the
+// course has heights (an uphill 150 m counts as 160), else as measured.
+export const clubDist = (s) => s.flatDist ?? s.dist;
 
 export function clubDistances(derivedHoles) {
   const by = {};
   for (const h of derivedHoles) for (const s of h.shots) {
     if (!countsForDistance(s)) continue;
-    (by[s.club] ??= []).push(s.dist);
+    (by[s.club] ??= []).push(clubDist(s));
   }
   return Object.entries(by).map(([club, d]) => ({
     club, count: d.length, mean: d.reduce((a, b) => a + b, 0) / d.length, median: median(d),

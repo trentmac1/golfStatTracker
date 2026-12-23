@@ -1,4 +1,4 @@
-# Status (updated 21 Dec 2026)
+# Status (updated 23 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 23 Dec: the Stats page scrolls like a high-end website: each category has its own moving scene (a scorecard the pencil marks, the tee box and drive, approaches landing, a bunker splash, a putt, the bag of clubs) behind frosted-glass tiles. Reduce Motion turns the motion off ([stats-motion.md](stats-motion.md)).
 - 21 Dec: the round's Wind fills itself in from the live readings (average over the round); choosing it by hand stops that. Club distances count each shot as it would have gone on the flat on courses with heights.
 - 21 Dec: Refresh hole maps (and Get heights) turns into a progress bar while it runs.
 - 21 Dec: plays-like distances for uphill and downhill (1 m per metre up, 0.8 m per metre down), on the hole screen and in the aim circle ([aim.md](aim.md#uphill-and-downhill-21-dec-2026-app-0180)). Picked from a review of other golf apps' features (21 Dec) after the shortlist: strokes gained against your own level, a plain-words round summary and practice plan, Stableford/net and playing partners, automatic carry numbers, auto-advance holes, club dispersion charts, hole notes, sharing a round as a picture, a course game plan, putt break lines.
@@ -34,6 +35,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.21.0 (23 Dec, PR open): Stats page scenes and glass. `js/statsfx.js` (scroll engine: one frame loop while anything moves, scenes that ride in with their title then park so the tiles slide over them, crossfades, reveals, count-ups, the category bar's sliding highlight) and `js/views/statsart.js` (the six scenes as inline SVG on one fixed stage, coloured from the theme). Tiles, charts, the category bar, the selector, the tab bar and the trend sheet are frosted glass. Idle and background pauses, and a lite mode if frames run slow. Reduce Motion: still scenes and fades only. `tests/statsfx.test.mjs`. Checked in Chromium (light and dark themes, Reduce Motion, Last 5/10/All, trend sheet, jumping between categories, the empty page); not yet on the iPhone in Safari or Bluefy. Details in [stats-motion.md](stats-motion.md).
 
 - App 0.20.0 (21 Dec, PR open): automatic Wind and club distances on the flat. `autoWind` (conditions.js) sets `round.conditions.wind` from `round.windLog`'s live readings (average speed, gusts at 30%: under 1.5 m/s calm, 4 light, 8 breezy, else strong) with `windAuto` and `windKmh`; run after each reading on the hole screen and when a scorecard opens (so older rounds with readings fill in); a hand choice sets `windByPlayer` and it stops. Shots get `rise`/`flatDist` from the course heights; club distances and the aim circle use them. README roadmap brought up to date.
 
@@ -123,6 +126,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: try the new Stats page (0.21.0) on the iPhone, in Safari and in Bluefy: checklist in the handover. Say if anything stutters, looks wrong in a theme, or the phone warms up.
 - Trent: 0.18.0 confirmed at Ashgrove (21 Dec). After 0.19.1: Courses › Keperra › Get heights, then check *plays …* and ↑/↓ on a Keperra hole.
 - Trent: try the aim circle (0.17.0) at the range or on the course: checklist in the handover. Then Claude: compare circle sizes with where shots finished (`aims` vs shots).
 - Trent (17 Dec fixes): flash firmware 0.8.0 and pair the tracker (press its button, connect, tap Pair); update the Pi (`git pull && sudo systemctl restart golf-courses`); then run the on-course checklist from the 17 Dec handover. Keep the 0.7.1 UF2 in case pairing doesn't work in Bluefy.

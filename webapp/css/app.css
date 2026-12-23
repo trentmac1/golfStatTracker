@@ -1174,3 +1174,289 @@ path.aim-drift { stroke: #9be3ff; stroke-width: 2; stroke-opacity: .8; }
 .aim-row small { color: var(--muted); font-size: 13px; }
 .aim-row.on { border-color: #0b7fb8; background: color-mix(in srgb, #9be3ff 22%, var(--card)); }
 .cond-auto { margin: -2px 0 8px; font-size: 13px; }
+
+/* ---------- stats page: scenes, glass and scroll motion (0.21.0) ---------- */
+/* The Stats page floats over a fixed stage: one scene per category
+   (js/views/statsart.js), which js/statsfx.js fades between and moves with
+   the scroll. Tiles, charts and the category bar are frosted glass over it.
+   Scene colours come from the theme, so every theme gets its own look. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+body[data-view="stats"] { background: transparent; }
+.stats-stage { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100lvh; z-index: -1; overflow: hidden; pointer-events: none; background: var(--paper); }
+.scn { position: absolute; inset: 0; visibility: hidden; opacity: 0; transform-origin: 50% 42%;
+  background: radial-gradient(130% 90% at 50% 40%, transparent 55%, color-mix(in srgb, var(--ink) 8%, transparent)), var(--scn-bg, var(--paper)); }
+.scn.on { will-change: opacity, transform; }
+/* The 600 × 844 board, kept the screen's height and centred (wider than a phone). */
+.scn-art { position: absolute; top: 0; height: 100%; left: 50%; width: 71.09vh; width: 71.09lvh; margin-left: -35.545vh; margin-left: -35.545lvh; }
+@media (min-aspect-ratio: 600/844) {
+  .scn-art { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+}
+.scn-art .ly { position: absolute; inset: 0; }
+.scn-art .pane { position: absolute; }
+/* Only the layers that move get layers of their own on the phone's GPU. */
+.scn.on .mv { will-change: transform; }
+.scn-art svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
+.stage-grain { position: absolute; inset: 0; opacity: .07; background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+/* Soft glows: radial gradients that drift slowly (moved by the compositor). */
+.orb { position: absolute; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--oc) var(--glow, 42%), transparent), color-mix(in srgb, var(--oc) 0%, transparent));
+  animation: orb-drift 19s ease-in-out infinite alternate; }
+.orb.o1 { --oc: var(--o1); }
+.orb.o2 { --oc: var(--o2); animation-duration: 24s; animation-delay: -8s; }
+.orb.o3 { --oc: var(--o3); animation-duration: 31s; animation-delay: -15s; }
+@keyframes orb-drift {
+  0% { transform: translate3d(-5%, -3%, 0) scale(1); }
+  50% { transform: translate3d(6%, 4%, 0) scale(1.1); }
+  100% { transform: translate3d(-2%, 7%, 0) scale(.94); }
+}
+/* Ambient motion stops when the page sits still a while, the app is in the background, or a scene is hidden. */
+.stats-stage.fx-idle *, .stats-stage.fx-hidden *, .scn:not(.on) *, .fx-lite .stats-stage * { animation-play-state: paused !important; }
+
+/* Scene palettes: three glow colours and a base, all from the theme. */
+.scn-scoring { --o1: var(--flag); --o2: var(--red); --o3: var(--blue);
+  --scn-bg: radial-gradient(circle, color-mix(in srgb, var(--ink) 20%, transparent) 1.1px, transparent 1.6px) 0 0 / 26px 26px,
+    linear-gradient(172deg, color-mix(in srgb, var(--flag) 17%, var(--paper)), var(--paper) 52%, color-mix(in srgb, var(--red) 7%, var(--paper))); }
+.scn-tee { --o1: var(--blue); --o2: var(--flag); --o3: var(--turf); }
+.scn-approach { --o1: var(--better); --o2: var(--flag); --o3: var(--blue); }
+.scn-short { --o1: var(--flag); --o2: var(--sand); --o3: var(--red); --glow: 34%; }
+.scn-putting { --o1: var(--better); --o2: var(--turf-deep); }
+.scn-clubs { --o1: var(--blue); --o2: var(--turf); --o3: var(--red); --glow: 30%;
+  --scn-bg: linear-gradient(180deg, color-mix(in srgb, var(--blue) 16%, var(--paper)), var(--paper) 46%, color-mix(in srgb, var(--blue) 10%, var(--paper))); }
+
+/* Scoring: the scorecard. */
+.l-card, .l-card2 { transform-origin: 50% 50%; }
+
+.cd-shadow { fill: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cd-body { stroke: color-mix(in srgb, var(--ink) 14%, transparent); stroke-width: 1.2; }
+.cd-body.back { fill: color-mix(in srgb, var(--card) 80%, transparent); }
+.cd-head { fill: color-mix(in srgb, var(--bar) 90%, transparent); }
+.cd-head.back { fill: color-mix(in srgb, var(--bar) 50%, transparent); }
+.cd-grid { fill: none; stroke: color-mix(in srgb, var(--ink) 15%, transparent); stroke-width: 1; }
+.cd-club, .cd-date { font: 700 15px var(--num); letter-spacing: 3px; fill: color-mix(in srgb, var(--ink) 55%, transparent); }
+.cd-date { text-anchor: end; }
+.cd-lab { font: 700 12px var(--num); letter-spacing: 1.6px; fill: color-mix(in srgb, var(--ink) 48%, transparent); }
+.cd-lab.hd { fill: var(--bar-muted); }
+.cd-lab.sm { font-size: 10px; }
+.cd-n { font: 700 18px var(--num); fill: var(--bar-ink); text-anchor: middle; }
+.cd-par { font: 600 18px var(--num); fill: var(--muted); text-anchor: middle; }
+.cd-sc { font: 700 33px var(--num); fill: var(--ink); text-anchor: middle; }
+.cd-sc.tot { font-size: 30px; }
+.cd-pt { font: 600 16px var(--num); fill: var(--muted); text-anchor: middle; }
+.cd-mk { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.cd-mk.under, .cd-mk.tot { stroke: var(--red); }
+.cd-mk.over { stroke: var(--blue); }
+.cd-sig { stroke: color-mix(in srgb, var(--ink) 22%, transparent); stroke-width: 1; }
+.cd-pencil-sh { fill: color-mix(in srgb, var(--ink) 20%, transparent); }
+.pc-wood { fill: #e8cda4; }
+.pc-lead { fill: #3a3a3a; }
+.pc-facet { stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: .8; }
+.pc-end { fill: color-mix(in srgb, var(--flag) 55%, var(--ink)); }
+
+/* Zooms centre on what they zoom to: the drive's landing, the pin, the clubs' pivot. */
+.scn-tee .l-land, .scn-tee .l-trace { transform-origin: 67.3% 52.1%; }
+.scn-approach .l-green, .scn-approach .l-arcs { transform-origin: 58% 64%; }
+.scn-clubs .l-arcs { transform-origin: 50% 114%; }
+
+/* Off the tee. */
+.trees { fill: color-mix(in srgb, var(--turf-deep) 34%, var(--paper)); }
+.trees.far { fill: color-mix(in srgb, var(--turf-deep) 17%, var(--paper)); }
+.fw-stripe { fill: color-mix(in srgb, #fff 13%, transparent); }
+.far-green { fill: color-mix(in srgb, var(--better) 55%, var(--paper)); }
+.haze { fill: color-mix(in srgb, var(--paper) 40%, transparent); }
+.tee-edge { fill: color-mix(in srgb, var(--turf-deep) 48%, var(--paper)); }
+.tee-cut { fill: none; stroke: color-mix(in srgb, #fff 34%, transparent); stroke-width: 1.5; }
+.tee-stripe { stroke: color-mix(in srgb, #fff 9%, transparent); stroke-width: 40; }
+.shade { fill: color-mix(in srgb, var(--ink) 24%, transparent); }
+.peg { fill: #f4f1ea; }
+.tr-glow { fill: none; stroke: var(--flag); stroke-opacity: .24; stroke-width: 7; stroke-linecap: round; }
+.tr-glow.w { stroke-width: 16; stroke-opacity: .1; }
+.tr-core { fill: none; stroke-width: 2.8; stroke-linecap: round; }
+.tr-halo { fill: color-mix(in srgb, var(--flag) 45%, transparent); }
+.tr-dot { fill: #fff; }
+.tr-land { opacity: 0; }
+.tr-ring { fill: none; stroke: var(--flag); stroke-width: 2; }
+.tr-tick { stroke: color-mix(in srgb, var(--ink) 40%, transparent); stroke-width: 1.2; }
+.tr-lab { font: 700 24px var(--num); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: color-mix(in srgb, var(--paper) 75%, transparent); stroke-width: 5; stroke-linejoin: round; }
+.cloud { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, var(--cloud, color-mix(in srgb, #fff 80%, transparent)), color-mix(in srgb, #fff 0%, transparent)); animation: cloud-drift 70s linear infinite alternate; }
+.cloud.c2 { animation-duration: 90s; animation-delay: -30s; }
+.cloud.c3 { animation-duration: 110s; animation-delay: -60s; }
+@keyframes cloud-drift { from { transform: translate3d(-12%, 0, 0); } to { transform: translate3d(14%, 0, 0); } }
+
+/* Approach. */
+.fw { fill: color-mix(in srgb, var(--turf) 38%, var(--paper)); }
+.fw-band { fill: color-mix(in srgb, #fff 11%, transparent); }
+.ring { fill: none; stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.3; stroke-dasharray: 5 7; }
+.fringe { fill: color-mix(in srgb, var(--turf) 50%, var(--paper)); }
+.g-stripe { stroke: color-mix(in srgb, #fff 9%, transparent); stroke-width: 19; }
+.bunker-lip { fill: none; stroke: color-mix(in srgb, var(--turf-deep) 38%, transparent); stroke-width: 3; stroke-linecap: round; }
+.cup { fill: color-mix(in srgb, var(--ink) 85%, #000); }
+.stick { stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
+.stick-shadow { stroke: color-mix(in srgb, var(--ink) 22%, transparent); stroke-width: 2.4; stroke-linecap: round; }
+.flag { position: absolute; transform-origin: 0 50%; animation: flag-wave 2.4s ease-in-out infinite alternate; }
+.flag svg { position: static; width: 100%; height: 100%; display: block; overflow: visible; }
+.flag path { fill: var(--red); }
+@keyframes flag-wave { 0% { transform: skewY(-5deg) scaleX(.93); } 100% { transform: skewY(5deg) scaleX(1.03); } }
+.ripple { position: absolute; border-radius: 50%; border: 1.5px solid color-mix(in srgb, #fff 80%, transparent); opacity: 0; animation: ripple 5.4s cubic-bezier(.2,.6,.3,1) infinite; }
+.ripple.d1 { animation-delay: 1.8s; }
+.ripple.d2 { animation-delay: 3.6s; }
+@keyframes ripple { 0% { transform: scale(.2); opacity: 0; } 10% { opacity: .85; } 100% { transform: scale(2.6); opacity: 0; } }
+.ap-glow, .sp-glow, .pt-glow { fill: none; stroke: color-mix(in srgb, var(--ink) 12%, transparent); stroke-width: 7; stroke-linecap: round; }
+.ap, .sp-arc, .sp-roll, .pt-core { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
+.ap-halo { fill: color-mix(in srgb, #fff 50%, transparent); }
+.ap-dot { fill: #fff; }
+.ap-land { opacity: 0; }
+.ap-land ellipse { fill: color-mix(in srgb, #fff 30%, transparent); stroke: #fff; stroke-width: 1.6; transform-box: fill-box; transform-origin: center; }
+.ap-land.in ellipse { animation: land-ring 1.3s cubic-bezier(.2,.7,.3,1); }
+@keyframes land-ring { from { transform: scale(2.6); opacity: 0; } 30% { opacity: 1; } to { transform: none; } }
+
+/* Short game. */
+.face { fill: none; stroke: color-mix(in srgb, var(--sand) 55%, var(--ink)); stroke-opacity: .3; stroke-width: 7; }
+.rake { fill: none; stroke: color-mix(in srgb, var(--sand) 65%, var(--ink)); stroke-opacity: .22; stroke-width: 1.5; }
+.sp-sand circle { fill: var(--scn-sand-hi); stroke: color-mix(in srgb, var(--sand) 60%, var(--ink)); stroke-opacity: .35; stroke-width: .6; opacity: 0; }
+.glint { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, #fff, color-mix(in srgb, #fff 0%, transparent)); opacity: 0; animation: glint 3.6s ease-in-out infinite; }
+.glint.d1 { animation-delay: 1.2s; }
+.glint.d2 { animation-delay: 2.4s; }
+@keyframes glint { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: .9; transform: scale(1.3); } }
+
+/* Putting. */
+.mow { stroke: color-mix(in srgb, #fff 6%, transparent); stroke-width: 64; }
+.ct { fill: none; stroke: color-mix(in srgb, var(--turf-deep) 26%, transparent); stroke-width: 1.1; }
+.ct.major { stroke: color-mix(in srgb, var(--turf-deep) 40%, transparent); stroke-width: 1.8; }
+.slope-ar { fill: none; stroke: color-mix(in srgb, #fff 60%, transparent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cup-lip { fill: color-mix(in srgb, #fff 55%, transparent); }
+.flag-shadow { fill: color-mix(in srgb, var(--ink) 16%, transparent); }
+.aim { stroke: color-mix(in srgb, #fff 80%, transparent); stroke-width: 1.8; stroke-dasharray: 1 8; stroke-linecap: round; }
+.pt-glow { stroke-width: 10; }
+.pt-shade { fill: color-mix(in srgb, var(--ink) 16%, transparent); }
+.pt-drop { fill: none; stroke: #fff; stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.pt-drop.in { animation: drop-ring 1.6s cubic-bezier(.2,.7,.3,1); }
+@keyframes drop-ring { from { transform: scale(.8); opacity: .95; } to { transform: scale(3.2); opacity: 0; } }
+
+/* Clubs. */
+.spoke { stroke: color-mix(in srgb, var(--ink) 6%, transparent); stroke-width: 1; }
+.dist { fill: none; stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.3; stroke-dasharray: 3 6; }
+.dist-t { font: 700 16px var(--num); letter-spacing: 1px; fill: color-mix(in srgb, var(--ink) 45%, transparent); text-anchor: middle; }
+.pivot { fill: color-mix(in srgb, var(--blue) 22%, transparent); }
+.l-fan .club { position: absolute; transform-origin: 50% 100%; }
+.scn.on .l-fan .club { will-change: transform; }
+.club svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.grip { stroke: color-mix(in srgb, var(--ink) 72%, transparent); stroke-width: 7; stroke-linecap: round; }
+.shaft { stroke: color-mix(in srgb, var(--ink) 30%, #fff); stroke-width: 2.8; }
+.hd.iron { fill: color-mix(in srgb, var(--blue) 14%, #dfe5ea); stroke: color-mix(in srgb, var(--ink) 40%, transparent); stroke-width: 1; }
+.hd.wood { fill: color-mix(in srgb, var(--ink) 82%, var(--blue)); stroke: color-mix(in srgb, #fff 30%, transparent); stroke-width: 1; }
+.hd-face { fill: none; stroke: color-mix(in srgb, #fff 45%, transparent); stroke-width: 1.4; }
+.hd-groove { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, transparent); stroke-width: 1; }
+.club-t, .club-d { font: 700 15px var(--num); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: color-mix(in srgb, var(--paper) 70%, transparent); stroke-width: 4; stroke-linejoin: round; }
+.club-d { font-size: 12px; font-weight: 600; fill: var(--muted); }
+
+/* Dark themes: softer clouds, brighter glows. */
+:root[data-theme="dracula"], :root[data-theme="monokai"], :root[data-theme="nord"], :root[data-theme="gruvbox-dark"], :root[data-theme="ubuntu"] {
+  --cloud: color-mix(in srgb, var(--ink) 16%, transparent);
+  --scn-sand: color-mix(in srgb, var(--sand) 40%, var(--paper)); --scn-sand-hi: color-mix(in srgb, var(--sand) 58%, var(--paper)); --scn-sand-lo: color-mix(in srgb, var(--sand) 22%, var(--paper));
+  --gl-a: 60%; --gl-b: 40%; --gl-hi: rgba(255, 255, 255, .2); --gl-rim: rgba(255, 255, 255, .1); --gl-sheen: rgba(255, 255, 255, .07);
+  --gl-shadow: 0 14px 34px -14px rgba(0, 0, 0, .6), 0 2px 6px -2px rgba(0, 0, 0, .4);
+}
+
+/* ---- frosted glass over the scenes ---- */
+:root { --scn-sand: var(--sand); --scn-sand-hi: color-mix(in srgb, var(--sand) 55%, #fff); --scn-sand-lo: color-mix(in srgb, var(--sand) 78%, var(--ink));
+  --gl-a: 64%; --gl-b: 42%; --gl-hi: rgba(255, 255, 255, .7); --gl-rim: rgba(255, 255, 255, .45); --gl-sheen: rgba(255, 255, 255, .3);
+  --gl-shadow: 0 12px 30px -14px rgba(8, 28, 16, .3), 0 2px 6px -3px rgba(8, 28, 16, .16);
+  --gl-blur: blur(20px) saturate(175%); }
+.fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .work-list > li, .putt-sum > span, .score-mix > span) {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow);
+  border-radius: 18px;
+}
+.fx .stats-page :is(.tile, .putt-sum > span, .score-mix > span) { border-radius: 18px; }
+.fx .stats-page .score-mix > span { border-radius: 14px; }
+.fx .stats-page .putt-table { border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.fx .stats-page .putt-table th, .fx .stats-page .putt-table td { border-bottom-color: color-mix(in srgb, var(--ink) 10%, transparent); }
+.fx .stats-page .putt-table tfoot th, .fx .stats-page .putt-table tfoot td { border-bottom: 0; }
+.fx .stats-page .club-list li + li { border-top-color: color-mix(in srgb, var(--ink) 9%, transparent); }
+.fx .stats-page .club-row:active, .fx .stats-page button.tile[data-metric]:active, .fx .stats-page button.sg-row[data-metric]:active, .fx .stats-page .miss-grid.tappable:active {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--card) 86%, transparent), color-mix(in srgb, var(--card) 70%, transparent));
+}
+.fx .stats-page button.sg-row[data-metric]:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+/* The handicap card: dark glass with a glow behind the number. */
+.fx .stats-page .hc-card {
+  position: relative; overflow: hidden; isolation: isolate; border-radius: 22px; padding: 18px 18px;
+  background: linear-gradient(112deg, transparent 32%, rgba(255, 255, 255, .1) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat,
+    linear-gradient(150deg, color-mix(in srgb, var(--bar) 84%, transparent), color-mix(in srgb, var(--bar) 66%, transparent));
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 .5px rgba(255, 255, 255, .12), 0 18px 40px -18px color-mix(in srgb, var(--bar) 80%, #000);
+}
+.fx .stats-page .hc-card::before { content: ''; position: absolute; z-index: -1; left: -30px; top: -50px; width: 190px; height: 190px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bar-accent) 42%, transparent), color-mix(in srgb, var(--bar-accent) 0%, transparent)); }
+.fx .stats-page .hc-card:active { background: linear-gradient(150deg, color-mix(in srgb, var(--bar) 94%, transparent), color-mix(in srgb, var(--bar) 80%, transparent)); }
+.fx .stats-page .sg-chart { padding: 14px 14px 10px; }
+.fx .stats-page .miss-grid { padding: 8px; }
+.fx .stats-page .mp-bg { fill: color-mix(in srgb, #8fd18f 20%, transparent); }
+.fx .stats-page .trend { padding: 2px; }
+/* Text that sits straight on a scene gets a soft halo of the page colour. */
+.fx .stats-page :is(h3, .note, .miss-note, .empty, .club-key, .mp-key, .sl-key, .sub, .grp-tag) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
+.fx .stats-page .sl-bar { box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--ink) 40%, transparent); }
+
+/* Selectors and the category bar are glass too. */
+.fx .stats-page .page-head .seg { background: color-mix(in srgb, var(--card) 50%, transparent); border-color: color-mix(in srgb, var(--card) 40%, transparent);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); box-shadow: inset 0 1px 0 var(--gl-hi), var(--gl-shadow); }
+.fx .stats-page .page-head .seg button + button { border-left-color: color-mix(in srgb, var(--ink) 10%, transparent); }
+.fx .stats-page .page-head { position: relative; z-index: 1; transform-origin: 50% 0; }
+.fx .stat-nav { background: color-mix(in srgb, var(--paper) 52%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); z-index: 6; }
+/* Once the page moves, glass covers the strip under the status bar too; once the bar sticks it casts a shadow. */
+.stats-cap { position: fixed; z-index: 7; left: 0; right: 0; top: 0; height: var(--safe-t); pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: color-mix(in srgb, var(--paper) 52%, transparent); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); }
+.fx-scrolled .stats-cap { opacity: 1; }
+.fx .stat-nav { transition: box-shadow .25s; }
+.fx-stuck .stat-nav { box-shadow: 0 10px 24px -18px color-mix(in srgb, var(--ink) 60%, transparent); }
+.fx .stat-nav button { position: relative; z-index: 1; background: transparent; border-color: transparent; transition: color .25s, transform .12s ease-out; }
+.fx .stat-nav button.on { color: var(--on-sel); }
+.nav-pill { position: absolute; z-index: 0; left: 0; top: 8px; width: 0; height: 36px; border-radius: 18px; background: var(--sel); pointer-events: none;
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--sel) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18); }
+body[data-view="stats"] .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparent); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); }
+
+/* Category headings: a tall opening for each category's scene, the title at its foot. */
+.stats-page .grp { position: relative; }
+.grp-anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--safe-t) + 60px); }
+/* A jump from the category bar stops with the title a third of the way down, so its scene shows in the gap. */
+.fx .grp-anchor { scroll-margin-top: max(calc(var(--safe-t) + 60px), 30vh); }
+/* The title, then a clear gap where the category's scene shows before the tiles slide over it. */
+.grp-hero { position: relative; margin: 44px 0 10px; padding-bottom: clamp(150px, 25vh, 230px); }
+.grp:first-of-type .grp-hero { margin-top: 16px; }
+.grp-num { display: flex; align-items: center; gap: 10px; font: 700 13px/1 var(--num); letter-spacing: 3px; color: var(--grp-ac, var(--turf-deep)); }
+.grp-rule { flex: 1; max-width: 140px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, currentColor, color-mix(in srgb, currentColor 0%, transparent)); transform-origin: 0 50%; }
+.stats-page .grp-hero .grp-title { position: relative; margin: 10px 0 0; padding: 0; border: 0; font: 700 50px/0.95 var(--num); letter-spacing: -.6px; scroll-margin-top: 0;
+  text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.grp-title .ltrs { display: inline; }
+.grp-title .ltr { display: inline-block; white-space: pre; }
+.grp-hero .info-btn { vertical-align: 14px; }
+.grp-tag { margin: 8px 0 0; color: var(--muted); font-size: 16px; font-weight: 500; }
+.grp-hero .info-body { margin-top: 12px; }
+.grp[data-grp="scoring"] { --grp-ac: color-mix(in srgb, var(--flag) 55%, var(--ink)); }
+.grp[data-grp="tee"] { --grp-ac: var(--blue); }
+.grp[data-grp="approach"] { --grp-ac: var(--better); }
+.grp[data-grp="short"] { --grp-ac: color-mix(in srgb, var(--sand) 40%, var(--warn)); }
+.grp[data-grp="putting"] { --grp-ac: var(--turf); }
+.grp[data-grp="clubs"] { --grp-ac: color-mix(in srgb, var(--blue) 60%, var(--ink)); }
+.trend rect { transform-box: fill-box; }
+.miss-plot .mp-dot, .miss-plot .mp-ring, .miss-plot .mp-fringe, .miss-plot .mp-green { transform-box: fill-box; transform-origin: center; }
+
+/* Waiting to rise in (statsfx.js); with Reduce Motion nothing waits. */
+.fx-motion .fx-wait { opacity: 0; }
+
+/* A trend opened from the Stats page is a sheet of frosted glass. */
+dialog.sheet.fx-sheet { background: color-mix(in srgb, var(--paper) 80%, transparent); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: 0 60px 0 0 color-mix(in srgb, var(--paper) 80%, transparent), inset 0 1px 0 var(--gl-hi); }
+dialog.sheet.fx-sheet::backdrop { background: rgba(10, 25, 15, .38); }
+dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, transparent); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .work-list > li, .putt-sum > span, .score-mix > span) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fx .stat-nav, body[data-view="stats"] .tabbar, dialog.sheet.fx-sheet { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body[data-view="stats"] .tabbar { background: var(--bar); }
+}

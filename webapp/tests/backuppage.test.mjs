@@ -14,7 +14,7 @@ import {
 } from '../js/views/backupart.js';
 import {
   kitState, paintKit, satSpots, traceData, sampleTrace, traceAt, tracePaths, traceHtml, TRACE,
-  trackerStageHtml, captureStageHtml, KIT_SCENE, TRACE_SCENE,
+  trackerStageHtml, captureStageHtml, KIT_SCENE, kitScene, TRACE_SCENE,
 } from '../js/views/trackerart.js';
 import { FILES, fileDay, roundsSinceBackup, claudeFiles, csvText } from '../js/export.js';
 import { saveFile, saveFiles } from '../js/ui.js';
@@ -241,6 +241,14 @@ test('kit: the light follows what the tracker is doing; satellites, battery, a s
   assert.equal(k.sats, 12); assert.equal(k.battery, 100); assert.equal(k.wob, 1); assert.equal(k.snd, 1);
   assert.equal(kitState({ state: 'idle' }).battery, null);
   assert.equal(satSpots().length, 12);
+  // The satellites sit round the tracker, on the board and off the tracker itself.
+  for (const [y, scale] of [[404, 1.18], [430, 1]]) {
+    for (const sp of satSpots(y, scale)) {
+      assert.ok(sp.x > 60 && sp.x < 540 && sp.y > 0 && sp.y < 844, `on the board: ${sp.x}, ${sp.y}`);
+      // Outside the tracker as it lies tilted on the desk (about 280 × 104 there).
+      assert.ok(((sp.x - 300) / (140 * scale)) ** 2 + ((sp.y - y - 10 * scale) / (52 * scale)) ** 2 > 1.2, `off the tracker: ${sp.x}, ${sp.y}`);
+    }
+  }
   // Painting it on the scene.
   const sats = Array.from({ length: 12 }, (_, i) => new El({ dataset: { i: String(i) } }));
   const locks = Array.from({ length: 12 }, (_, i) => new El({ dataset: { i: String(i) } }));
@@ -261,15 +269,24 @@ test('kit: the light follows what the tracker is doing; satellites, battery, a s
   assert.ok(scene.cls.has('st-idle') && !scene.cls.has('kit-on'));
   assert.doesNotThrow(() => paintKit(null, connected()));
   // Under Reduce Motion the scene doesn't rock.
-  const still = new El({ kids: { '.l-kit': new El(), '.l-sky': new El(), '.kit-dev': new El(), '.kit-wob': new El() } });
+  const kitEl = () => new El({ kids: { '.l-kit': new El(), '.l-orb': new El(), '.l-sky': new El(), '.kit-dev': new El(), '.kit-wob': new El() } });
+  const still = kitEl();
   KIT_SCENE.update(still, fx, { p: 0.2, still: true });
   paintKit(still, connected({ gyroPeak: 1500 }));
   assert.equal(still.querySelector('.kit-wob').anims.length, 0);
-  assert.equal(still.querySelector('.l-kit').style.transform, 'none');
-  const moving = new El({ kids: { '.l-kit': new El(), '.l-sky': new El(), '.kit-dev': new El() } });
+  // Standing as the page opens, whatever the scroll, so it's the layout the satellites are placed for.
+  const opened = kitEl();
+  KIT_SCENE.update(opened, fx, { p: 0.35 });
+  for (const sel of ['.l-kit', '.l-orb', '.l-sky', '.kit-dev']) assert.equal(still.querySelector(sel).style.transform, opened.querySelector(sel).style.transform, sel);
+  const moving = kitEl();
   KIT_SCENE.update(moving, fx, { p: 0.6 });
   assert.match(moving.querySelector('.kit-dev').style.transform, /^perspective\(1100px\) rotateX\([\d.]+deg\)/);
   assert.ok(lift(moving.querySelector('.l-kit').style.transform) < lift(moving.querySelector('.l-sky').style.transform), 'the desk faster than the sky');
+  assert.equal(moving.querySelector('.l-orb').style.transform, moving.querySelector('.l-kit').style.transform, 'the orbits ride with the tracker');
+  // The Backup page's tracker moves quicker once parked, to stay over its two cards.
+  const quick = kitEl();
+  kitScene({ rate: 0.6, sky: 0.3 }).update(quick, fx, { p: 0.6 });
+  assert.ok(lift(quick.querySelector('.l-kit').style.transform) < lift(moving.querySelector('.l-kit').style.transform));
 });
 
 // ---------- the swing trace ----------

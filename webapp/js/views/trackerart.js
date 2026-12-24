@@ -7,9 +7,9 @@
 //          antenna, the battery under them. It's live: the light flashes as
 //          the real one does (a slow blue breath connected, two flashes every
 //          2 s in a round, three while recording), the battery bar fills to
-//          its charge, a swing rocks it and a clap sends a ripple out. Above
+//          its charge, a swing rocks it and a clap sends a ripple out. Round
 //          it, satellites on their orbits light up one by one as the GPS
-//          finds them and draw lines down to it once it has a fix; Bluetooth
+//          finds them and draw lines in to it once it has a fix; Bluetooth
 //          rings pulse out while the phone is connected.
 //   trace  a swing from the phone's training data as an instrument would draw
 //          it: its rotation over the two seconds round the strike, the sound
@@ -48,30 +48,28 @@ export function kitState(t) {
   };
 }
 
-// Where the satellites sit on their orbits across the sky (board units), the
-// order they light up in, and the three orbits.
+// Three orbits round the tracker (board units from its middle, times the
+// kit's scale) and where the satellites sit on them, in the order they light
+// up. They ride with the tracker, so a lit satellite's line stays on its
+// antenna, and the spots keep clear of the tracker and of the words above it.
 export const ORBITS = [
-  { cx: 300, cy: 236, rx: 330, ry: 74, rot: -11 },
-  { cx: 300, cy: 268, rx: 262, ry: 118, rot: 17 },
-  { cx: 300, cy: 196, rx: 360, ry: 52, rot: 4 },
+  { dy: 10, rx: 150, ry: 78, rot: -10 },
+  { dy: 14, rx: 205, ry: 128, rot: 14 },
+  { dy: 4, rx: 290, ry: 104, rot: -6 },
 ];
-const ON_ORBIT = [[0, 282], [1, 234], [2, 90], [1, 288], [0, 246], [2, 264], [0, 78], [2, 108], [0, 300], [2, 72], [0, 102], [1, 300]];
-export function satSpots() {
-  return ON_ORBIT.map(([o, deg]) => {
-    const { cx, cy, rx, ry, rot } = ORBITS[o];
-    const a = (deg * Math.PI) / 180, r = (rot * Math.PI) / 180;
-    const x = Math.cos(a) * rx, y = Math.sin(a) * ry;
-    return { x: cx + x * Math.cos(r) - y * Math.sin(r), y: cy + x * Math.sin(r) + y * Math.cos(r), o };
-  });
-}
-const orbitPath = ({ cx, cy, rx, ry, rot }) => {
-  const pts = Array.from({ length: 49 }, (_, i) => {
-    const a = (i / 48) * Math.PI * 2, r = (rot * Math.PI) / 180;
-    const x = Math.cos(a) * rx, y = Math.sin(a) * ry;
-    return [cx + x * Math.cos(r) - y * Math.sin(r), cy + x * Math.sin(r) + y * Math.cos(r)];
-  });
-  return `M${pts.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L')}Z`;
+// Placed for the Tracker screen as it opens on phones 700 to 812 points tall:
+// the first ones above the tracker and to the right of the words, the rest under it.
+const ON_ORBIT = [[2, 294], [0, 259], [0, 315], [1, 83], [0, 135], [0, 235], [0, 345], [1, 47], [2, 104], [0, 75], [2, 68], [0, 105]];
+const onOrbit = (o, deg, y, scale) => {
+  const { dy, rx, ry, rot } = ORBITS[o];
+  const a = (deg * Math.PI) / 180, r = (rot * Math.PI) / 180;
+  const x = Math.cos(a) * rx * scale, yy = Math.sin(a) * ry * scale;
+  return { x: 300 + x * Math.cos(r) - yy * Math.sin(r), y: y + dy * scale + x * Math.sin(r) + yy * Math.cos(r), o };
 };
+// y and scale: the kit's (kitHtml).
+export const satSpots = (y = 404, scale = 1) => ON_ORBIT.map(([o, deg]) => onOrbit(o, deg, y, scale));
+const orbitPath = (o, y, scale) =>
+  `M${Array.from({ length: 49 }, (_, i) => { const q = onOrbit(o, i * 7.5, y, scale); return `${f1(q.x)} ${f1(q.y)}`; }).join('L')}Z`;
 
 // The tracker, drawn on its own 240 × 150 sheet.
 function deviceSvg(id) {
@@ -114,11 +112,16 @@ function deviceSvg(id) {
 // The kit: sky and satellites, Bluetooth rings, the tracker on the desk.
 // opts.y: where the tracker sits on the board (its middle); opts.scale.
 export function kitHtml({ id = 'kit', y = 430, scale = 1 } = {}) {
-  const sats = satSpots();
+  const sats = satSpots(y, scale);
   const dw = 252 * scale, dh = dw * (150 / 240);
   const cx = 300, cy = y;
   const rings = [0, 1, 2].map((i) => `<i class="bt-ring r${i}" style="${at(cx - 120 * scale, cy - 120 * scale, 240 * scale, 240 * scale)}"></i>`).join('');
-  const lock = sats.map((s, i) => `<path class="lock" data-i="${i}" d="M${f1(s.x)} ${f1(s.y + 6)}L${f1(cx + 18 * scale)} ${f1(cy - 8 * scale)}"/>`).join('');
+  // A lit satellite's line runs from its edge to the GPS antenna.
+  const ax = cx + 18 * scale, ay = cy - 8 * scale;
+  const lock = sats.map((s, i) => {
+    const d = Math.hypot(ax - s.x, ay - s.y) || 1;
+    return `<path class="lock" data-i="${i}" d="M${f1(s.x + ((ax - s.x) / d) * 10)} ${f1(s.y + ((ay - s.y) / d) * 10)}L${f1(ax)} ${f1(ay)}"/>`;
+  }).join('');
   const satEls = sats.map((s, i) => `<g class="sat" data-i="${i}" transform="translate(${f1(s.x)} ${f1(s.y)})">
       <circle class="sat-glow" r="13"/><rect class="sat-pan" x="-15" y="-2.6" width="10" height="5.2" rx="1"/><rect class="sat-pan" x="5" y="-2.6" width="10" height="5.2" rx="1"/>
       <rect class="sat-body" x="-4.2" y="-4.2" width="8.4" height="8.4" rx="1.6"/></g>`).join('');
@@ -128,7 +131,8 @@ export function kitHtml({ id = 'kit', y = 430, scale = 1 } = {}) {
   }).join('');
   return `
     ${orb('o1', 300, cy - 60, 300)}${orb('o2', 80, cy + 220, 230)}${orb('o3', 540, 150, 220)}
-    <div class="ly mv l-sky">${svg(`<g class="kit-stars">${stars}</g>${ORBITS.map((o) => `<path class="orbit" d="${orbitPath(o)}"/>`).join('')}<g class="locks">${lock}</g>${satEls}`)}</div>
+    <div class="ly mv l-sky">${svg(`<g class="kit-stars">${stars}</g>`)}</div>
+    <div class="ly mv l-orb">${svg(`${ORBITS.map((_, o) => `<path class="orbit" d="${orbitPath(o, y, scale)}"/>`).join('')}<g class="locks">${lock}</g>${satEls}`)}</div>
     <div class="ly mv l-kit">
       <div class="kit-bt">${rings}</div>
       <div class="kit-dev" style="${at(cx - dw / 2, cy - dh / 2, dw, dh)}">
@@ -286,29 +290,29 @@ export function traceHtml(d0, { id = 'trace' } = {}) {
 
 // ---------- the stages ----------
 export const trackerStageHtml = () =>
-  `<div class="scn scn-kit kit-big st-idle" data-scene="kit"><div class="scn-art">${kitHtml({ id: 'tk', y: 404, scale: 1.18 })}</div></div><div class="stage-grain"></div>`;
+  `<div class="scn scn-kit kit-big st-idle" data-scene="kit"><div class="scn-art">${kitHtml({ id: 'tk', y: 424, scale: 1.18 })}</div></div><div class="stage-grain"></div>`;
 export const captureStageHtml = (d) =>
   `<div class="scn scn-trace" data-scene="trace"><div class="scn-art">${traceHtml(d)}</div></div><div class="stage-grain"></div>`;
 
 // ---------- what the scenes do with the scroll ----------
 // The kit rides in with its title and parks; the tracker turns a little as
-// you scroll, and the sky drifts slower than the desk.
-export const KIT_SCENE = {
+// you scroll, its orbits with it, and the stars drift slower. Under Reduce
+// Motion it stands as the page opens (p 0.35), the layout the spots are for.
+// rate: how fast the tracker moves once parked (the Backup page's is quicker,
+// so it stays in the gap over its two cards); sky: the stars'.
+export const kitScene = ({ rate = 0.32, sky = 0.12 } = {}) => ({
   update(el, fx, { p, still }) {
     const { put, clamp, mix, ease } = fx;
     el._still = !!still;
-    if (still) {
-      put($(el, '.l-kit'), 'transform', 'none');
-      put($(el, '.l-sky'), 'transform', 'none');
-      put($(el, '.kit-dev'), 'transform', 'perspective(1100px) rotateX(46deg) rotateZ(-14deg)');
-      return;
-    }
-    put($(el, '.l-kit'), 'transform', fx.parkT(p, 0.32));
-    put($(el, '.l-sky'), 'transform', fx.parkT(p, 0.12));
-    const q = ease.inOut3(clamp((p + 0.4) / 1.8));
-    put($(el, '.kit-dev'), 'transform', `perspective(1100px) rotateX(${f1(mix(58, 40, q))}deg) rotateZ(${f1(mix(-26, -6, q))}deg) translate3d(0, ${f1(mix(26, 0, ease.out3(clamp((p + 0.5) / 0.6))))}px, 0)`);
+    const pk = still ? 0.35 : p;
+    put($(el, '.l-kit'), 'transform', fx.parkT(pk, rate));
+    put($(el, '.l-orb'), 'transform', fx.parkT(pk, rate));
+    put($(el, '.l-sky'), 'transform', fx.parkT(pk, sky));
+    const q = ease.inOut3(clamp((pk + 0.4) / 1.8));
+    put($(el, '.kit-dev'), 'transform', `perspective(1100px) rotateX(${f1(mix(58, 40, q))}deg) rotateZ(${f1(mix(-26, -6, q))}deg) translate3d(0, ${f1(mix(26, 0, ease.out3(clamp((pk + 0.5) / 0.6))))}px, 0)`);
   },
-};
+});
+export const KIT_SCENE = kitScene();
 
 // The trace rides in and parks; the playhead runs along the swing from the
 // takeaway to the follow-through as you read down the page.

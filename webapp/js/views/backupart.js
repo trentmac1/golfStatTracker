@@ -18,7 +18,7 @@
 //          the moon and stars in Dark. Switching rises the one in.
 import { AW, AH, f1, esc, svg, orb, at, stops, smoothPath, memo } from './statsart.js';
 import { shortName } from './coursesart.js';
-import { kitHtml, KIT_SCENE } from './trackerart.js';
+import { kitHtml, kitScene } from './trackerart.js';
 
 const $ = (root, sel) => { const m = memo(root); if (!m.has(sel)) m.set(sel, root.querySelector(sel)); return m.get(sel); };
 const $$ = (root, sel) => { const m = memo(root); const k = `*${sel}`; if (!m.has(k)) m.set(k, [...root.querySelectorAll(sel)]); return m.get(k); };
@@ -401,7 +401,9 @@ const linkPath = (p) => {
   const mx = (p.x + HUB.x) / 2 + (p.x - HUB.x) * 0.35, my = (p.y + HUB.y) / 2 - 40;
   return `M${f1(p.x)} ${f1(p.y - 14)}Q${f1(mx)} ${f1(my)} ${HUB.x} ${HUB.y + 26}`;
 };
-const PLAYERS = [[150, 196], [200, 146], [400, 146], [450, 196], [126, 286], [474, 290]];
+// Other players' phones round the server, low enough to stay clear of the
+// words under the title while the scene rides in with it.
+const PLAYERS = [[196, 200], [404, 200], [142, 240], [458, 240], [126, 306], [474, 306]];
 export function shareHtml(courses = []) {
   const pins = sharePins(courses);
   const shown = labelled(pins);
@@ -478,7 +480,7 @@ export function riseLook(stage) {
 export function backupStageHtml(data = {}) {
   const art = {
     file: fileHtml(data.file),
-    kit: kitHtml({ id: 'bk', y: 430 }),
+    kit: kitHtml({ id: 'bk', y: 505 }),
     bag: bagHtml(data.bag),
     share: shareHtml(data.courses),
     look: lookHtml(),
@@ -507,7 +509,7 @@ export const BACKUP_SCENES = {
       }
     },
   },
-  kit: KIT_SCENE,
+  kit: kitScene({ rate: 0.6, sky: 0.3 }),
   bag: {
     update(el, fx, { p, still }) {
       const { put, span, ease } = fx;

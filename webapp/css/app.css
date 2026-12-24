@@ -3125,7 +3125,8 @@ dialog.ce-sheet #rnName:focus { outline: none; border-color: var(--turf); box-sh
 .fc.fresh { translate: 0 calc(-15 * var(--bu)); }
 /* The cards drop into the drawer as the page opens, the back ones first. */
 .scn-file .fc { animation: fc-drop .95s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(.2s + (18 - var(--k)) * 42ms); }
-@keyframes fc-drop { from { translate: 0 calc(-84 * var(--bu)); opacity: 0; } 12% { opacity: 1; } }
+/* Opaque almost at once, so a falling card never shows the ones behind through it. */
+@keyframes fc-drop { from { translate: 0 calc(-84 * var(--bu)); opacity: 0; } 5% { opacity: 1; } }
 .fc-in { position: absolute; inset: 0; border-radius: calc(7 * var(--bu)); background: var(--fc-paper); transform-origin: 50% 100%; -webkit-backface-visibility: hidden; backface-visibility: hidden;
   box-shadow: inset 0 calc(1 * var(--bu)) 0 rgba(255, 255, 255, .7), 0 calc(-2 * var(--bu)) calc(6 * var(--bu)) rgba(50, 30, 10, .16); }
 :root[data-theme="dark"] .fc-in { box-shadow: inset 0 calc(1 * var(--bu)) 0 rgba(255, 255, 255, .08), 0 calc(-2 * var(--bu)) calc(6 * var(--bu)) rgba(0, 0, 0, .5); }
@@ -3320,7 +3321,8 @@ dialog.ce-sheet #rnName:focus { outline: none; border-color: var(--turf); box-sh
 .sh-busy .sv-led { animation-duration: .5s; fill: var(--flag); }
 @keyframes sv-blink { 0%, 70% { opacity: 1; } 71%, 80% { opacity: .2; } 81% { opacity: 1; } }
 .sv-vent { fill: none; stroke: color-mix(in srgb, var(--ink) 18%, transparent); stroke-width: 2; stroke-linecap: round; }
-.sh-hub-t { font: 700 11px var(--num); letter-spacing: 2.4px; text-anchor: middle; fill: var(--muted); }
+.sh-hub-t { font: 700 11px var(--num); letter-spacing: 2.4px; text-anchor: middle; fill: var(--muted);
+  paint-order: stroke; stroke: color-mix(in srgb, var(--paper) 85%, transparent); stroke-width: 5; stroke-linejoin: round; }
 .sh-pin .pn { fill: var(--turf); stroke: var(--card); stroke-width: 1.6; transition: fill .5s; }
 .sh-pin .pn-dot { fill: var(--card); transition: opacity .3s; }
 .sh-pin .pn-tick { fill: none; stroke: var(--card); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .3s; }

@@ -8,6 +8,9 @@ import { estimate, differential } from '../handicap.js';
 import { quantile } from '../geo.js';
 import { esc, m, one, signed, fmtDate, sheet, info, titled } from '../ui.js';
 import { METRICS, APPROACH, seriesFor, trendNote, approachSplit, clubMetric, clubShots } from '../trends.js';
+import { mountStatsFx } from '../statsfx.js';
+import { reducedMotion } from '../motion.js';
+import { stageHtml, SCENES } from './statsart.js';
 
 // Approach misses, drawn as one green seen from where each shot was hit:
 // long is up the page, left is left. Every hole's green is scaled to the drawn
@@ -71,8 +74,39 @@ function missPlot(spots, missCounts) {
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 
-// The page's categories, in order: [id, name]. Each is a heading the nav jumps to.
-const GROUPS = [['scoring', 'Scoring'], ['tee', 'Off the tee'], ['approach', 'Approach'], ['short', 'Short game'], ['putting', 'Putting'], ['clubs', 'Clubs']];
+// The page's categories, in order: [id, name, line under the name]. Each is a
+// section with its own background scene (statsart.js) that the nav jumps to.
+const GROUPS = [
+  ['scoring', 'Scoring', 'Handicap, scores and where the strokes go'],
+  ['tee', 'Off the tee', 'Fairways, distance and what follows'],
+  ['approach', 'Approach', 'Greens hit and where the misses finish'],
+  ['short', 'Short game', 'Getting up and down'],
+  ['putting', 'Putting', 'Putts, pace and what\'s left'],
+  ['clubs', 'Clubs', 'How far each club goes'],
+];
+// A category's opening: its number, its name (letters that rise in one by
+// one; screen readers get the plain name) and a short line.
+const letters = (t) => `<span class="sr-only">${esc(t)}</span><span class="ltrs" aria-hidden="true">${[...t].map((c) => `<span class="ltr">${esc(c)}</span>`).join('')}</span>`;
+function groupHead(id, info = null) {
+  const i = GROUPS.findIndex((g) => g[0] === id);
+  const [, name, tag] = GROUPS[i];
+  const title = info ? titled('h2', letters(name), info.key, info.html, 'class="grp-title"') : `<h2 class="grp-title">${letters(name)}</h2>`;
+  return `<span class="grp-anchor" id="grp-${id}"></span><header class="grp-hero"><div class="grp-hero-in">
+    <span class="grp-num">${String(i + 1).padStart(2, '0')}<i class="grp-rule" aria-hidden="true"></i></span>
+    ${title}<p class="grp-tag">${tag}</p></div></header>`;
+}
+const shortDay = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// What the backgrounds draw from your rounds: the latest card's first nine,
+// average drive, and club distances.
+function stageData(items, clubs, drive) {
+  const latest = [...items].reverse().find((x) => x.r.holes.filter((h) => h.complete).length >= 9);
+  const card = latest ? {
+    course: latest.course.name, date: shortDay(latest.round.date),
+    holes: latest.r.holes.filter((h) => h.complete).slice(0, 9).map((h) => [Number(holeLabel(h.hole)), h.par, h.score, h.putts]),
+  } : null;
+  return { card, drive, clubs: clubs.map((c) => [c.club, c.mean]) };
+}
 // A stat tile that opens its trend (metric: a METRICS key).
 const tile = (metric, value, label, sub = '') => `<button class="tile${String(value).includes(' · ') ? ' multi' : ''}" data-metric="${metric}"><b>${value}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
 
@@ -88,11 +122,24 @@ export async function statsView(root) {
     if (r.holesPlayed) all.push({ round, course, shots, r });
   }
   let range = Number(await db.getSetting('statsRange', 10));
+  // The page floats over a stage of moving backgrounds (statsfx.js, statsart.js).
+  root.innerHTML = '<div class="stats-stage" aria-hidden="true"></div><div class="stats-cap" aria-hidden="true"></div><div class="stats-body"></div>';
+  const stage = root.querySelector('.stats-stage'), content = root.querySelector('.stats-body');
+  let fx = null, stageKey = '';
 
   function draw() {
+    fx?.before();
+    paint();
+    if (!content.querySelector('.stats-page')) return;
+    if (fx) fx.refresh();
+    else fx = mountStatsFx(root, { scenes: SCENES });
+  }
+
+  function paint() {
     const items = range ? all.slice(-range) : all;
     if (!items.length) {
-      root.innerHTML = `<section class="page"><header class="page-head"><h1>Stats</h1></header>
+      stage.innerHTML = '';
+      content.innerHTML = `<section class="page"><header class="page-head"><h1>Stats</h1></header>
         <p class="empty">Stats appear once you've finished a hole. Start a round from the home screen.</p></section>`;
       return;
     }
@@ -134,7 +181,7 @@ export async function statsView(root) {
     const base = Math.min(hi, Math.max(lo, 0));
     const bars = trend.map((t, i) => {
       const y1 = y(Math.max(t.v, base)), y2 = y(Math.min(t.v, base));
-      return `<rect x="${i * bw + bw * 0.18}" y="${y1}" width="${bw * 0.64}" height="${Math.max(y2 - y1, 1)}" class="${t.v > 0 ? 'over' : 'under'}"><title>${fmtDate(t.x.round.date)}: ${signed(Math.round(t.v))} per 18</title></rect>`;
+      return `<rect x="${i * bw + bw * 0.18}" y="${y1}" width="${bw * 0.64}" height="${Math.max(y2 - y1, 1)}" class="${t.v > 0 ? 'over' : 'under'} ${t.v >= base ? 'up' : 'dn'}"><title>${fmtDate(t.x.round.date)}: ${signed(Math.round(t.v))} per 18</title></rect>`;
     }).join('');
     const axisText = (v) => signed(v).replace('-', '−');
 
@@ -219,7 +266,10 @@ export async function statsView(root) {
     const approachShots = approachRows.reduce((x, b) => x + b.shots, 0);
 
     const tapInfo = info('stats-tap', 'Tap a stat to see how it has changed over these rounds.');
-    root.innerHTML = `
+    const data = stageData(items, clubs, avgOf((r) => r.drivingDistance));
+    const key = JSON.stringify(data);
+    if (key !== stageKey) { stageKey = key; stage.innerHTML = stageHtml(data); }
+    content.innerHTML = `
     <section class="page stats-page">
       <header class="page-head"><h1>Stats</h1>
         <div class="seg small" role="group" aria-label="Rounds included">
@@ -229,10 +279,12 @@ export async function statsView(root) {
       </header>
       ${tapInfo.body}
       <nav class="stat-nav" aria-label="Stat categories">
+        <span class="nav-pill" aria-hidden="true"></span>
         ${GROUPS.map(([id, label]) => `<button data-jump="${id}">${label}</button>`).join('')}
       </nav>
 
-      ${titled('h2', 'Scoring', 'stats-hc', hcInfo, 'class="grp-title" id="grp-scoring"')}
+      <section class="grp" data-grp="scoring">
+      ${groupHead('scoring', { key: 'stats-hc', html: hcInfo })}
       <button class="hc-card" data-metric="hcDiff">
         <div class="hc-num">${hc.index != null ? `<b>${hc.index.toFixed(1)}</b><span>Handicap estimate</span>`
           : hc.usable ? `<b>${hc.diffs.at(-1).toFixed(1)}</b><span>Latest differential</span>` : '<b class="none">–</b><span>Handicap estimate</span>'}</div>
@@ -265,8 +317,10 @@ export async function statsView(root) {
       </div>
       ${worst ? `<p class="note">Biggest gap: <b>${worst.label}</b> (${Math.abs(worst.v).toFixed(1)} per round). Closest to tour: <b>${best.label}</b>.</p>` : ''}`
         : '<p class="empty">Strokes gained needs finished holes with a green set and every shot marked.</p>'}
+      </section>
 
-      <h2 class="grp-title" id="grp-tee">Off the tee</h2>
+      <section class="grp" data-grp="tee">
+      ${groupHead('tee')}
       <div class="tiles">
         ${tile('fairways', ratio(sum((r) => r.fairwaysHit), sum((r) => r.fairwayChances)), 'Fairways', `L ${fw.left} · R ${fw.right} · Short ${fw.short}`)}
         ${tile('driving', avgOf((r) => r.drivingDistance) ? `${m(avgOf((r) => r.drivingDistance))} m` : '–', 'Driving distance', 'average, par 4s and 5s')}
@@ -274,8 +328,10 @@ export async function statsView(root) {
         ${tile('girAfterTee', rates([ex.girFromFairway, ex.girFromMiss]), 'GIR after the tee shot', 'fairway hit · fairway missed')}
         ${sgTile('tee')}
       </div>
+      </section>
 
-      <h2 class="grp-title" id="grp-approach">Approach</h2>
+      <section class="grp" data-grp="approach">
+      ${groupHead('approach')}
       <div class="tiles">
         ${tile('gir', ratio(sum((r) => r.gir), sum((r) => r.girChances)), 'Greens in reg.')}
         ${tile('girByPar', rates([3, 4, 5].map((p) => ex.girByPar[p])), 'GIR, par 3 · 4 · 5')}
@@ -298,8 +354,10 @@ export async function statsView(root) {
         <p class="mp-key"><span><i class="mp-dot-k hit"></i>On the green ${hits} · ${Math.round((100 * hits) / approaches)}%</span><span><i class="mp-dot-k miss"></i>Missed ${misses}</span>${spots.some((sp) => missPoint(sp).far) ? '<span><i class="mp-dot-k far"></i>Further out</span>' : ''}<span>↑ Line of play</span></p></div>
       <p class="miss-note">${topMiss ? `Most common miss: <b>${cap(topMiss[0])}</b>, ${topMiss[1]} of ${approaches} approaches.` : 'Every approach found the green.'}</p>`
         : '<p class="empty">No approaches recorded yet. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>'}
+      </section>
 
-      <h2 class="grp-title" id="grp-short">Short game</h2>
+      <section class="grp" data-grp="short">
+      ${groupHead('short')}
       <div class="tiles">
         ${tile('scrambling', ratio(sum((r) => r.scrambles), sum((r) => r.scrambleChances)), 'Scrambling', 'par or better after missing the green')}
         ${tile('sand', ratio(sum((r) => r.sandSaves), sum((r) => r.sandChances)), 'Sand saves')}
@@ -308,8 +366,10 @@ export async function statsView(root) {
         ${tile('chipsPerMiss', ex.missedGreens ? (ex.chipsMissed / ex.missedGreens).toFixed(2) : '–', 'Chips per missed green')}
         ${sgTile('around')}
       </div>
+      </section>
 
-      <h2 class="grp-title" id="grp-putting">Putting</h2>
+      <section class="grp" data-grp="putting">
+      ${groupHead('putting')}
       <div class="tiles">
         ${tile('putts', one(perPuttHole(sum((r) => r.putts))), 'Putts', 'per 18')}
         ${tile('puttsPerGir', ex.girHoles ? (ex.girPutts / ex.girHoles).toFixed(2) : '–', 'Putts per GIR')}
@@ -339,8 +399,10 @@ export async function statsView(root) {
         <tfoot><tr><th>All</th><td>${putting.total.holes}</td><td>${putting.total.puttsPerHole.toFixed(2)}</td><td>${pc(putting.total.onePuttPct)}</td><td>${pc(putting.total.threePuttPct)}</td><td>${m1(putting.total.leave)}</td><td>${pc(putting.total.shortPct)}</td></tr></tfoot>
       </table>`
         : `<p class="empty">Putting by distance needs first putt lengths. Open <b>Putts on the green</b> on the hole screen, put the pin where the hole was and check your putts.</p>`}
+      </section>
 
-      <h2 class="grp-title" id="grp-clubs">Clubs</h2>
+      <section class="grp" data-grp="clubs">
+      ${groupHead('clubs')}
       ${titled('h3', 'Clubs to work on', 'stats-workon', `Ranked by strokes lost per shot against the same tour baseline, for clubs with 3 or more shots.${sg.shots.length ? ` Your average across all clubs is ${Math.abs(avgPerShot).toFixed(2)} lost per shot.` : ''}`)}
       ${workOn.length ? `
       <ol class="work-list">${workOn.map((c) => `<li><b>${esc(c.club)}</b><span>${why(c)}</span><small>${c.count} shots</small></li>`).join('')}</ol>
@@ -351,6 +413,7 @@ export async function statsView(root) {
       ${clubs.length ? `<p class="club-key"><span><i class="ck-box"></i>middle half of shots</span><span><i class="ck-avg"></i>average</span><span>lowest and highest shots at each end</span></p>
         <ul class="club-list">${clubs.map(clubRow).join('')}</ul>`
         : '<p class="empty">Tap a shot on the hole screen and pick its club to build these.</p>'}
+      </section>
 
     </section>`;
   }
@@ -377,6 +440,7 @@ export async function statsView(root) {
       if (after) after.scrollTop = scroll;
     };
     sheet('<div class="trend-body"></div>', (d) => {
+      d.classList.add('fx-sheet');
       body(d);
       d.addEventListener('click', async (e) => {
         const t = e.target.closest('[data-nodist]');
@@ -403,7 +467,7 @@ export async function statsView(root) {
 
   root.addEventListener('click', async (e) => {
     const j = e.target.closest('[data-jump]');
-    if (j) { root.querySelector(`#grp-${j.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (j) { root.querySelector(`#grp-${j.dataset.jump}`)?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }); return; }
     const t = e.target.closest('[data-metric]');
     if (t) { openTrend(t.dataset.metric); return; }
     const c = e.target.closest('[data-club]');
@@ -415,7 +479,7 @@ export async function statsView(root) {
     draw();
   });
   draw();
-  return {};
+  return { destroy() { fx?.destroy(); } };
 }
 
 // One club in Club distances: average up top, then its spread from the lowest to

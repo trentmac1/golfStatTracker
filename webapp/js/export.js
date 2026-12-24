@@ -1,4 +1,6 @@
-// CSV exports. JSON backup/restore lives in db.js.
+// Exports: the CSV of rounds, and the files the Backup page saves (the JSON
+// backup, the CSV and the tracker's training data). Backup and restore of the
+// database itself live in db.js.
 import { deriveRound, holeLabel } from './stats.js';
 
 const cell = (v) => {
@@ -41,4 +43,32 @@ export function allCsv(items) {
     S.push(...shotRows);
   }
   return { holes: H.join('\n'), shots: S.join('\n') };
+}
+
+// ---------- the Backup page's files ----------
+// File names as they've always been, so older exports sort with new ones.
+export const fileDay = (now = new Date()) => now.toISOString().slice(0, 10);
+export const FILES = {
+  backup: (day) => ({ name: `golf-tracker-backup-${day}.json`, type: 'application/json' }),
+  csv: (day) => ({ name: `golf-tracker-${day}.csv`, type: 'text/csv' }),
+  capture: (day) => ({ name: `golf-tracker-capture-${day}.json`, type: 'application/json' }),
+};
+
+// Rounds started or finished since the last backup: what a backup would add
+// (Home's reminder and the Backup page). lastBackup: ISO time or null.
+export const roundsSinceBackup = (rounds, lastBackup) =>
+  rounds.filter((r) => !lastBackup || (r.finishedAt ?? r.date) > lastBackup);
+
+// The CSV of every round: { holes, shots } tables in one file.
+export function csvText(items) {
+  const { holes, shots } = allCsv(items);
+  return `${holes}\n\n${shots}`;
+}
+
+// The files for Claude after a round: the backup, the CSV and, when the phone
+// has any, the tracker's training data. parts: { backup, csv, capture }
+// (text; capture null without training data). Each file: { key, name, type, text }.
+export function claudeFiles(parts, day = fileDay()) {
+  return ['backup', 'csv', 'capture'].filter((k) => parts[k] != null)
+    .map((k) => ({ key: k, ...FILES[k](day), text: parts[k] }));
 }

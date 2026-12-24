@@ -141,6 +141,8 @@ export const put = (store, value) => (MERGED.has(store) && value?.id != null
 export const del = (store, id) => tx(store, 'readwrite', (t) => req2p(t.objectStore(store).delete(id)));
 export const byIndex = (store, index, key) =>
   tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAll(key))).then((list) => { list.forEach((v) => remember(store, v)); return list; });
+// How many records a store holds, without loading them (the Backup page's counts).
+export const count = (store) => tx(store, 'readonly', (t) => req2p(t.objectStore(store).count()));
 export const keysByIndex = (store, index, key) =>
   tx(store, 'readonly', (t) => req2p(t.objectStore(store).index(index).getAllKeys(key)));
 

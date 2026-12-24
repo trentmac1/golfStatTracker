@@ -1,28 +1,73 @@
-// Training data (Phase 3): the tracker's capture mode, syncing its log of
-// swing snippets and button labels to the phone, and exporting it as JSON for
-// the Phase 4 analysis.
+// Training data (0.26.0): what the tracker records, over a swing from the
+// phone's own data drawn as an instrument would (views/trackerart.js).
+//
+//   Tracker      its storage as a ring (the 70% mark is where a round clears
+//                it), what's still to sync, Sync and Clear. Opening the screen
+//                with the tracker connected (and no round in play) syncs by
+//                itself. In a round the round keeps it synced and clear.
+//   Practice     the practice green (chips and putts) or the range (every
+//                full swing). Starting copies the tracker to the phone and
+//                clears it; stopping ends the session, puts the tracker back
+//                as rounds want it, and syncs (training.js).
+//   This phone   what's been synced, Export and Delete exported data.
+//   Sessions     each session, opening to its swings.
+//
+// Retired in 0.26.0: the button-press labelling steps for rounds (no presses
+// in rounds since 14 Nov), the Range/Round mode picker and the Capture
+// switch (rounds and sessions set them), Start/End round by hand, and "sync,
+// export and clear first" before practice. The trigger and impact levels
+// stay, folded away under the storage card.
 import { tracker, OP, canRecord, RECORDING_KB_PER_MIN } from '../transport.js';
 import * as db from '../db.js';
-import { sessions, exportJson, swingTraces, impactOffsetMs, NOT_SHOT_TEXT } from '../capturelog.js';
+import { sessions, exportJson, swingTraces, impactOffsetMs, NOT_SHOT_TEXT, KIND } from '../capturelog.js';
 import { APP_VERSION } from '../config.js';
-import { esc, toast, saveFile, confirmSheet, titled } from '../ui.js';
-import { syncCaptures, realRows, checkedErase } from '../trackerround.js';
+import { FILES, fileDay } from '../export.js';
+import { esc, toast, saveFile, confirmSheet, info } from '../ui.js';
+import { syncCaptures, realRows, checkedErase, cursor, CLEAR_AT } from '../trackerround.js';
+import { session } from '../roundsession.js';
+import { trackerActivity, roomMinutes, startBlock, startPractice, startRange, stopSession, savedSession } from '../training.js';
+import { captureStageHtml, TRACE_SCENE, traceData } from './trackerart.js';
+import { mountBackupFx, captureOpening } from '../backupfx.js';
+import { letters, plural, whenText, ICON, chev } from './pagebits.js';
 
-// Round mode defaults, from the 15–16 Oct sessions: trigger 250 and an impact
-// of at least 1000 within -400..+250 ms of the peak kept all 14 full shots and
-// cut walking from about 16 saved swings a minute to under 1.
-const ROUND = { trigger: 250, gate: 1000 };
 const hex = (id) => (id >>> 0).toString(16).padStart(8, '0');
 const timeText = (unix) => (unix ? new Date(unix * 1000).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '–');
 const dateText = (unix) => (unix ? new Date(unix * 1000).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Unknown date');
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const RING_R = 34, RING_C = 2 * Math.PI * RING_R;
+const SHOWN = 8;   // sessions listed before "Show more"
 
-// Smallest seq of this log not yet on the phone: where the next sync starts.
-// Damaged placeholders count (trackerround.js damagedPlaceholders).
-function cursor(rows) {
-  const have = new Set(rows.map((r) => r.seq));
-  let s = 0;
-  while (have.has(s)) s++;
-  return s;
+// The swing behind the page: the latest full swing with a strike heard, or
+// failing that the latest strong one. Null: draw the made-up one.
+export function pickSwing(rows) {
+  const swings = rows.filter((r) => r.kind === KIND.swing && r.bytes && !r.damaged)
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0) || b.seq - a.seq);
+  return swings.find((r) => r.peakGyro >= 700 && r.impactLevel) ?? swings.find((r) => r.peakGyro >= 400) ?? null;
+}
+
+// A session's kind, headline number and summary line.
+export function sessionSummary(s) {
+  const kind = s.practice ? 'practice' : s.soundGate ? 'round' : 'range';
+  const putts = s.labels.filter((l) => !l.double).length, chips = s.labels.filter((l) => l.double).length;
+  const parts = [];
+  if (s.practice) parts.push(`recorded ${Math.round(s.recordedMs / 60000)} min`, plural(putts, 'putt'), plural(chips, 'chip'));
+  if (s.tracks?.length) parts.push(`motion track ${Math.round((s.tracks.length * 8) / 60)} min`);
+  if (s.strokes?.length) parts.push(`${plural(s.strokes.length, 'chip or putt candidate', 'chip and putt candidates')}`);
+  parts.push(plural(s.swings.length, 'swing'));
+  if (s.real) parts.push(plural(s.real, 'labelled shot'));
+  if (s.pressSeqs.size) parts.push(plural(s.pressSeqs.size, 'button press', 'button presses'));
+  if (s.notShot.size) parts.push(plural(s.notShot.size, 'not a shot', 'not shots'));
+  const full = s.swings.length - s.real - s.pressSeqs.size - s.notShot.size;
+  if (s.soundGate && full > 0) parts.push(plural(full, 'full shot'));
+  if (s.missed) parts.push(`${s.missed} missed`);
+  if (s.rejects?.length) parts.push(`${s.rejects.length} rejected`);
+  return {
+    kind,
+    label: { practice: 'Practice', round: 'Round', range: 'Range' }[kind],
+    big: kind === 'practice' ? putts + chips : s.swings.length,
+    bigLabel: kind === 'practice' ? (putts + chips === 1 ? 'stroke' : 'strokes') : s.swings.length === 1 ? 'swing' : 'swings',
+    line: parts.join(' · '),
+  };
 }
 
 function sparkline(bytes) {
@@ -44,162 +89,349 @@ function sparkline(bytes) {
     <path d="${env}" class="env"/><line x1="${px}" x2="${px}" y1="0" y2="${H}" class="peak"/>
     <polyline points="${gyro}" class="gyro"/></svg>`;
 }
-
 // Decoding a swing for its picture is the slow part; do it once per record.
-const drawn = new Map();
+const drawnSwings = new Map();
 function swingBits(w) {
-  if (!drawn.has(w.id)) drawn.set(w.id, { spark: sparkline(w.bytes), off: impactOffsetMs(w.bytes) });
-  return drawn.get(w.id);
+  if (!drawnSwings.has(w.id)) drawnSwings.set(w.id, { spark: sparkline(w.bytes), off: impactOffsetMs(w.bytes) });
+  return drawnSwings.get(w.id);
+}
+
+function swingRows(s) {
+  if (!s.swings.length) return '<li class="td-none">No swings in this session.</li>';
+  return s.swings.map((w) => {
+    const { spark, off } = swingBits(w);
+    const lab = s.labelledSeqs.has(w.seq), press = s.pressSeqs.has(w.seq), not = s.notShot.get(w.seq);
+    const tag = lab ? 'Shot' : press ? 'Button press' : not ? `Not a shot: ${NOT_SHOT_TEXT[not]}` : s.soundGate ? 'Full shot' : 'Swing';
+    return `<li class="td-swing ${lab ? 'real' : press || not ? 'press' : ''}">
+      <div class="td-swm"><b>${timeText(w.time)}</b><span>${w.peakGyro} °/s</span>
+        <span>${off == null ? 'no impact heard' : `impact ${off > 0 ? '+' : ''}${off} ms`}</span><i class="td-tag">${esc(tag)}</i></div>
+      ${spark}</li>`;
+  }).join('');
 }
 
 export async function captureView(root) {
-  let rows = [];          // everything on the phone
-  let busy = null;        // 'sync' | 'erase' | 'export'
-  let msg = '';
-  let opened = new Set(); // session keys shown open
+  let rows = [], real = [], list = [];
+  let busy = null, msg = '', levelsOpen = false, showAll = false;
+  const opened = new Set();
+  let saved = await savedSession().catch(() => null);
+  let lastExport = await db.getSetting('captureLastExport', null);
+  const hasBt = tracker.bluetoothAvailable();
 
-  let real = [];          // rows that hold a record (no damaged placeholders)
-  const load = async () => { rows = await db.all('captures'); real = realRows(rows); };
-
-  const draw = () => {
-    const t = tracker, c = t.capture;
-    const stateLine = {
-      idle: 'Not connected.', connecting: 'Connecting…',
-      connected: `Connected to ${esc(t.name ?? 'tracker')}${t.kind === 'fake' ? ' (pretend)' : ''}.`,
-      lost: 'Connection lost. Bring the phone closer and reconnect.',
-    }[t.state];
-
-    let trackerHtml = '';
-    if (t.state === 'connected' && !t.hasCapture) {
-      trackerHtml = `<p class="note warn-note">This tracker has firmware ${esc(t.status?.firmware ?? '')}, which has no capture mode. Update it to 0.2.0 or later (see the firmware release).</p>`;
-    } else if (c) {
-      const logRows = rows.filter((r) => r.logId === c.logId);
-      const from = cursor(logRows);
-      const newCount = Math.max(0, c.nextSeq - from);
-      const pct = c.totalKb ? Math.round((c.usedKb / c.totalKb) * 100) : 0;
-      const sync = t.sync;
-      const tile = (big, label, sub = '', cls = '', a = '') => `<${a ? `button data-a="${a}"` : 'div'} class="tile ${cls}"><b>${big}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</${a ? 'button' : 'div'}>`;
-      trackerHtml = `
-        <div class="tiles tracker-tiles">
-          ${tile(c.session ? 'On' : 'Off', 'Round', c.session ? 'Swings are being saved. Tap to end.' : 'Tap to start, or hold the button 2 s.', c.session ? 'good' : '', 'round')}
-          ${tile(c.enabled ? 'On' : 'Off', 'Capture', c.enabled ? 'Tap to turn off' : 'Tap to turn on', c.enabled ? '' : 'warn', 'capture')}
-          ${tile(String(c.swings), 'Swings saved', `${c.labels} button label${c.labels === 1 ? '' : 's'}`)}
-          ${tile(`${pct}%`, 'Tracker storage', `${c.usedKb} of ${c.totalKb} KB${c.full ? ' · full' : ''}`, c.full ? 'bad' : pct > 80 ? 'warn' : '')}
-        </div>
-        ${titled('h2', 'Capture mode', 'cap-mode', `${c.soundGate == null ? ''
-          : c.soundGate ? '<p><b>Round mode:</b> a swing is saved only if you were still at address, the rotation built up through a downswing, and an impact is heard at the strike, so walking, knocks and reaching for the button don\'t fill the tracker. Chips and putts are usually too quiet for this; from firmware 0.6.0 a motion track of the whole round is kept as well, for learning them.</p>'
-          : '<p><b>Range mode:</b> every swing that reaches the trigger is saved, practice swings and chips included. Use it at the range; it fills the tracker quickly if you walk around.</p>'}
-          <p>${c.soundGate ? 'Round mode uses 250 °/s and impact 1000. If a full shot isn\'t saved, lower the impact level; if walking still saves swings, raise it.' : 'A swing is saved whenever the rotation reaches the trigger: 250 °/s for full swings, 150 for chips and pitches.'}${c.soundGate == null ? ' Update the tracker to firmware 0.3.0 for round mode.' : ''} Settings stay on the tracker when it restarts${c.soundGate == null ? ' (firmware 0.3.0 and later)' : ''}.</p>`)}
-        ${c.soundGate != null ? `
-        <div class="mode-row" role="group" aria-label="Capture mode">
-          <button class="btn ${c.soundGate ? 'ghost' : 'primary'}" data-a="mode-range">Range</button>
-          <button class="btn ${c.soundGate ? 'primary' : 'ghost'}" data-a="mode-round">Round</button>
-        </div>
-        ${c.soundGate && c.gatedOut ? `<p class="note">${c.gatedOut} silent swing${c.gatedOut === 1 ? '' : 's'} skipped since the tracker started.</p>` : ''}` : ''}
-        <div class="trigger-row">
-          <span>Swing trigger <b>${c.trigger} °/s</b></span>
-          <button class="btn ghost small" data-a="trig-down" aria-label="Lower trigger">−</button>
-          <button class="btn ghost small" data-a="trig-up" aria-label="Raise trigger">+</button>
-        </div>
-        ${c.soundGate ? `<div class="trigger-row">
-          <span>Impact needed <b>${c.soundGate}</b></span>
-          <button class="btn ghost small" data-a="gate-down" aria-label="Lower impact level">−</button>
-          <button class="btn ghost small" data-a="gate-up" aria-label="Raise impact level">+</button>
-        </div>` : ''}
-        ${!c.flashOk ? '<p class="note warn-note">The tracker can\'t use its flash storage, so nothing is being saved. Send Claude the serial log.</p>' : ''}
-        ${c.locked != null ? `<p class="note">Round ${c.locked ? '<b>locked by the app</b> (the button hold does nothing)' : 'not locked (a 2 s hold starts or ends it)'} · ${c.ignoredPresses} press${c.ignoredPresses === 1 ? '' : 'es'} ignored as walking · ${c.rejects} rejected swing${c.rejects === 1 ? '' : 's'} logged since the tracker started.</p>` : ''}
-        ${c.imuOverruns ? `<p class="note warn-note">The motion sensor overflowed ${c.imuOverruns} time${c.imuOverruns === 1 ? '' : 's'}; some swings may have gaps (they're flagged in the export).</p>` : ''}
-        ${canRecord(t.status) ? `
-        ${titled('h2', 'Short-game practice', 'cap-practice', 'For the practice green: the tracker records everything, so chips and putts can be learned from it. The phone can go back in the bag once it\'s started. Press the button <b>once after each putt</b> and <b>twice quickly after each chip</b>, standing still. Don\'t press after practice strokes.')}
-        ${c.recording
-          ? `<p class="note"><b>Recording.</b> The tracker is saving all its motion and sound (three flashes every 2 s). About ${Math.max(0, Math.floor((c.totalKb - c.usedKb) / RECORDING_KB_PER_MIN))} min of room left. Press the button <b>once after each putt</b> and <b>twice quickly after each chip</b>, standing still. Don't press after practice strokes.</p>
-             <div class="btn-col"><button class="btn primary" data-a="rec-stop">Stop recording</button></div>`
-          : `<p class="note">Room for about ${Math.max(0, Math.floor((c.totalKb - c.usedKb) / RECORDING_KB_PER_MIN))} min${c.usedKb > 64 ? ' (sync, export and clear the tracker first for the full 45)' : ''}.</p>
-             <div class="btn-col"><button class="btn ghost" data-a="rec-start" ${c.session || c.full || !c.enabled ? 'disabled' : ''}>Start a practice recording</button></div>
-             ${c.session ? '<p class="note">End the round on the tracker first.</p>' : ''}`}` : ''}
-        ${titled('h2', 'Sync', 'cap-sync', 'Clearing only works once everything is synced, and the phone keeps its copy. Clear it after exporting, before the next session.')}
-        ${sync ? `<p class="note">Syncing… ${sync.records} record${sync.records === 1 ? '' : 's'} (${Math.round(sync.got / 1024)} KB)${sync.errors ? `, ${sync.errors} chunk${sync.errors === 1 ? '' : 's'} lost` : ''}.</p>`
-          : `<p class="note">${newCount ? `${newCount} record${newCount === 1 ? '' : 's'} on the tracker ${newCount === 1 ? 'isn\'t' : 'aren\'t'} on this phone yet.` : 'Everything on the tracker is on this phone.'} Log ${hex(c.logId)}.</p>`}
-        <div class="btn-col">
-          <button class="btn primary" data-a="sync" ${busy || !newCount ? 'disabled' : ''}>${busy === 'sync' ? 'Syncing…' : newCount ? `Sync ${newCount} record${newCount === 1 ? '' : 's'}` : 'Synced'}</button>
-          <button class="btn ghost" data-a="erase" ${busy || newCount || c.nextSeq <= 1 ? 'disabled' : ''}>Clear the tracker's storage</button>
-        </div>`;
-    }
-
-    // Sessions, per log (seq order only means something within one log).
+  async function load() {
+    rows = await db.all('captures');
+    real = realRows(rows);
     const byLog = new Map();
     for (const r of real) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
-    const list = [];
+    list = [];
     for (const [logId, rs] of byLog) for (const s of sessions(rs)) list.push({ ...s, key: `${logId}-${s.startSeq}` });
     list.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
-    const totals = list.reduce((a, s) => ({ swings: a.swings + s.swings.length, real: a.real + s.real, missed: a.missed + s.missed }), { swings: 0, real: 0, missed: 0 });
+  }
+  await load();
 
-    const sessionHtml = list.map((s) => {
-      const open = opened.has(s.key);
-      const swingRows = open ? s.swings.map((w) => {
-        const { spark, off } = swingBits(w);
-        const lab = s.labelledSeqs.has(w.seq);
-        const press = s.pressSeqs.has(w.seq);
-        const not = s.notShot.get(w.seq);
-        return `<li class="swing-row ${lab ? 'real' : press || not ? 'press' : ''}">
-          <div class="swing-meta"><b>${timeText(w.time)}</b><span>${w.peakGyro} °/s</span>
-            <span>${off == null ? 'no impact heard' : `impact ${off > 0 ? '+' : ''}${off} ms`}</span>
-            <span class="tag">${lab ? 'Shot' : press ? 'Button press' : not ? `Not a shot: ${NOT_SHOT_TEXT[not]}` : s.soundGate ? 'Full shot' : 'Not labelled'}</span></div>
-          ${spark}
-        </li>`;
-      }).join('') : '';
-      return `<details class="capture-session" data-key="${esc(s.key)}" ${open ? 'open' : ''}>
-        <summary><span><b>${dateText(s.start)}</b> ${timeText(s.start)}${s.end ? `–${timeText(s.end)}` : s.ended ? '' : ' (still on)'}</span>
-          <small>${s.practice ? `practice recording ${Math.round(s.recordedMs / 60000)} min · ${s.labels.filter((l) => !l.double).length} putts · ${s.labels.filter((l) => l.double).length} chips · ` : ''}${s.tracks?.length ? `motion track ${Math.round((s.tracks.length * 8) / 60)} min · ` : ''}${s.strokes?.length ? `${s.strokes.length} chip/putt candidates · ` : ''}${s.swings.length} swing${s.swings.length === 1 ? '' : 's'} · ${s.real} labelled shot${s.real === 1 ? '' : 's'} · ${s.pressSeqs.size ? `${s.pressSeqs.size} button · ` : ''}${s.notShot.size ? `${s.notShot.size} not shot${s.notShot.size === 1 ? '' : 's'} · ` : ''}${s.swings.length - s.real - s.pressSeqs.size - s.notShot.size} ${s.soundGate ? (s.swings.length - s.real - s.pressSeqs.size - s.notShot.size === 1 ? 'full shot' : 'full shots') : 'other'}${s.missed ? ` · ${s.missed} missed` : ''}${s.rejects?.length ? ` · ${s.rejects.length} rejected` : ''}</small></summary>
-        ${open ? `<ul class="swing-list">${swingRows || '<li class="note">No swings in this session.</li>'}</ul>
-          ${s.missed ? `<p class="note">${s.missed} button press${s.missed === 1 ? '' : 'es'} had no swing 1.5–8 s before: shots the trigger missed.</p>` : ''}` : ''}
-      </details>`;
-    }).join('');
-
-    root.innerHTML = `
-    <section class="page tracker capture">
-      <header class="page-head"><a class="back" href="#/tracker">‹ Tracker</a><h1>Training data</h1></header>
-      <p class="note state-${t.state}">${stateLine}${t.error ? ` <span class="err">${esc(t.error)}</span>` : ''}</p>
-      ${t.state !== 'connected' ? `<div class="btn-col">
-        ${tracker.bluetoothAvailable() ? `<button class="btn primary" data-a="connect">${t.state === 'lost' ? 'Reconnect' : 'Connect tracker'}</button>` : ''}
-        <button class="btn ghost" data-a="fake">Try a pretend tracker</button></div>` : ''}
-      ${trackerHtml}
-      ${msg ? `<p class="note" id="capMsg">${esc(msg)}</p>` : ''}
-      <h2>On this phone</h2>
-      <p class="note">${list.length ? `${totals.swings} swings in ${list.length} session${list.length === 1 ? '' : 's'}: ${totals.real} labelled as shots${totals.missed ? `, ${totals.missed} missed by the trigger` : ''}.` : 'Nothing synced yet.'}</p>
-      <div class="btn-col"><button class="btn ghost" data-a="export" ${busy || !real.length ? 'disabled' : ''}>Export training data (JSON)</button>
-        <button class="btn ghost" data-a="prune" ${busy || !rows.length ? 'disabled' : ''}>Delete exported data from this phone</button></div>
-      <p class="note">Training data builds up on the phone and slows syncing down over time. Once you've exported it (and sent it to Claude), deleting it frees the space. Rounds keep their shots; logs from unfinished rounds are kept.${rows.some((r) => r.damaged) ? ` ${rows.filter((r) => r.damaged).length} record${rows.filter((r) => r.damaged).length === 1 ? '' : 's'} couldn't be read off the tracker and ${rows.filter((r) => r.damaged).length === 1 ? 'was' : 'were'} skipped.` : ''}</p>
-      ${sessionHtml}
-      <h2>How to collect it</h2>
-      <ol class="how-list">
-        <li>Tracker in your <b>front trouser pocket</b>, the same way every time.</li>
-        <li>Pick <b>Range</b> at the range or <b>Round</b> on the course, then start a round: hold the button 2 s (two flashes every 2 s while it's on), or tap the Round tile above.</li>
-        <li>Swing as normal. A short magenta flash means a swing was saved. Practice swings and waggles get saved too; that's what the detector learns to ignore.</li>
-        <li>After each <b>real shot</b>, once the follow-through is done, give the button one short press (white blink), 2–5 s after the shot. Don't press for practice swings.</li>
-        <li>End the round (hold 2 s), sync here, export, then clear the tracker. It holds about 270 swings; on the course, sync and clear at the turn if it's over half full.</li>
-      </ol>
-      <h2>Short-game practice (firmware 0.6.0)</h2>
-      <ol class="how-list">
-        <li>Sync, export and clear the tracker first, so there's room for about 45 minutes.</li>
-        <li>On the practice green, tap <b>Start a practice recording</b>, then put the phone away. Tracker in the same pocket as always.</li>
-        <li>After each <b>putt</b>, stand still and press the button <b>once</b>. After each <b>chip</b>, press <b>twice quickly</b>. Wait until the stroke is finished; 2–5 s after is right.</li>
-        <li>Mix in what happens on a course: practice strokes (no press), walking to the ball, marking and picking it up, waiting. Those teach it what isn't a stroke.</li>
-        <li>Aim for about 50 putts and 50 chips. Then <b>Stop recording</b> (or hold the button 2 s), sync, export and send Claude the file.</li>
-      </ol>
-    </section>`;
+  const activity = () => trackerActivity(tracker.capture, saved);
+  const newCount = () => {
+    const c = tracker.capture;
+    if (!c) return 0;
+    return Math.max(0, c.nextSeq - cursor(rows.filter((r) => r.logId === c.logId)));
   };
 
-  await load();
-  draw();
-  const off = tracker.on(draw);
+  // ---- the page ----
+  const pick = pickSwing(real);
+  let traced = null;
+  try { traced = pick ? traceData(swingTraces(pick.bytes)) : null; } catch { traced = null; }
+  const capHtml = traced
+    ? `A swing from ${esc(dateText(pick.time))}, ${esc(timeText(pick.time))} · ${traced.peakDps.toLocaleString('en-AU')} °/s at its peak${traced.impactMs != null ? ` · strike ${traced.impactMs > 0 ? '+' : ''}${traced.impactMs} ms` : ''}`
+    : 'A sample swing · yours shows here once the phone has one';
+  root.innerHTML = `<div class="fx-stage" aria-hidden="true">${captureStageHtml(traced)}</div><div class="fx-cap" aria-hidden="true"></div>
+    <section class="page capture-page" data-grp="trace">
+      <header class="tk-head">
+        <a class="tk-back" href="#/settings">${chev}<span>Backup</span></a>
+        <p class="tk-kicker">From the tracker</p>
+        <h1 class="tk-title">${letters('Training data')}</h1>
+        <p class="tk-sub"><i class="tk-dot" id="tdDot"></i><span id="tdState"></span></p>
+      </header>
+      <div class="tk-gap td-gap" aria-hidden="true"><i data-fx-mark="gap-top"></i><i class="end" data-fx-mark="gap-end"></i></div>
+      <p class="td-cap">${capHtml}</p>
+      <div id="tdTracker"></div>
+      <p class="td-msg" id="tdMsg" role="status"></p>
+      <div id="tdPhone"></div>
+      <div id="tdSessions"></div>
+    </section>`;
+  const page = root.querySelector('.capture-page');
+  const parts = { tracker: root.querySelector('#tdTracker'), phone: root.querySelector('#tdPhone'), sessions: root.querySelector('#tdSessions') };
+  document.body.classList.add('fx-body');
+  const fx = mountBackupFx(root, { page: '.capture-page', head: '.tk-head', scenes: { trace: TRACE_SCENE } });
 
+  // ---- the state line ----
+  function stateLine() {
+    const t = tracker, c = t.capture;
+    if (t.state !== 'connected') {
+      return { text: t.state === 'connecting' ? 'Connecting…' : t.state === 'lost' ? 'Connection lost' : real.length ? `${plural(real.length, 'record')} on this phone` : 'Nothing synced yet', dot: t.state === 'connecting' ? 'busy' : t.state === 'lost' ? 'warn' : '' };
+    }
+    if (t.sync) return { text: `Syncing · ${plural(t.sync.records, 'record')}`, dot: 'busy' };
+    if (!t.hasCapture) return { text: 'This firmware has no capture log', dot: 'warn' };
+    if (!c) return { text: 'Connected', dot: 'ok' };
+    const act = activity();
+    if (act === 'practice') return { text: 'Recording on the practice green', dot: 'rec' };
+    if (act === 'range') return { text: 'Range session on', dot: 'rec' };
+    if (session.roundId) return { text: 'Round in play · syncs every minute', dot: 'ok' };
+    const n = newCount();
+    return { text: n ? `${plural(n, 'record')} to sync` : 'Everything is on this phone', dot: 'ok' };
+  }
+
+  // ---- the tracker's part: storage, and practice ----
+  function connectCard() {
+    return `<div class="td-card td-connect" data-fx-id="connect">
+      <h3 class="td-h"><i class="td-ic">${ICON.device}</i>Tracker</h3>
+      <p class="td-p">Connect it to sync what it has saved, or to start a practice or range session.</p>
+      ${tracker.error ? `<p class="tk-err">${esc(tracker.error)}</p>` : ''}
+      <div class="td-two">
+        ${hasBt ? `<button type="button" class="td-go" data-a="connect" ${tracker.state === 'connecting' ? 'disabled' : ''}>${ICON.device}<span>${tracker.state === 'connecting' ? 'Connecting…' : tracker.state === 'lost' ? 'Reconnect' : 'Connect'}</span></button>` : ''}
+        <a class="td-btn" href="#/tracker"><span>Tracker screen</span>${chev}</a>
+      </div>
+      <button type="button" class="tk-quiet" data-a="fake">Try a pretend tracker</button>
+    </div>`;
+  }
+  function storeVals() {
+    const t = tracker, c = t.capture, n = newCount();
+    const pct = c.totalKb ? Math.round((c.usedKb / c.totalKb) * 100) : 0;
+    const sync = t.sync;
+    return {
+      pct: String(pct),
+      kb: `${c.usedKb.toLocaleString('en-AU')} of ${c.totalKb.toLocaleString('en-AU')} KB${c.full ? ' · full' : ''}`,
+      room: canRecord(t.status) ? `Room for about ${roomMinutes(c)} min of practice` : `${plural(c.swings, 'swing')} saved`,
+      syncLine: sync ? `Syncing… ${plural(sync.records, 'record')} (${Math.round(sync.got / 1024)} KB)${sync.errors ? `, ${sync.errors} lost` : ''}`
+        : session.roundId ? `The round syncs it every minute${session.lastSync ? ` · last ${new Date(session.lastSync).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}` : ''}`
+          : n ? `${plural(n, 'record')} on the tracker ${n === 1 ? 'isn\'t' : 'aren\'t'} on this phone yet`
+            : 'Everything on the tracker is on this phone',
+      syncBtn: busy === 'sync' || sync ? 'Syncing…' : session.roundId ? 'Sync now' : n ? `Sync ${plural(n, 'record')}` : 'Synced',
+      trigger: `${c.trigger} °/s`,
+      gate: c.soundGate ? String(c.soundGate) : 'Off',
+      frac: c.totalKb ? c.usedKb / c.totalKb : 0,
+      pctNum: pct,
+    };
+  }
+  function storeCard() {
+    const t = tracker, c = t.capture, v = storeVals(), n = newCount();
+    const inRound = !!session.roundId, act = activity();
+    const canErase = !busy && !t.sync && !n && c.nextSeq > 1 && !inRound && !act;
+    const i = info('td-store', `Everything the tracker saves stays on it until it's synced to this phone and cleared. A round copies and clears it as it starts, keeps it synced every minute, and clears it again if it passes ${Math.round(CLEAR_AT * 100)}% (the mark on the ring). Clearing only works once everything is on this phone; the phone keeps its copy.`);
+    const tick = (() => { const a = CLEAR_AT * Math.PI * 2 - Math.PI / 2; const p = (r) => `${(44 + r * Math.cos(a)).toFixed(1)} ${(44 + r * Math.sin(a)).toFixed(1)}`; return `<path class="td-mark" d="M${p(RING_R - 7)}L${p(RING_R + 7)}"/>`; })();
+    return `<div class="td-card td-store${v.pctNum >= CLEAR_AT * 100 ? ' high' : ''}" data-fx-id="store">
+      <h3 class="td-h"><i class="td-ic">${ICON.chip}</i>On the tracker${i.btn}</h3>${i.body}
+      <div class="td-ringrow">
+        <span class="td-ringbox"><svg class="td-ring" viewBox="0 0 88 88" aria-hidden="true">
+          <circle class="ring-bg" cx="44" cy="44" r="${RING_R}"/>
+          <circle class="ring-arc" data-arc="store" cx="44" cy="44" r="${RING_R}" data-c="${RING_C.toFixed(1)}" style="stroke-dasharray:${(v.frac * RING_C).toFixed(1)} ${RING_C.toFixed(1)}"/>${tick}</svg>
+          <b><span class="cnt" data-v="pct">${v.pct}</span><small>%</small></b></span>
+        <span class="td-rs"><b data-v="kb">${esc(v.kb)}</b><small data-v="room">${esc(v.room)}</small><small class="td-log">Log ${hex(c.logId)}</small></span>
+      </div>
+      <p class="td-row td-syncline"><i class="td-ic sm${t.sync ? ' spin' : ''}">${ICON.sync}</i><span data-v="syncLine">${esc(v.syncLine)}</span></p>
+      <div class="td-two">
+        <button type="button" class="td-btn" data-a="sync" ${busy || t.sync || (!n && !inRound) ? 'disabled' : ''}>${ICON.sync}<span data-v="syncBtn">${esc(v.syncBtn)}</span></button>
+        <button type="button" class="td-btn" data-a="erase" ${canErase ? '' : 'disabled'}>${ICON.erase}<span>Clear the tracker</span></button>
+      </div>
+      ${!c.flashOk ? '<p class="td-warn">The tracker can\'t use its flash storage, so nothing is being saved. Send Claude the serial log.</p>' : ''}
+      ${c.imuOverruns ? `<p class="td-warn">The motion sensor overflowed ${plural(c.imuOverruns, 'time')}; some swings may have gaps (they're flagged in the export).</p>` : ''}
+      <details class="td-more" ${levelsOpen ? 'open' : ''}>
+        <summary>Capture levels</summary>
+        <div class="td-level"><span>Swing trigger</span><b data-v="trigger">${esc(v.trigger)}</b>
+          <button type="button" class="td-step" data-a="trig-down" aria-label="Lower the trigger">−</button><button type="button" class="td-step" data-a="trig-up" aria-label="Raise the trigger">+</button></div>
+        ${c.soundGate != null ? `<div class="td-level"><span>Impact needed</span><b data-v="gate">${esc(v.gate)}</b>
+          <button type="button" class="td-step" data-a="gate-down" aria-label="Lower the impact level" ${c.soundGate ? '' : 'disabled'}>−</button><button type="button" class="td-step" data-a="gate-up" aria-label="Raise the impact level" ${c.soundGate ? '' : 'disabled'}>+</button></div>` : ''}
+        <p class="td-note">Rounds set 250 °/s and keep the impact level. If full shots aren't saved, lower the impact; if walking saves swings, raise it.${c.soundGate && c.gatedOut ? ` ${plural(c.gatedOut, 'silent swing')} skipped since the tracker started.` : ''}${c.rejects ? ` ${plural(c.rejects, 'rejected swing')} logged.` : ''}</p>
+      </details>
+    </div>`;
+  }
+  function trainCard() {
+    const t = tracker, c = t.capture, act = activity();
+    if (session.roundId) return '';
+    const how = info('td-train', '<b>Practice green</b> records all of the tracker\'s motion and sound (firmware 0.6.0 or later), for learning chips and putts. Starting copies what\'s on the tracker to this phone and clears it, so there\'s room for about 45 minutes. Put the phone away; after each <b>putt</b>, stand still and press the button <b>once</b>; after each <b>chip</b>, press <b>twice quickly</b>, 2–5 s after the stroke. Don\'t press after practice strokes. Mix in what happens on a course (walking, marking the ball, waiting); aim for about 50 of each.<br><br><b>Range</b> saves every full swing, practice swings included, without waiting for the sound of a strike. Stopping puts the strike check back for rounds.<br><br>Stopping either one syncs it here. Send it to Claude with <b>Export all three</b> on the Backup tab.');
+    if (act === 'practice' || act === 'range') {
+      const started = saved?.startedAt ? Date.parse(saved.startedAt) : null;
+      return `<div class="td-card td-train live ${act}" data-fx-id="train">
+        <h3 class="td-h"><i class="td-ic">${act === 'practice' ? ICON.putt : ICON.range}</i>${act === 'practice' ? 'Practice green' : 'Range'}${how.btn}</h3>${how.body}
+        <div class="td-live"><span class="td-rec"><i></i>${act === 'practice' ? 'Recording' : 'Saving every swing'}</span>
+          <b class="td-clock" data-v="elapsed">${started ? clock(Date.now() - started) : '–'}</b>
+          <small data-v="liveSub">${esc(liveSub(act))}</small></div>
+        ${act === 'practice' ? '<p class="td-note">One press after a putt, two quickly after a chip.</p>' : ''}
+        <button type="button" class="td-go stop" data-a="stop" ${busy ? 'disabled' : ''}>${ICON.stop}<span>${busy === 'stop' ? 'Stopping and syncing…' : 'Stop and sync'}</span></button>
+      </div>`;
+    }
+    if (act === 'round') {
+      return `<div class="td-card td-train" data-fx-id="train">
+        <h3 class="td-h"><i class="td-ic">${ICON.flag}</i>A round is on</h3>
+        <p class="td-p">The tracker is in a round that isn't in play on this phone (started on its button, or left over).</p>
+        <button type="button" class="td-go" data-a="stop" ${busy ? 'disabled' : ''}>${ICON.stop}<span>${busy === 'stop' ? 'Ending and syncing…' : 'End it and sync'}</span></button>
+      </div>`;
+    }
+    const block = (kind) => startBlock({ capture: c, status: t.status, roundInPlay: !!session.roundId, kind });
+    const pb = block('practice'), rb = block('range');
+    const starting = busy === 'practice' || busy === 'range';
+    return `<div class="td-card td-train" data-fx-id="train">
+      <h3 class="td-h"><i class="td-ic">${ICON.spark}</i>Practice${how.btn}</h3>${how.body}
+      <div class="td-choices">
+        <button type="button" class="td-choice" data-a="practice" ${pb || busy ? 'disabled' : ''}><i class="td-ic lg">${ICON.putt}</i><b>${busy === 'practice' ? 'Copying the tracker…' : 'Practice green'}</b><small>${pb ? esc(pb) : `Chips and putts · room for about ${Math.floor(c.totalKb / RECORDING_KB_PER_MIN)} min`}</small></button>
+        <button type="button" class="td-choice" data-a="range" ${rb || busy ? 'disabled' : ''}><i class="td-ic lg">${ICON.range}</i><b>${busy === 'range' ? 'Starting…' : 'Range'}</b><small>${rb ? esc(rb) : 'Every full swing saved'}</small></button>
+      </div>
+      ${starting ? '' : '<p class="td-note">Starting copies the tracker to this phone and clears it.</p>'}
+    </div>`;
+  }
+  function liveSub(act) {
+    const c = tracker.capture;
+    if (!c) return '';
+    return act === 'practice'
+      ? `${plural(c.labels, 'press', 'presses')} · room for ${roomMinutes(c)} min more`
+      : `${plural(c.swings, 'swing')} saved`;
+  }
+
+  let trackerShape = null, quietUntil = 0;
+  const shapeOf = () => {
+    const t = tracker, c = t.capture;
+    const n = newCount();
+    return [t.state, t.hasCapture, !!c, activity() ?? '', !!session.roundId, busy ?? '', n > 0, !!t.sync, c?.flashOk, c?.imuOverruns > 0, canRecord(t.status),
+      c?.full, c?.soundGate == null, !!c?.soundGate, c && c.nextSeq > 1, t.error ?? '', levelsOpen,
+      c ? startBlock({ capture: c, status: t.status, roundInPlay: !!session.roundId, kind: 'practice' }) : ''].join('|');
+  };
+  function drawTracker(force = false) {
+    const st = stateLine();
+    const s = root.querySelector('#tdState'), d = root.querySelector('#tdDot');
+    if (s && s.textContent !== st.text) s.textContent = st.text;
+    if (d) d.className = `tk-dot ${st.dot}`;
+    const k = shapeOf();
+    if (force || k !== trackerShape) {
+      trackerShape = k;
+      const t = tracker;
+      fx.before();
+      parts.tracker.innerHTML = t.state !== 'connected' ? connectCard()
+        : !t.hasCapture ? `<div class="td-card td-store" data-fx-id="store"><h3 class="td-h"><i class="td-ic">${ICON.chip}</i>On the tracker</h3><p class="td-warn">This tracker has firmware ${esc(t.status?.firmware ?? '')}, which has no capture log. Update it from the Tracker screen.</p></div>`
+          : !t.capture ? `<div class="td-card td-wait" data-fx-id="store"><p class="td-row"><i class="td-ic sm spin">${ICON.sync}</i><span>Connected. Reading its storage…</span></p></div>` : storeCard() + trainCard();
+      quietUntil = performance.now() + 1600;
+      fx.refresh();
+      return;
+    }
+    // Same shape: the readings, in place.
+    if (tracker.state !== 'connected' || !tracker.capture) return;
+    const v = { ...storeVals(), liveSub: liveSub(activity()) };
+    const counting = performance.now() < quietUntil;
+    for (const el of parts.tracker.querySelectorAll('[data-v]')) {
+      const key = el.dataset.v;
+      if (key === 'elapsed') continue;
+      if (counting && el.classList.contains('cnt')) continue;
+      if (v[key] != null && el.textContent !== v[key]) el.textContent = v[key];
+    }
+    const arc = parts.tracker.querySelector('[data-arc="store"]');
+    if (arc) {
+      const want = `${(v.frac * RING_C).toFixed(1)} ${RING_C.toFixed(1)}`;
+      if (arc.getAttribute('data-was') !== want) { arc.setAttribute('data-was', want); arc.style.strokeDasharray = want; }
+    }
+    parts.tracker.querySelector('.td-store')?.classList.toggle('high', v.pctNum >= CLEAR_AT * 100);
+  }
+  // The practice clock.
+  const clockTimer = setInterval(() => {
+    const el = parts.tracker.querySelector('[data-v="elapsed"]');
+    if (el && saved?.startedAt) el.textContent = clock(Date.now() - Date.parse(saved.startedAt));
+  }, 1000);
+
+  // ---- this phone's part ----
+  function drawPhone() {
+    const swings = list.reduce((a, s) => a + s.swings.length, 0);
+    const strokes = list.reduce((a, s) => a + (s.strokes?.length ?? 0) + (s.practice ? s.labels.length : 0), 0);
+    const damaged = rows.filter((r) => r.damaged).length;
+    const i = info('td-phone', 'Training data builds up on the phone and slows syncing down over time. Once it\'s exported (and sent to Claude), <b>Delete exported data</b> frees the space: whole logs synced before the last export, never one from an unfinished round. Rounds keep their shots.');
+    fx.before();
+    parts.phone.innerHTML = `<div class="td-card td-phone" data-fx-id="phone">
+      <h3 class="td-h"><i class="td-ic">${ICON.wave}</i>On this phone${i.btn}</h3>${i.body}
+      <div class="td-stats">
+        <span><b class="cnt">${list.length.toLocaleString('en-AU')}</b><small>${list.length === 1 ? 'session' : 'sessions'}</small></span>
+        <span><b class="cnt">${swings.toLocaleString('en-AU')}</b><small>${swings === 1 ? 'swing' : 'swings'}</small></span>
+        <span><b class="cnt">${strokes.toLocaleString('en-AU')}</b><small>chips and putts</small></span>
+      </div>
+      <p class="td-note">${real.length ? (lastExport ? `Last exported ${esc(whenText(lastExport))}.` : 'Not exported yet.') : 'Nothing synced yet.'}${damaged ? ` ${plural(damaged, 'record')} couldn't be read off the tracker and ${damaged === 1 ? 'was' : 'were'} skipped.` : ''}</p>
+      <div class="td-two">
+        <button type="button" class="td-btn" data-a="export" ${busy || !real.length ? 'disabled' : ''}>${ICON.up}<span>${busy === 'export' ? 'Exporting…' : 'Export'}</span></button>
+        <button type="button" class="td-btn" data-a="prune" ${busy || !rows.length ? 'disabled' : ''}>${ICON.erase}<span>Delete exported</span></button>
+      </div>
+      <a class="td-claude" href="#/settings">${ICON.claude}<span>After a round, <b>Export all three</b> on the Backup tab sends Claude this with your backup and CSV.</span>${chev}</a>
+    </div>`;
+    fx.refresh();
+  }
+
+  // ---- sessions ----
+  function drawSessions() {
+    const shown = showAll ? list : list.slice(0, SHOWN);
+    fx.before();
+    parts.sessions.innerHTML = !list.length ? '' : `<h2 class="td-sh">Sessions<small>${plural(list.length, 'session')}</small></h2>
+      ${shown.map((s) => {
+        const sum = sessionSummary(s), open = opened.has(s.key);
+        return `<details class="td-sess ${sum.kind}" data-key="${esc(s.key)}" data-fx-id="s:${esc(s.key)}" ${open ? 'open' : ''}>
+          <summary>
+            <span class="td-sd"><b>${esc(dateText(s.start))}</b><small>${timeText(s.start)}${s.end ? `–${timeText(s.end)}` : s.ended ? '' : ' · still on'}</small></span>
+            <i class="td-kind">${sum.label}</i>
+            <span class="td-sn"><b>${sum.big}</b><small>${sum.bigLabel}</small></span>
+          </summary>
+          <p class="td-sum">${esc(sum.line)}${s.missed ? `. ${plural(s.missed, 'button press', 'button presses')} had no swing 1.5–8 s before: shots the trigger missed` : ''}.</p>
+          <ul class="td-swings">${open ? swingRows(s) : ''}</ul>
+        </details>`;
+      }).join('')}
+      ${list.length > SHOWN ? `<button type="button" class="td-moreb" data-a="more">${showAll ? 'Show fewer' : `Show ${plural(list.length - SHOWN, 'more session', 'more sessions')}`}</button>` : ''}`;
+    fx.refresh();
+  }
+
+  const say = (text) => { msg = text; const m = root.querySelector('#tdMsg'); if (m) m.textContent = text; };
+  const drawAll = () => { drawTracker(true); drawPhone(); drawSessions(); };
+  drawAll();
+  captureOpening(page);
+
+  // ---- syncing by itself ----
+  let autoTimer = null;
+  async function runSync() {
+    busy = 'sync'; drawTracker();
+    try {
+      const res = await syncCaptures();
+      await load();
+      say(res.stored ? `Synced ${plural(res.stored, 'record')}.${res.bad ? ` ${res.bad} came through damaged; sync again to fetch ${res.bad === 1 ? 'it' : 'them'}.` : ''}${res.damaged ? ` ${plural(res.damaged, 'record')} couldn't be read after two tries and ${res.damaged === 1 ? 'was' : 'were'} skipped, so the rest could sync.` : ''}` : 'Everything on the tracker is on this phone.');
+    } finally {
+      busy = null;
+      drawAll();
+    }
+  }
+  function autoSync() {
+    clearTimeout(autoTimer);
+    // A moment for the tracker's first status on this connection.
+    autoTimer = setTimeout(() => {
+      const t = tracker;
+      if (t.state !== 'connected' || !t.hasCapture || !t.capture || t.sync || busy || session.roundId || session.busy || !newCount()) return;
+      runSync().catch((err) => say(err.message || String(err)));
+    }, 1800);
+  }
+  autoSync();
+
+  let wasOn = tracker.state === 'connected', wasSyncing = !!tracker.sync;
+  const offT = tracker.on((t) => {
+    const on = t.state === 'connected';
+    if (on && !wasOn) autoSync();
+    wasOn = on;
+    // Someone else's sync finished (the round's, or a clear): show what came over.
+    const syncing = !!t.sync;
+    if (wasSyncing && !syncing && !busy) load().then(() => { drawPhone(); drawSessions(); drawTracker(); });
+    wasSyncing = syncing;
+    drawTracker();
+  });
+  const offS = session.on(() => drawTracker());
+
+  // Sessions open to their swings; Capture levels stays as you left it.
   root.addEventListener('toggle', (e) => {
-    const d = e.target.closest?.('details.capture-session');
-    if (!d) return;
+    const d = e.target;
+    if (d.matches?.('details.td-more')) { levelsOpen = d.open; trackerShape = shapeOf(); return; }
+    if (!d.matches?.('details.td-sess')) return;
     const k = d.dataset.key;
-    if (d.open && !opened.has(k)) { opened.add(k); draw(); }
-    else if (!d.open && opened.has(k)) { opened.delete(k); draw(); }
+    if (d.open) {
+      opened.add(k);
+      const ul = d.querySelector('.td-swings');
+      const s = list.find((x) => x.key === k);
+      if (ul && s && !ul.children.length) ul.innerHTML = swingRows(s);
+    } else opened.delete(k);
   }, true);
 
   root.addEventListener('click', async (e) => {
@@ -210,49 +442,64 @@ export async function captureView(root) {
     try {
       if (a === 'connect') await tracker.connect('ble');
       else if (a === 'fake') await tracker.connect('fake');
-      else if (a === 'round') await tracker.send(c.session ? OP.endRound : OP.startRound);
-      else if (a === 'rec-start') {
-        await tracker.send(OP.setRecording, 1);
-        await tracker.send(OP.startRound);
-        toast('Recording. One press after a putt, two after a chip.');
-      } else if (a === 'rec-stop') {
-        await tracker.send(OP.endRound);
-        await tracker.send(OP.setRecording, 0);
-        toast('Recording stopped. Sync it to the phone.');
-      }
-      else if (a === 'capture') await tracker.send(OP.setCapture, !c.enabled);
-      else if (a === 'mode-round') { await tracker.send(OP.setTrigger, ROUND.trigger); await tracker.send(OP.setSoundGate, ROUND.gate); toast('Round mode: only swings with an impact are saved'); }
-      else if (a === 'mode-range') { await tracker.send(OP.setSoundGate, 0); toast('Range mode: every swing is saved'); }
+      else if (a === 'more') { showAll = !showAll; drawSessions(); }
+      else if (a === 'sync') {
+        if (session.roundId) { say('Syncing with the round…'); await session.refresh(); await load(); drawAll(); say('Synced.'); }
+        else await runSync();
+      } else if (a === 'practice' || a === 'range') {
+        busy = a; say(a === 'practice' ? 'Copying the tracker to this phone, then clearing it…' : ''); drawTracker();
+        try {
+          if (a === 'practice') {
+            const res = await startPractice();
+            say(res.cleared ? 'Copied the tracker to this phone and cleared it.' : '');
+          } else {
+            await startRange();
+            say('');
+          }
+          saved = await savedSession();
+          await load();
+        } finally { busy = null; drawAll(); }
+      } else if (a === 'stop') {
+        busy = 'stop'; drawTracker();
+        try {
+          const res = await stopSession();
+          saved = null;
+          await load();
+          say(`Stopped. ${res.stored ? `${plural(res.stored, 'record')} synced to this phone.` : 'Everything is on this phone.'}`);
+          toast('Session stopped and synced');
+        } finally { busy = null; drawAll(); }
+      } else if (a === 'trig-down') await tracker.send(OP.setTrigger, Math.max(30, c.trigger - 10));
+      else if (a === 'trig-up') await tracker.send(OP.setTrigger, Math.min(2000, c.trigger + 10));
       else if (a === 'gate-down') await tracker.send(OP.setSoundGate, Math.max(250, c.soundGate - 250));
       else if (a === 'gate-up') await tracker.send(OP.setSoundGate, Math.min(20000, c.soundGate + 250));
-      else if (a === 'trig-down') await tracker.send(OP.setTrigger, Math.max(30, c.trigger - 10));
-      else if (a === 'trig-up') await tracker.send(OP.setTrigger, Math.min(2000, c.trigger + 10));
-      else if (a === 'sync') {
-        busy = 'sync'; msg = ''; draw();
-        const res = await syncCaptures();
-        await load();
-        msg = `Synced ${res.stored} record${res.stored === 1 ? '' : 's'}.${res.bad ? ` ${res.bad} came through damaged; sync again to fetch ${res.bad === 1 ? 'it' : 'them'}.` : ''}${res.damaged ? ` ${res.damaged} record${res.damaged === 1 ? '' : 's'} couldn't be read after two tries and ${res.damaged === 1 ? 'was' : 'were'} skipped, so the rest could sync.` : ''}`;
-      } else if (a === 'export') {
-        busy = 'export'; draw();
-        const data = exportJson(real, { appVersion: APP_VERSION });
-        const n = data.logs.reduce((k, l) => k + l.sessions.reduce((j, s) => j + s.swings.length, 0), 0);
-        await saveFile(`golf-tracker-capture-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data), 'application/json');
-        await db.setSetting('captureLastExport', new Date().toISOString());
-        msg = `Exported ${n} swings.`;
+      else if (a === 'export') {
+        busy = 'export'; drawPhone();
+        try {
+          const data = exportJson(real, { appVersion: APP_VERSION });
+          const n = data.logs.reduce((k, l) => k + l.sessions.reduce((j, s) => j + s.swings.length, 0), 0);
+          const f = FILES.capture(fileDay());
+          if (await saveFile(f.name, JSON.stringify(data), f.type)) {
+            lastExport = new Date().toISOString();
+            await db.setSetting('captureLastExport', lastExport);
+            say(`Exported ${plural(n, 'swing')}.`);
+          }
+        } finally { busy = null; drawPhone(); drawTracker(); }
       } else if (a === 'erase') {
-        const [lastSync, lastExport] = await Promise.all([db.getSetting('captureLastSync', null), db.getSetting('captureLastExport', null)]);
-        const unexported = !lastExport || (lastSync && lastSync > lastExport);
-        const ok = await confirmSheet(`Clear the tracker's storage? This phone keeps its copy of all ${c.swings} swings.${unexported ? ' You haven\'t exported since the last sync, so export too before deleting anything from this phone.' : ''}`, 'Clear tracker');
+        const [lastSync, lastExp] = await Promise.all([db.getSetting('captureLastSync', null), db.getSetting('captureLastExport', null)]);
+        const unexported = !lastExp || (lastSync && lastSync > lastExp);
+        const ok = await confirmSheet(`Clear the tracker's storage? This phone keeps its copy of all ${plural(c.swings, 'swing')}.${unexported ? ' You haven\'t exported since the last sync, so export before deleting anything from this phone.' : ''}`, 'Clear tracker');
         if (!ok) return;
-        busy = 'erase'; draw();
-        await tracker.send(OP.eraseLog, checkedErase(tracker.status?.firmware) ? { logId: c.logId, nextSeq: c.nextSeq } : c.logId);
-        msg = 'Tracker storage cleared.';
+        busy = 'erase'; drawTracker();
+        try {
+          await tracker.send(OP.eraseLog, checkedErase(tracker.status?.firmware) ? { logId: c.logId, nextSeq: c.nextSeq } : c.logId);
+          say('Tracker storage cleared.');
+        } finally { busy = null; drawTracker(); }
       } else if (a === 'prune') {
         // Whole logs only, all synced before the last export, none from a round
         // that's still open or waiting for its last shots (a log half gone
         // would make a round's tracker shots disappear at its next sync).
-        const lastExport = await db.getSetting('captureLastExport', null);
-        if (!lastExport) { toast('Export the training data first.', 'warn'); return; }
+        const exp = await db.getSetting('captureLastExport', null);
+        if (!exp) { toast('Export the training data first.', 'warn'); return; }
         const open = (await db.all('rounds')).filter((r) => r.status !== 'done' || r.syncPending);
         const keep = new Set(open.flatMap((r) => r.trackerLogs ?? []));
         if (open.some((r) => r.tracker && !Array.isArray(r.trackerLogs))) for (const r of rows) if (open.some((o) => { const f = Date.parse(o.date) - 120000; return r.time && r.time * 1000 >= f; })) keep.add(r.logId);
@@ -263,22 +510,28 @@ export async function captureView(root) {
         if (onTracker != null) keep.add(onTracker);
         const byLog = new Map();
         for (const r of rows) { if (!byLog.has(r.logId)) byLog.set(r.logId, []); byLog.get(r.logId).push(r); }
-        const logs = [...byLog].filter(([id, rs]) => !keep.has(id) && rs.every((r) => r.syncedAt && r.syncedAt <= lastExport)).map(([id]) => id);
+        const logs = [...byLog].filter(([id, rs]) => !keep.has(id) && rs.every((r) => r.syncedAt && r.syncedAt <= exp)).map(([id]) => id);
         const n = logs.reduce((k, id) => k + byLog.get(id).length, 0);
-        if (!n) { msg = 'Nothing to delete: everything on the phone is newer than the last export, or belongs to an unfinished round.'; draw(); return; }
-        if (!(await confirmSheet(`Delete ${n} record${n === 1 ? '' : 's'} exported on ${new Date(lastExport).toLocaleDateString('en-AU')} from this phone? They can't be brought back, so keep the exported file.`, 'Delete'))) return;
-        busy = 'prune'; draw();
-        for (const id of logs) await db.deleteCaptureLog(id);
-        await load();
-        msg = `Deleted ${n} record${n === 1 ? '' : 's'}.`;
+        if (!n) { say('Nothing to delete: everything on the phone is newer than the last export, or belongs to an unfinished round.'); return; }
+        if (!(await confirmSheet(`Delete ${plural(n, 'record')} exported on ${new Date(exp).toLocaleDateString('en-AU')} from this phone? They can't be brought back, so keep the exported file.`, 'Delete'))) return;
+        busy = 'prune'; drawPhone();
+        try {
+          for (const id of logs) await db.deleteCaptureLog(id);
+          await load();
+          say(`Deleted ${plural(n, 'record')}.`);
+        } finally { busy = null; drawAll(); }
       }
     } catch (err) {
-      msg = err.message || String(err);
-      toast(msg, 'warn');
-    } finally {
-      if (['sync', 'export', 'erase', 'prune'].includes(a)) { busy = null; draw(); }
+      say(err.message || String(err));
+      toast(err.message || String(err), 'warn');
     }
   });
 
-  return { destroy() { off(); } };
+  return {
+    destroy() {
+      offT(); offS(); clearInterval(clockTimer); clearTimeout(autoTimer);
+      fx.destroy();
+      document.body.classList.remove('fx-body');
+    },
+  };
 }

@@ -155,6 +155,13 @@ export function clearTrackerNow(round, deps) {
   clearing ??= copyAndClear(round, deps).finally(() => { clearing = null; });
   return clearing;
 }
+// The same copy-and-clear with no round (before a practice recording, so it
+// has the tracker's whole storage): nothing is cleared unless the phone has
+// every record. Resolves { cleared } or null with no tracker.
+export function clearTrackerAlone(deps) {
+  clearing ??= copyAndClear({ id: null }, { note: async () => {}, ...deps }).finally(() => { clearing = null; });
+  return clearing;
+}
 
 // The next capture status from the tracker (it sends one a second), so the
 // erase is checked against where its log is now, not a second ago.

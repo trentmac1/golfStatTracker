@@ -16,6 +16,7 @@ import { scoreClass } from '../ui.js';
 import * as gps from '../gps.js';
 import { esc, signed, one, fmtDate, confirmSheet, sheet, titled } from '../ui.js';
 import { mountHomeFx, homeOpening } from '../homefx.js';
+import { roundsSinceBackup } from '../export.js';
 import { reducedMotion } from '../motion.js';
 import { homeStageHtml, HOME_SCENES, holeFrame } from './homeart.js';
 
@@ -348,7 +349,7 @@ export async function homeView(root) {
     const r = deriveRound(course, active, await db.shotsForRound(active.id));
     activeLine = `${esc(course.name)} · hole ${holeLabel(active.currentHole ?? 1)}${r.holesPlayed ? ` · ${signed(r.toPar)} thru ${r.holesPlayed}` : ''}`;
   }
-  const unsaved = rounds.filter((r) => !lastBackup || (r.finishedAt ?? r.date) > lastBackup).length;
+  const unsaved = roundsSinceBackup(rounds, lastBackup).length;
   let pos = await knownPosition();
   let pick = pickHomeCourse(courses, { homeId, pos, rounds });
   const derived = new Map(); // course id -> [{ round, r }]

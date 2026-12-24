@@ -16,6 +16,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [rounds-page.md](docs/plan/rounds-page.md): the Rounds page's sorting, filters, seasons scene and glass, and Add a past round
   - [round-screens.md](docs/plan/round-screens.md): a round's scorecard (day and course scenes) and the hole screen as glass
   - [courses-page.md](docs/plan/courses-page.md): the Courses pages: the atlas plates, the compass chart, a course's screen and the map editor as glass
+  - [backup-page.md](docs/plan/backup-page.md): Backup, Tracker and Training data: the card file, the tracker kit, the swing trace, and the procedures (Export all three, practice and range sessions)
   - [native-app.md](docs/plan/native-app.md): optional Phase 7, a native wrapper built with xtool (no Mac)
 - Reference: [docs/ble-protocol.md](docs/ble-protocol.md) (the contract between app and firmware), [docs/tracker-build.md](docs/tracker-build.md) (wiring and flashing), [docs/green-preview.md](docs/green-preview.md) (how the green preview works).
 

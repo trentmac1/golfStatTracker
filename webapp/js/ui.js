@@ -100,21 +100,45 @@ export function confirmSheet(message, actionLabel, danger = true) {
 }
 
 // Share a file on iOS (Save to Files, AirDrop, Mail), or download elsewhere.
-export async function saveFile(name, text, type) {
-  const blob = new Blob([text], { type });
-  const file = new File([blob], name, { type });
-  if (navigator.canShare?.({ files: [file] })) {
-    // Files only: on iPhone a title (or text) is saved as an extra text file
-    // next to the export when you pick Save to Files.
-    try { await navigator.share({ files: [file] }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
-  }
+// Resolves true once it's shared or downloaded, false if the share sheet was
+// closed without saving (so "Last backup" only moves when there is one).
+const fileOf = ({ name, text, type }) => new File([new Blob([text], { type })], name, { type });
+function download(file) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+export async function saveFile(name, text, type) {
+  const file = fileOf({ name, text, type });
+  if (navigator.canShare?.({ files: [file] })) {
+    // Files only: on iPhone a title (or text) is saved as an extra text file
+    // next to the export when you pick Save to Files.
+    try { await navigator.share({ files: [file] }); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  download(file);
+  return true;
+}
+
+// Several files in one share sheet (the backup, the CSV and the training
+// data, for Claude). Resolves:
+//   'saved'      shared together, or downloaded where there's no share sheet
+//   'cancelled'  the share sheet was closed
+//   'again'      the browser wants a fresh tap (working the files out took too
+//                long after the tap): call it again from the next tap
+//   'one-by-one' this browser shares one file at a time (saveFile each)
+export async function saveFiles(list) {
+  const files = list.map(fileOf);
+  if (navigator.canShare?.({ files })) {
+    try { await navigator.share({ files }); return 'saved'; }
+    catch (e) { return e.name === 'AbortError' ? 'cancelled' : e.name === 'NotAllowedError' ? 'again' : 'one-by-one'; }
+  }
+  if (navigator.canShare?.({ files: files.slice(0, 1) })) return 'one-by-one';
+  for (const f of files) { download(f); await new Promise((r) => setTimeout(r, 350)); }
+  return 'saved';
 }
 
 export function pickFile(accept) {

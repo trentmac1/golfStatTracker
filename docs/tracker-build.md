@@ -26,9 +26,9 @@ To update the firmware later, repeat steps 3–4. Your settings aren't stored on
 ## 2. Connect from the phone
 
 1. Open Bluefy and go to `https://trentmac1.github.io/golfStatTracker/`.
-2. Go to **Backup → Open tracker → Connect tracker**, pick **Golf Tracker**, and allow Bluetooth.
+2. Go to **Backup → Tracker → Connect**, pick **Golf Tracker**, and allow Bluetooth.
 3. Check: the battery shows (with no cell it reads around 0% or a meaningless voltage; that's fine for now). **Motion** jumps when you twist the board. **Sound** moves when you clap. GPS says **No data**.
-4. Tap **Flash the tracker's lights**. The LED blinks white for 3 seconds.
+4. Tap **Flash its lights**. The LED blinks white for 3 seconds (the drawing of the tracker on the screen winks too).
 
 **Pairing (firmware 0.8.0 and later).** The tracker only talks to a phone it's paired with, so nobody nearby can read its position or clear it. The first time, iPhone shows a **Bluetooth Pairing Request** with a six-digit code: tap **Pair**. The tracker has no screen to show the code; it accepts it for 3 minutes after it starts or wakes. If the app says the tracker isn't paired, press the tracker's button (or tap reset once), then connect again within 3 minutes. If you ever need to start again, forget **Golf Tracker** in iPhone Settings › Bluetooth, then pair again the same way.
 
@@ -75,7 +75,7 @@ The XIAO has two pads on the **back**, marked **BAT+** and **BAT−**.
 | short green flash | GPS fix |
 | two flashes | round active (from the app or a 2 s button hold) |
 | then a short blue flash | phone connected |
-| fast white blinking | "Flash the tracker's lights" from the app |
+| fast white blinking | "Flash its lights" from the app |
 | short magenta flash | a swing was saved (capture mode, during a round) |
 | short white blink | button press counted (and labelled, during a round) |
 | three slow purple flashes | going to sleep (firmware 0.5.0) |
@@ -102,11 +102,11 @@ Chips and putts are too gentle for the swing trigger, so the tracker used to kee
 
 A practice session (20–30 minutes on the practice green and chipping area):
 
-1. In Bluefy: **Settings → Tracker → Training data**. Sync, export and clear the tracker so it has room.
-2. Tap **Start a practice recording**. The tracker shows three flashes every 2 s. Put the phone away; tracker in the usual pocket.
+1. In Bluefy: **Backup → Training data**, with the tracker connected.
+2. Tap **Practice green**. The app copies what's on the tracker to the phone and clears it first (app 0.26.0; no need to sync, export and clear it yourself), then starts recording. The tracker shows three flashes every 2 s. Put the phone away; tracker in the usual pocket.
 3. After each **putt**, stand still and press the button **once**. After each **chip**, press **twice quickly**. Press 2–5 s after the stroke, once you've finished watching the ball.
 4. Do the other things that happen around a green without pressing: practice strokes, walking to the ball, bending to mark or pick it up, standing and waiting.
-5. About 50 putts and 50 chips is plenty. **Stop recording** in the app (or hold the button 2 s), then sync, **Export training data** and send the file.
+5. About 50 putts and 50 chips is plenty. Tap **Stop and sync** in the app, then **Backup → Export all three** and send the files.
 
 | Every 2 s | Meaning |
 |---|---|
@@ -168,13 +168,13 @@ Same as step 1: download **golf-tracker.uf2** from the firmware release, double-
 3. Hit balls as normal. A short **magenta** flash means a swing was saved. Practice swings, waggles and the odd walk will be saved too. That's fine: the detector learns what to ignore from them.
 4. After each **real shot**, once the follow-through is done, one short press of the button (white blink), **2–5 s after the shot**. Nothing for practice swings. Reaching for the button saves a snippet of its own; the app tags those "Button press". It labels the latest swing 1.5–8 s before the press, so press neither straight away nor late. A press with no swing in that window is recorded as a shot the trigger missed.
 5. **End the round** (hold 2 s).
-6. In Bluefy: **Backup → Training data → Sync**, then **Export training data (JSON)** and save it to Files. Then **Clear the tracker's storage** (it only clears once everything is synced; the phone keeps its copy).
+6. In Bluefy: **Backup → Training data** (it syncs by itself when it opens; app 0.26.0), then **Backup → Export all three** and save or send the files. Then **Clear the tracker** (it only clears once everything is synced; the phone keeps its copy).
 
 The tracker holds about 270 swings, so sync after each session. If it fills up, swings stop being saved (the app shows "full") until it's cleared.
 
-**Range and Round mode** (firmware 0.3.0). On the Training data screen, **Range** saves every swing that reaches the trigger: practice swings and chips included, for the range. **Round** sets the trigger to 250 °/s and saves a swing only if it looks like one: an impact heard at the strike, rotation that builds up through the downswing (firmware 0.3.1; a knock or a bump goes from still to its peak in a few milliseconds), no button press at the same moment, and standing still for a moment before the swing (firmware 0.3.2; you're still at address before every shot, while most knocks happen while you're moving). So walking, knocks and reaching for the button don't fill the tracker (in testing: all full shots kept, walking down from about 16 saved a minute to under 1). Chips and putts are usually too quiet to be heard from the pocket, so in Round mode press the button 2–5 s after each one: the press is saved with its time and GPS position. After syncing, the app also marks Round-mode swings that aren't shots (they stay on the phone and in the export, so the checks can be retuned): **a thud** (the low-pitched sound, firmware 0.3.3, as loud as the click: a knock through fabric), **a knock** (the tracker jumped hard at the moment of the sound), and **same spot** (several swings within 60 s and 10 m: practice swings that brush the grass; the loudest strike is kept). Use Range mode at the range, where real shots come that close together. The mode, trigger and impact level stay on the tracker when it restarts. On a full round, sync and clear at the turn if storage is over half full.
+**Range sessions** (app 0.26.0). On the Training data screen, **Range** starts a session that saves every full swing that reaches the trigger; **Stop and sync** ends it and puts the impact check back for rounds. Rounds set the trigger and the impact check themselves, so there's no Range/Round picker any more. What follows is how the two levels work (firmware 0.3.0). **Range** (no impact check) saves every swing that reaches the trigger: practice swings and chips included, for the range. **Round** sets the trigger to 250 °/s and saves a swing only if it looks like one: an impact heard at the strike, rotation that builds up through the downswing (firmware 0.3.1; a knock or a bump goes from still to its peak in a few milliseconds), no button press at the same moment, and standing still for a moment before the swing (firmware 0.3.2; you're still at address before every shot, while most knocks happen while you're moving). So walking, knocks and reaching for the button don't fill the tracker (in testing: all full shots kept, walking down from about 16 saved a minute to under 1). Chips and putts are usually too quiet to be heard from the pocket, so in Round mode press the button 2–5 s after each one: the press is saved with its time and GPS position. After syncing, the app also marks Round-mode swings that aren't shots (they stay on the phone and in the export, so the checks can be retuned): **a thud** (the low-pitched sound, firmware 0.3.3, as loud as the click: a knock through fabric), **a knock** (the tracker jumped hard at the moment of the sound), and **same spot** (several swings within 60 s and 10 m: practice swings that brush the grass; the loudest strike is kept). Use Range mode at the range, where real shots come that close together. The mode, trigger and impact level stay on the tracker when it restarts. On a full round, sync and clear at the turn if storage is over half full.
 
-**Swing trigger.** A swing is saved when the rotation reaches the trigger. Full swings from the pocket peak at about 340–1150 °/s and chips at about 200, so use 250 for full swings and 150 for chips and pitches. The app shows each swing's peak. If chips or short pitches aren't being saved, lower it in steps of 10; if walking fills the log, raise it. It resets to 150 when the tracker restarts.
+**Swing trigger.** A swing is saved when the rotation reaches the trigger. Full swings from the pocket peak at about 340–1150 °/s and chips at about 200, so use 250 for full swings and 150 for chips and pitches. The app shows each swing's peak. If chips or short pitches aren't being saved, lower it in steps of 10 (Training data › On the tracker › *Capture levels*); if walking fills the log, raise it. It resets to 150 when the tracker restarts.
 
 ### Phase 3 checklist
 

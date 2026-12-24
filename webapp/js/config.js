@@ -1,5 +1,9 @@
 // Defaults and the seeded home course.
-export const APP_VERSION = '0.25.0';
+export const APP_VERSION = '0.26.0';
+// The newest tracker firmware (firmware/platformio.ini FW_MAJOR/MINOR/PATCH)
+// and where its UF2 is: the Tracker screen offers it to older trackers.
+export const LATEST_FIRMWARE = '0.8.0';
+export const FIRMWARE_URL = 'https://github.com/trentmac1/golfStatTracker/releases/tag/firmware';
 
 export const DEFAULT_BAG = ['Dr', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'];
 // Always offered for a shot (putting from off the green), whatever is in the bag.

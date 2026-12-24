@@ -52,6 +52,18 @@ async function link(course) {
 }
 
 const latestEdit = (course) => Math.max(0, ...course.holes.flatMap((h) => Object.values(h.edits ?? {})));
+// The newest change to a course's holes or card (its edit times).
+const newestChange = (course) => Math.max(latestEdit(course), ...Object.values(course.edits ?? {}).filter(Number.isFinite));
+
+// Whether Update courses has anything to send for a course: never sent, or
+// changed since it was last sent. A course with nothing placed or set has
+// nothing to share. (A course brought in from the server can show as changed
+// once; sending it again is harmless: the server keeps the newest of each.)
+export function needsShare(course) {
+  if (!centreOf(course) || !snapshotEdits(course).length) return false;
+  if (!course.sharedKey || !course.sharePushedTs) return true;
+  return newestChange(course) > course.sharePushedTs;
+}
 
 // The shared copy of a course, if anyone has uploaded it.
 async function findShared(course) {
@@ -84,18 +96,22 @@ export async function pullCourse(course) {
   return { found: true, summary, text: describeChanges(summary), counts: countsText(course) };
 }
 
-// Backup tab: upload every course on this phone, with all its greens and
-// tees. Returns one result per course: { course, counts, error }.
-export async function uploadAll(say = () => {}) {
+// Backup tab: upload the courses on this phone with changes to share (all of
+// them with all: true), with all their greens and tees. Courses with nothing
+// new are left out, which saves the server's write budget and time.
+// say(text, course) reports each course as it goes. Returns one result per
+// course: { course, counts, error, skipped, same }.
+export async function uploadAll(say = () => {}, { all = false } = {}) {
   const results = [];
   for (const c of await db.all('courses')) {
     const holes = snapshotEdits(c);
     if (!centreOf(c) || !holes.length) { results.push({ course: c, skipped: true }); continue; }
-    say(`Uploading ${c.name}…`);
+    if (!all && !needsShare(c)) { results.push({ course: c, same: true }); continue; }
+    say(`Uploading ${c.name}…`, c);
     try {
       const key = await link(c);
       const { course: remote } = await api(`/courses/${key}/edits`, { method: 'POST', body: { name: c.name, centre: centreOf(c), holeCount: c.holes.length, holes, card: snapshotCard(c) } });
-      c.sharePushedTs = latestEdit(c);
+      c.sharePushedTs = newestChange(c) || Date.now();
       c.sharedVersion = remote.version;
       c.sharedAt = new Date().toISOString();
       await db.put('courses', c);

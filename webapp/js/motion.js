@@ -97,10 +97,15 @@ export function enterView(el, hash, tab) {
     return;
   }
   const dx = (kind === 'left' ? 1 : -1) * (tab ? 42 : 70);
-  el.animate([
-    { transform: `translateX(${dx}px)`, opacity: 0 },
-    { transform: 'none', opacity: 1 },
-  ], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  // A screen can keep its header still and slide only its parts marked
+  // .fx-slide (the hole screen: its number rolls over instead, holefx.js).
+  const parts = el.querySelectorAll('.fx-slide');
+  for (const p of parts.length ? parts : [el]) {
+    p.animate([
+      { transform: `translateX(${dx}px)`, opacity: 0 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  }
 }
 
 // ---------- genie ----------

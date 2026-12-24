@@ -210,7 +210,7 @@ export async function addCourseFromGca(place, say, done) {
 
 // "Not listed? Add it yourself": name it, put the cross on the course and
 // add it. The name and spot go to the course server so other players'
-// searches find it; greens come later (map editor or On green).
+// searches find it; greens come later (map editor, or Mark green on the hole map).
 export async function addCourseView(root, { q = '' } = {}) {
   const courses = await db.all('courses');
   const start = searchCentre(courses) ?? DEFAULT_CENTRE;
@@ -273,7 +273,7 @@ export async function addCourseView(root, { q = '' } = {}) {
       if (await share.publishNew(course)) {
         try { const r = await share.pullCourse(course); if (r.text) from = `, with ${r.text} from other players`; } catch { /* fine */ }
       }
-      toast(`${course.name} added${from}. Place greens on the map, or tap On green as you play.`);
+      toast(`${course.name} added${from}. Place greens on the map, or tap Mark green on the hole map as you play.`);
       location.hash = `#/course/${course.id}`;
     }
   });
@@ -316,7 +316,7 @@ export async function addCourseFromMap(place, say = () => {}) {
     if (est) notes.push(`${est === holes.length ? 'pars are' : `${est} pars are`} estimated from hole lengths (marked est.): check them against the card`);
     else if (holes.some((h) => h.mapped && !h.parMapped)) notes.push('some pars aren\'t on the map, so set them from the card');
     const approx = course.holes.filter((h) => h.green?.estimated).length;
-    if (approx) notes.push(`${approx} green${approx === 1 ? ' is' : 's are'} approximate (from the hole lines): tap On green to fix`);
+    if (approx) notes.push(`${approx} green${approx === 1 ? ' is' : 's are'} approximate (from the hole lines): drag the flag on the hole map to fix`);
     course.importNotes = notes;
     await db.put('courses', course);
     if (notes.length) toast(`${course.name} added. ${notes[0][0].toUpperCase()}${notes[0].slice(1)}.`, 'warn');

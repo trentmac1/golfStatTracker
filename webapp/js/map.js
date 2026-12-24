@@ -92,11 +92,12 @@ export function circle(p, radius, cls) {
   return L().circle(ll(p), { radius, className: cls, interactive: false });
 }
 
-export function fit(map, points, maxZoom = 18) {
+// top / bottom: room (px) covered by bars over the map's top and foot.
+export function fit(map, points, maxZoom = 18, { top = 0, bottom = 0 } = {}) {
   const pts = points.filter(Boolean);
   if (!pts.length) return false;
   if (pts.length === 1) { map.setView(ll(pts[0]), Math.min(maxZoom, 18)); return true; }
-  map.fitBounds(L().latLngBounds(pts.map(ll)), { padding: [36, 36], maxZoom });
+  map.fitBounds(L().latLngBounds(pts.map(ll)), { paddingTopLeft: [36, 36 + top], paddingBottomRight: [36, 36 + bottom], maxZoom });
   return true;
 }
 

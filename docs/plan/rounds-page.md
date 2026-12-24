@@ -3,7 +3,7 @@
 ## Decisions (24 Dec 2026)
 
 - Trent asked for the Rounds page next, as part of bringing the app up to the Stats page's look ([stats-motion.md](stats-motion.md), [home-motion.md](home-motion.md)): sorting (lowest score, lowest to par, highest and so on) and filtering (18 holes only, 9 holes only and so on), a premium background and the same glass boxes, "a full upgrade", and Add a past round in the same style, at "MAX effort". A scrolling animation was optional, "if it would fit the design". Claude chose the scene and the motion: a list of dated rounds suits a scene that follows the seasons, with gentle depth as you scroll and cards that glide to their new places when you sort.
-- His message broke off at "Viewing". It may mean viewing a round (a round's scorecard screen) should match too. That screen isn't restyled in 0.23.0 until he says.
+- His message broke off at "Viewing". It may mean viewing a round (a round's scorecard screen) should match too. That screen isn't restyled in 0.23.0 until he says. (Later on 24 Dec he asked for the scorecard and the in-round screens in the same style: app 0.24.0, [round-screens.md](round-screens.md).)
 - Sorts: Newest, Oldest, Lowest score, Highest score, Best to par, Worst to par, Fewest putts. Level to par, the lower score comes first (Worst: the higher); otherwise ties go newest first. Score and putt sorts list 18s, then 9s, then other lengths, then unfinished rounds, each numbered on its own, so a 9 is never ranked against an 18. Equal rounds share a place (1, 2, 2, 4). A round without putts on every hole has no place under Fewest putts and goes last.
 - Filters: All / 18 / 9 on the bar; course, year, season and how the round was recorded (shot tracker, marked by hand, from a scorecard) in a sheet. Seasons go by the course's side of the equator (Brisbane: summer is December to February). Each choice in the sheet shows how many rounds it would leave with the other filters on, and a choice that would leave none is greyed out. The filters that are on show as chips under the bar (× drops one; Clear all).
 - The sort and filters are remembered on the phone (the `roundsView` setting) and checked against the rounds there are when the page opens: a course or year with no rounds left goes back to all.
@@ -50,5 +50,5 @@ In Chromium at iPhone size: Light and Dark; every season at the top of the page;
 
 ## Next
 
-- A round's own screen (scorecard, stats, holes) in the same style, if that's what Trent meant by "Viewing".
+- A round's own screen (scorecard, stats, holes) in the same style: done in 0.24.0 ([round-screens.md](round-screens.md)).
 - Courses and Backup to follow.

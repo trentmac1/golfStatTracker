@@ -1,4 +1,4 @@
-// Hole view: map, Mark ball, On green, shot list and the hole's stats.
+// Hole view: map, Mark ball, shot list and the hole's stats.
 import * as db from '../db.js';
 import * as gps from '../gps.js';
 import { distance, bearing } from '../geo.js';
@@ -18,8 +18,20 @@ import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, 
 import { heightOf, needsTerrain, backfillTerrain } from '../terrain.js';
 import { autoWind } from '../conditions.js';
 import { windForRound, needsRefresh, fetchWind, logWind, compass, kmh, REFRESH_MS } from '../wind.js';
+import { tweenNumber, rollHoleNumber, progress, riseIn, flip, pop, sparkle, mountHoleChrome } from '../holefx.js';
 
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
+// How far the sheet's rounded top runs over the foot of the map (px; CSS --lap).
+const SHEET_LAP = 22;
+// Which way the player moved from the last hole shown in this round (for the
+// hole number's roll): +1 forward, -1 back.
+let lastHole = null;
+function lastStep(roundId, n, order) {
+  const was = lastHole?.round === roundId ? lastHole.n : null;
+  lastHole = { round: roundId, n };
+  if (was == null) return 1;
+  return order.indexOf(n) >= order.indexOf(was) ? 1 : -1;
+}
 const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
 
 export async function holeView(root, { roundId, hole }) {
@@ -55,25 +67,37 @@ export async function holeView(root, { roundId, hole }) {
     }
   }
 
+  // The hole screen (0.24.0): a smoked-glass header over a map that runs up
+  // under it and stays put, and a frosted sheet with Mark ball, the shots and
+  // the hole's stats that slides up over the map as you scroll. Motion in
+  // holefx.js; design in docs/plan/round-screens.md.
+  // Full-screen map stays on from hole to hole (read first, so the screen fades in rather than slides).
+  const startFull = await db.getSetting('mapFull', false);
+  const chev = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   root.innerHTML = `
-  <section class="hole">
+  <section class="hole hx${startFull ? ' map-full' : ''}">
     <header class="hole-head">
-      <button class="nav-btn" data-a="prev" aria-label="Previous hole" ${pos === 0 ? 'disabled' : ''}>‹</button>
-      <div class="hole-title">
-        <span class="hole-no">${holeLabel(n)}</span>
-        <span class="hole-meta"><b>Par ${ch().par}${ch().metres ? ` <small>· ${ch().metres} m</small>` : ''}${order.length !== 18 || order[0] !== 1 ? ` <small>· ${pos + 1} of ${order.length}</small>` : ''}</b><span id="roundScore"></span></span>
+      <div class="hh-row">
+        <button class="nav-btn" data-a="prev" aria-label="Previous hole" ${pos === 0 ? 'disabled' : ''}>${chev('M15 5l-7 7 7 7')}</button>
+        <div class="hole-title">
+          <span class="hole-no"><b>${holeLabel(n)}</b></span>
+          <span class="hole-meta"><b>Par ${ch().par}${ch().metres ? ` <small>· ${ch().metres} m</small>` : ''}${order.length !== 18 || order[0] !== 1 ? ` <small>· ${pos + 1} of ${order.length}</small>` : ''}</b><span id="roundScore"></span></span>
+        </div>
+        <span class="hd-yd" id="hdYd" aria-hidden="true"></span>
+        <button class="nav-btn" data-a="next" aria-label="Next hole">${chev('M9 5l7 7-7 7')}</button>
       </div>
-      <button class="nav-btn" data-a="next" aria-label="Next hole">›</button>
+      ${round.tracker ? '<div class="trk-strip" id="trk" aria-live="polite"></div>' : ''}
     </header>
-    ${round.tracker ? '<div class="trk-strip" id="trk" aria-live="polite"></div>' : ''}
-    <div class="map-wrap">
+    <div class="map-wrap fx-slide">
       <div id="map" class="map"></div>
       <div class="yardage" id="yardage" aria-live="polite"></div>
-      <button class="map-btn" data-a="locate" aria-label="Show my position">◎</button>
-      <button class="map-btn fourth" data-a="greenview" aria-label="Green preview"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><ellipse cx="12" cy="16" rx="9" ry="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 16V3l6 3-6 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
-      <button class="map-btn third" data-a="rotate" aria-label="Map faces the hole" aria-pressed="true" hidden><span class="compass-n">N</span></button>
-      <button class="map-btn fifth" data-a="aim" aria-label="Club and aim" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg></button>
-      <button class="map-btn second" data-a="fullscreen" aria-label="Full-screen map" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="map-tools">
+        <button class="map-btn" data-a="locate" aria-label="Show my position"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20.5 3.5L3.8 10.4l7 2.3 2.4 7z" fill="currentColor"/></svg></button>
+        <button class="map-btn second" data-a="fullscreen" aria-label="Full-screen map" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="map-btn third" data-a="rotate" aria-label="Map faces the hole" aria-pressed="true" hidden><span class="compass-n">N</span></button>
+        <button class="map-btn fourth" data-a="greenview" aria-label="Green preview"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><ellipse cx="12" cy="16" rx="9" ry="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 16V3l6 3-6 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
+        <button class="map-btn fifth" data-a="aim" aria-label="Club and aim" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg></button>
+      </div>
       <div class="map-hint" id="mapHint" hidden></div>
       <div class="crosshair" id="editCross" aria-hidden="true" hidden></div>
       <button class="map-chip" data-a="markedit" id="markChip" hidden></button>
@@ -81,18 +105,35 @@ export async function holeView(root, { roundId, hole }) {
       <div class="measure-card" id="measure" hidden></div>
       <div class="measure-tip" id="measureTip">Tap the map to measure</div>
     </div>
-    <div class="actions">
-      <button class="btn mark" data-a="mark"><span class="mark-label">Mark ball</span><small id="markSub">${round.tracker ? 'For a chip, or a shot the tracker missed' : 'Stand at your ball before you hit'}</small></button>
-      <button class="btn on-green" data-a="ongreen">On green</button>
+    <div class="hole-sheet fx-slide">
+      <i class="sheet-grip" aria-hidden="true"></i>
+      <div class="actions">
+        <button class="btn mark" data-a="mark"><i class="mk-fill" aria-hidden="true"></i><span class="mark-label">Mark ball</span><small id="markSub">${round.tracker ? 'For a chip, or a shot the tracker missed' : 'Stand at your ball before you hit'}</small><i class="mk-done" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></i></button>
+      </div>
+      <ol class="shot-list" id="shots"></ol>
+      <div class="hole-stats" id="hstats"></div>
+      <div class="hole-foot">
+        <a class="btn ghost" href="#/round/${roundId}/card">Scorecard</a>
+        <button class="btn primary" data-a="next">${pos === order.length - 1 ? 'Finish' : `Hole ${holeLabel(order[pos + 1])}`}</button>
+      </div>
     </div>
     <div class="mark-tools" id="markTools" hidden></div>
-    <ol class="shot-list" id="shots"></ol>
-    <div class="hole-stats" id="hstats"></div>
-    <div class="hole-foot">
-      <a class="btn ghost" href="#/round/${roundId}/card">Scorecard</a>
-      <button class="btn primary" data-a="next">${pos === order.length - 1 ? 'Finish' : `Hole ${holeLabel(order[pos + 1])}`}</button>
-    </div>
   </section>`;
+  const holeEl = root.querySelector('.hole');
+  document.body.classList.add('fx-body');
+  // The header stays while the map and sheet slide in; its number rolls over.
+  rollHoleNumber($('.hole-no', root), roundId, n, holeLabel(n), lastStep(roundId, n, order));
+  // The map's room: the header over its top, the sheet's rounded edge over its foot.
+  const chrome = mountHoleChrome(holeEl, {
+    onHeight: () => { if (map) { map.invalidateSize(); if (lastFrom) orient(lastFrom); } },
+    onCovered: () => drawHeaderYardage(),
+  });
+  const full = () => holeEl.classList.contains('map-full');
+  const lap = () => (full() ? 0 : SHEET_LAP);
+  const pads = () => ({ top: chrome.hh(), bottom: lap() });
+  // What the sheet last showed, so a new shot rises in and a changed count flips.
+  let shownRows = null;
+  let shownStat = null;
 
   // ---------- map ----------
   let map = null;
@@ -213,8 +254,10 @@ export async function holeView(root, { roundId, hole }) {
       const reach = distance(from, plan.spot) + plan.radius + 20;
       if (reach < distance(from, g)) to = dest(from, bearing(from, g), reach);
     }
-    if (autoRotate && canRotate()) frame(map, from, to, plan ? { padBottom: 92 } : {});
-    else { northUp(map); fit(map, [from, plan ? plan.spot : g, ...derived().shots.map((s) => s.start)]); }
+    // Framed between the yardage under the header and the card (or the sheet) at the foot.
+    const pad = pads();
+    if (autoRotate && canRotate()) frame(map, from, to, { padTop: 120 + pad.top, padBottom: (plan ? 92 : 44) + pad.bottom });
+    else { northUp(map); fit(map, [from, plan ? plan.spot : g, ...derived().shots.map((s) => s.start)], 18, pad); }
     return true;
   }
 
@@ -224,7 +267,7 @@ export async function holeView(root, { roundId, hole }) {
     const h = ch();
     const d = derived();
     const pts = [...d.shots.map((s) => s.start), d.greenPos, h.green, h.tee];
-    if (!fit(map, pts)) {
+    if (!fit(map, pts, 18, pads())) {
       const prev = course.holes[baseHoleN(n) - 2]?.green;
       if (prev) map.setView(ll(prev), 17);
     } else fittedToFix = true;
@@ -554,7 +597,11 @@ export async function holeView(root, { roundId, hole }) {
   // ---------- live position + yardage ----------
   const unsub = gps.subscribe((fix, err) => {
     if (err) {
-      if (err.code === 1) $('#yardage', root).innerHTML = `<div class="yd-note">Location is off for this site. Allow it in Settings › Privacy › Location Services › Safari Websites.</div>`;
+      if (err.code === 1) {
+        const el = $('#yardage', root);
+        el.dataset.k = 'note';
+        el.innerHTML = `<div class="yd-note">Location is off for this site. Allow it in Settings › Privacy › Location Services › Safari Websites.</div>`;
+      }
       return;
     }
     if (map) {
@@ -566,7 +613,7 @@ export async function holeView(root, { roundId, hole }) {
         fittedToFix = true;
         if (!orient(undefined, true)) {
           const h = ch();
-          if (!fit(map, [fix, h.green, h.tee])) map.setView(ll(fix), 18);
+          if (!fit(map, [fix, h.green, h.tee], 18, pads())) map.setView(ll(fix), 18);
         }
       } else if (lastFrom && ch().green && distance(fix, ch().green) < 700 && distance(fix, lastFrom) > 30) {
         orient(fix); // walked to the ball: re-aim, unless they've just panned
@@ -577,23 +624,53 @@ export async function holeView(root, { roundId, hole }) {
     if (!aimDragging) { drawAim(); saveAim(aimSpot ? 'moved' : aimClub ? 'club' : 'auto', true); }
   });
 
+  // One glass bar: front, centre (big) and back, rolling to each new reading.
   function drawYardage() {
     const el = $('#yardage', root);
     const fix = gps.latest();
     const h = ch();
+    const note = (html) => { el.dataset.k = 'note'; el.innerHTML = `<div class="yd-note">${html}</div>`; };
     if (!h.green) {
-      el.innerHTML = `<div class="yd-note">No green for this hole yet. ${map ? `Tap <b>Mark ${ch().tee ? 'green' : 'tee & green'}</b> on the map, or` : 'Tap'} <b>On green</b> when you reach it.</div>`;
+      note(`No green for this hole yet. ${map ? `Tap <b>Mark ${ch().tee ? 'green' : 'tee & green'}</b> on the map to set it.` : 'Place it on the course\'s map under Courses.'}`);
+      drawHeaderYardage();
       return;
     }
-    if (!fix) { el.innerHTML = `<div class="yd-note">Finding GPS…</div>`; return; }
+    if (!fix) { note('<i class="yd-seek" aria-hidden="true"></i>Finding GPS…'); drawHeaderYardage(); return; }
     const c = distance(fix, h.green);
     const f = h.front ? distance(fix, h.front) : null;
     const b = h.back ? distance(fix, h.back) : null;
-    el.innerHTML = `
-      ${f != null ? `<div class="yd small"><span>${m(f)}</span><i>Front</i></div>` : ''}
-      <div class="yd"><span>${m(c)}</span><i>${h.green.estimated ? 'Green (approx.)' : 'Centre'}</i>${playsLine(fix, h.green, 'yd-plays')}</div>
-      ${b != null ? `<div class="yd small"><span>${m(b)}</span><i>Back</i></div>` : ''}
-      <div class="yd-acc">±${Math.round(fix.accuracy)} m</div>`;
+    const key = `${f != null}${b != null}${!!h.green.estimated}`;
+    if (el.dataset.k !== key) {
+      el.dataset.k = key;
+      el.innerHTML = `
+        <div class="yd-bar">
+          ${f != null ? '<div class="yd small"><span data-y="f"></span><i>Front</i></div>' : ''}
+          <div class="yd"><span data-y="c"></span><i>${h.green.estimated ? 'Green (approx.)' : 'Centre'}</i><em class="yd-pl"></em></div>
+          ${b != null ? '<div class="yd small"><span data-y="b"></span><i>Back</i></div>' : ''}
+        </div>
+        <div class="yd-acc"></div>`;
+    }
+    tweenNumber($('[data-y="f"]', el), f);
+    tweenNumber($('[data-y="c"]', el), c);
+    tweenNumber($('[data-y="b"]', el), b);
+    const pl = $('.yd-pl', el);
+    const plays = playsLine(fix, h.green, 'yd-plays');
+    if (pl._html !== plays) { pl._html = plays; pl.innerHTML = plays; }
+    $('.yd-acc', el).textContent = `±${Math.round(fix.accuracy)} m`;
+    drawHeaderYardage();
+  }
+
+  // With the sheet pulled up over the map, the header shows the distance to the green.
+  function drawHeaderYardage() {
+    const el = $('#hdYd', root);
+    if (!el) return;
+    const fix = gps.latest(), g = ch().green;
+    const d = fix && g ? distance(fix, g) : null;
+    const on = d != null && d < 1500;
+    el.classList.toggle('none', !on);
+    if (!on) return;
+    if (!el.firstElementChild) el.innerHTML = '<b></b><small>m</small>';
+    tweenNumber(el.firstElementChild, d);
   }
 
   // ---------- lists and stats ----------
@@ -636,11 +713,14 @@ export async function holeView(root, { roundId, hole }) {
     const maybe = possibleHere().length;
     const maybeRow = maybe ? `<li class="shot-foot">${maybe} possible shot${maybe === 1 ? '' : 's'} from the tracker: tap the <b>?</b> on the map to add or dismiss.</li>` : '';
     if (!d.shots.length) {
+      shownRows = 0;
       el.innerHTML = (round.tracker
         ? `<li class="shot-empty">No shots yet. Hit away: shots the tracker saves appear here and on the map (blue rings) within a few seconds.</li>`
         : `<li class="shot-empty">No shots yet. On the tee, tap <b>Mark ball</b>, then hit.</li>`) + maybeRow;
       return;
     }
+    const before = shownRows;
+    shownRows = d.shots.length;
     el.innerHTML = d.shots.map((s) => `
       <li><button class="shot-row" data-a="shot" data-id="${s.id}">
         <span class="shot-n ${s.source === 'tracker' ? 'trk' : ''}">${s.index + 1}</span>
@@ -648,7 +728,8 @@ export async function holeView(root, { roundId, hole }) {
         <span class="shot-dist">${s.dist ? `${Math.round(s.dist)} m` : '–'}${s.endKind === 'green-centre' ? '<sup>*</sup>' : ''}</span>
         <span class="shot-res ${s.onGreen && s.approach ? 'good' : ''}">${s.endLie ? `<em class="lie lie-${s.endLie}">${LIE_LABEL[s.endLie]}</em> ` : ''}${esc(s.result || '')}${s.penalty ? ' <em class="pen">Penalty</em>' : ''}${s.mishit ? ' <em>Mishit</em>' : ''}</span>
       </button></li>`).join('') +
-      (d.shots.some((s) => s.endKind === 'green-centre') ? `<li class="shot-foot">* to green centre. Tap <b>On green</b> to measure to your ball.</li>` : '') + maybeRow;
+      (d.shots.some((s) => s.endKind === 'green-centre') ? '<li class="shot-foot">* to green centre.</li>' : '') + maybeRow;
+    if (before != null && d.shots.length > before) riseIn([...el.querySelectorAll('.shot-row')].slice(before));
   }
 
   function drawStats() {
@@ -695,9 +776,23 @@ export async function holeView(root, { roundId, hole }) {
       </div>
       <button class="score-line" data-a="score">
         <span>Score</span>
-        <b class="${d.toPar > 0 ? 'over' : d.toPar < 0 ? 'under' : ''}">${d.score ?? '–'}</b>
+        <b class="sl-num ${d.toPar > 0 ? 'over' : d.toPar < 0 ? 'under' : ''}">${d.score ?? '–'}</b>
         <span class="score-name">${d.complete ? name : d.started ? 'enter putts to finish' : ''}${h.score != null ? ' · edited' : ''}</span>
       </button>`;
+    // What changed since the last draw: counts flip, a new score lands, a
+    // birdie or better sparkles once.
+    const now = { chips: h.chips ?? 0, bunker: h.bunker ?? 0, penalties: h.penalties ?? 0, score: d.score ?? null, complete: !!d.complete, toPar: d.toPar, name };
+    const was = shownStat;
+    shownStat = now;
+    if (!was) return;
+    const box = $('#hstats', root);
+    for (const k of ['chips', 'bunker', 'penalties']) {
+      if (now[k] !== was[k]) flip($(`[data-k="${k}"]`, box)?.parentElement?.querySelector('.st-val'), Math.sign(now[k] - was[k]));
+    }
+    const num = $('.sl-num', box);
+    if (now.score !== was.score && now.score != null) pop(num);
+    if (now.name !== was.name || now.complete !== was.complete) flip($('.score-name', box), 1);
+    if (now.complete && now.toPar != null && now.toPar <= -1 && (now.score !== was.score || !was.complete)) sparkle(num);
   }
 
   // ---------- putt tray ----------
@@ -810,8 +905,11 @@ export async function holeView(root, { roundId, hole }) {
     btn.classList.add('busy');
     const sub = $('#markSub', root);
     sub.textContent = 'Getting a fix…';
+    // The button fills as the GPS readings come in, and ticks once the shot is saved.
+    const bar = progress(btn, { want: 4, maxMs: 6000 });
+    let marked = false;
     try {
-      const pos = await gps.sample({ onProgress: (k, acc) => { sub.textContent = `Fix ${k} · ±${Math.round(acc)} m`; } });
+      const pos = await gps.sample({ onProgress: (k, acc) => { bar.fix(k); sub.textContent = `Fix ${k} · ±${Math.round(acc)} m`; } });
       const prev = holeShots().sort((a, b) => b.seq - a.seq)[0];
       if (prev && distance(prev, pos) < 3 && Date.now() - prev.time < 20000) {
         toast('Already marked here');
@@ -829,41 +927,19 @@ export async function holeView(root, { roundId, hole }) {
       applyAutoLie(shot, ch(), !holeShots().length);
       shots.push(shot);
       await db.put('shots', shot);
+      marked = true;
       vibrate();
       render();
-      if (map && !orient(pos, true) && !map.getBounds().contains(ll(pos))) fit(map, [...derived().shots.map((s) => s.start), ch().green]);
+      if (map && !orient(pos, true) && !map.getBounds().contains(ll(pos))) fit(map, [...derived().shots.map((s) => s.start), ch().green], 18, pads());
       const lieNote = shot.lieAuto ? ` from the ${shot.lie}` : '';
       toast(pos.accuracy > 12 ? `Shot ${holeShots().length} marked${lieNote}, weak GPS ±${Math.round(pos.accuracy)} m. Drag it on the map if it's off.` : `Shot ${holeShots().length} marked${lieNote}`, pos.accuracy > 12 ? 'warn' : '');
     } catch (e) {
       toast(e.message, 'warn');
     } finally {
+      bar.end(marked);
       btn.disabled = false;
       btn.classList.remove('busy');
       sub.textContent = round.tracker ? 'For a chip, or a shot the tracker missed' : 'Stand at your ball before you hit';
-    }
-  }
-
-  async function onGreen() {
-    const btn = $('[data-a="ongreen"]', root);
-    btn.disabled = true;
-    btn.textContent = 'Locating…';
-    try {
-      const pos = await gps.sample({ maxMs: 5000 });
-      hs().greenPos = { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy };
-      const h = ch();
-      if (!h.green) {
-        h.green = { lat: pos.lat, lon: pos.lon, estimated: true };
-        markEdited(h, 'green');
-        await db.put('courses', course);
-        toast('Ball on green. Green saved for this course; drag the flag to its centre.');
-      } else toast('Ball on green');
-      vibrate();
-      await save();
-    } catch (e) {
-      toast(e.message, 'warn');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'On green';
     }
   }
 
@@ -1019,7 +1095,6 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'markdone') { stopMarking(); return; }
     if (a === 'mk') { await placeMark(b.dataset.p, b.dataset.at); return; }
     if (a === 'mark') markBall();
-    else if (a === 'ongreen') onGreen();
     else if (a === 'prev') go(-1);
     else if (a === 'next') go(1);
     else if (a === 'shot') openShot(b.dataset.id);
@@ -1071,7 +1146,7 @@ export async function holeView(root, { roundId, hole }) {
     }
   });
 
-  // Full-screen map: the map fills the screen above Mark ball / On green.
+  // Full-screen map: the map fills the screen above Mark ball.
   // CSS only, because iPhone Safari has no Fullscreen API for page elements.
   function setFull(on) {
     root.querySelector('.hole').classList.toggle('map-full', on);
@@ -1080,9 +1155,10 @@ export async function holeView(root, { roundId, hole }) {
     b.setAttribute('aria-pressed', String(on));
     b.setAttribute('aria-label', on ? 'Exit full-screen map' : 'Full-screen map');
     b.innerHTML = on ? `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    chrome.check();
     if (map) setTimeout(() => { map.invalidateSize(); if (lastFrom) orient(lastFrom, true); }, 0);
   }
-  db.getSetting('mapFull', false).then((on) => on && setFull(true));
+  if (startFull) setFull(true);
 
   // ---------- shot tracker ----------
   // A tracker round: the round session (roundsession.js) keeps the tracker in
@@ -1155,7 +1231,8 @@ export async function holeView(root, { roundId, hole }) {
       clearInterval(windTimer);
       offTracker();
       unsub();
-      document.body.classList.remove('map-full');
+      chrome.destroy();
+      document.body.classList.remove('map-full', 'fx-body');
       map?.remove();
     },
   };

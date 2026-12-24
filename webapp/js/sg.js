@@ -9,7 +9,7 @@
 //   goes to its last shots from inside 45 m; anything else unknown uses the
 //   average of fairway and rough.
 // - First putt length comes from the putt tray (first putt to the pin, once
-//   edited); without it, it's estimated from where the ball sat on the green (On green) to the centre.
+//   edited); without it, it's estimated from where the ball sat on the green (On green, before 0.24.0) to the centre.
 import { distance } from './geo.js';
 
 const M_TO_YD = 1.0936133;

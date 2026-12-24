@@ -1,5 +1,5 @@
 // Defaults and the seeded home course.
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.24.0';
 
 export const DEFAULT_BAG = ['Dr', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'];
 // Always offered for a shot (putting from off the green), whatever is in the bag.
@@ -12,7 +12,7 @@ export const LIES = [
 // Ashgrove Golf Club, 863 Waterworks Rd, The Gap. Pars from the published
 // scorecard (par 68). Check them against the card in the pro shop; they can be
 // edited under Courses. Green and tee positions are left empty: set them on the
-// map from home, or tap "On green" during a round.
+// map from home, or with Mark green on the hole map during a round.
 export const ASHGROVE = {
   name: 'Ashgrove Golf Club',
   centre: { lat: -27.4433, lon: 152.9615 },

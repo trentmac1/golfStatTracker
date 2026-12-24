@@ -122,8 +122,10 @@ export const EASE_RISE = RISE, EASE_OUT = OUT;
 
 // opts:
 //   page     the page's content (found again after each redraw), e.g. '.stats-page'
-//   scenes   { id: { update(el, fx, info), sinks } }, one per section's data-grp;
-//            a scene with sinks: false isn't pushed back as the next one covers it
+//   scenes   { id: { update(el, fx, info), sinks, settles } }, one per section's data-grp;
+//            a scene with sinks: false isn't pushed back as the next one covers it,
+//            and one with settles: false doesn't settle from closer as it arrives
+//            (the hole review's scenes do their own moves)
 //   firstFrom where the second section's scene starts to come in (see sceneMix)
 //   reveal   what rises in as it comes on screen
 //   sheen    glass that catches the light as it moves
@@ -145,7 +147,7 @@ export function mountScrollFx(root, {
   let page = root.querySelector(pageSel);
   if (!page) return { refresh() {}, destroy() {}, before() {} };
   const st = {
-    vh: innerHeight, y: scrollY, raf: 0, last: 0, t0: now(), intro: motion ? 0 : 1,
+    vh: innerHeight, y: scrollY, raf: 0, last: 0, t0: now(), busyUntil: now() + 20000, intro: motion ? 0 : 1,
     sections: [], sceneEls: [], heroes: [], sheen: [], visible: new Set(),
     nav: null, pill: null, chips: [], counters: [], lastScroll: now(),
     navTop: Infinity, navStick: 0, navX: 0, navW: 0, navMax: 0, navChase: true, navBusy: false,
@@ -207,6 +209,9 @@ export function mountScrollFx(root, {
     // A scene layer lifted by s screen heights, as a transform.
     liftT: (s) => `translate3d(0, ${(-s * st.vh).toFixed(1)}px, 0)`,
     park,
+    // Keeps frames coming for ms more while a scene plays by itself (a
+    // replay asked for after the page's first 20 seconds).
+    hold(ms) { st.busyUntil = Math.max(st.busyUntil, now() + ms); },
   };
 
   // ---- measuring (layout reads, only here) ----
@@ -271,7 +276,7 @@ export function mountScrollFx(root, {
     // Keep going while the backgrounds catch up, numbers count, the page
     // opens, a scene plays on its own (the scorecard's pencil) or the
     // category bar slides.
-    const playing = (st.sceneBusy || st.pageBusy) && t - st.t0 < 20000;
+    const playing = (st.sceneBusy || st.pageBusy) && t < st.busyUntil;
     st.pageBusy = false;
     if (st.y !== raw || st.counters.length || st.intro < 1 || st.navBusy || playing) st.raf = requestAnimationFrame(frame);
   }
@@ -307,8 +312,8 @@ export function mountScrollFx(root, {
         ? { p, q: focusProgress(s.top, s.h, y, vh), scroll: y / vh, intro: i === 0 ? intro : 1, since: t - st.t0, arrive: a, leave: o, lite: st.lite, mark }
         : { p: 0.2, q: 0.62, scroll: 0.3, intro: 1, since: 1e9, arrive: 1, leave: 0, still: true, mark };
       if (motion) {
-        const sinks = scenes[s.id]?.sinks !== false;
-        const sc = (i === 0 ? mix(1.08, 1, intro) : mix(1.07, 1, a)) * (sinks ? mix(1, 0.94, o) : 1);
+        const sinks = scenes[s.id]?.sinks !== false, settles = scenes[s.id]?.settles !== false;
+        const sc = (i === 0 ? mix(1.08, 1, intro) : settles ? mix(1.07, 1, a) : 1) * (sinks ? mix(1, 0.94, o) : 1);
         put(el, 'transform', `translate3d(0, ${(sinks ? o * -2.5 : 0).toFixed(2)}%, 0) scale(${sc.toFixed(4)})`);
       }
       // A scene returns true while it's still playing by itself.

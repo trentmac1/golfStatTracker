@@ -29,8 +29,21 @@ export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 
 // A board-sized drawing.
 export const svg = (body) => `<svg viewBox="0 0 ${AW} ${AH}" aria-hidden="true" focusable="false">${body}</svg>`;
-// A soft glow (a radial gradient, not a blur): centre x, y and radius r on the board.
-export const orb = (cls, x, y, r) => `<i class="orb ${cls}" style="left:${X(x)};top:${Y(y)};width:${X(2 * r)};margin:${X(-r)} 0 0 ${X(-r)}"></i>`;
+// A soft glow (a radial gradient, not a blur): centre x, y and radius r on
+// the board. It's drawn a quarter size and scaled up four times by its CSS
+// (.orb), which the eye can't tell from full size in a gradient this soft.
+export const orb = (cls, x, y, r) => `<i class="orb ${cls}" style="left:${X(x)};top:${Y(y)};width:${X(r / 2)};margin:${X(-r / 4)} 0 0 ${X(-r / 4)}"></i>`;
+// A moving layer cropped to the band of the board between y0 and y1 (board
+// units; the board runs 0 to AH, more below for ground that rides up). The
+// phone keeps a layer's pixels for its whole box, so a layer that only draws
+// a strip across the screen shouldn't be the whole screen. Inside, .band-in
+// keeps the board's own coordinates, so what's drawn in it is unchanged.
+// origin: the transform origin on the board, [x, y] in board units.
+export const mvBand = (cls, y0, y1, body, origin = null, style = '') => {
+  const h = y1 - y0, pc2 = (v) => `${((v / h) * 100).toFixed(3)}%`;
+  const o = origin ? `transform-origin:${X(origin[0])} ${pc2(origin[1] - y0)};` : `transform-origin:50% ${pc2(AH / 2 - y0)};`;
+  return `<div class="ly mv band ${cls}" style="top:${Y(y0)};height:${Y(h)};${o}${style}"><div class="band-in" style="top:${pc2(-y0)};height:${pc2(AH)}">${body}</div></div>`;
+};
 // Something placed on the board by its box.
 export const at = (x, y, w, h) => `left:${X(x)};top:${Y(y)};width:${X(w)};height:${Y(h)}`;
 // Gradient stops coloured from the theme: [offset, colour, opacity].
@@ -199,6 +212,9 @@ function scoringScene(card) {
     <div class="pane mv l-card" style="${at(0, 320, 600, 300)}">${front}</div>`;
 }
 
+// Where each zoom centres on the board: the drive's landing, the pin.
+const ZOOM = { tee: [403.8, 439.7], approach: [348, 540.2] };
+
 // ---------- Off the tee: the tee box and a tracer ----------
 function teeScene(drive) {
   const H = 430; // the horizon
@@ -221,7 +237,7 @@ function teeScene(drive) {
       <rect x="-60" y="-200" width="${AW + 120}" height="${AH + 400}" fill="url(#tx-sky)"/>
       <circle cx="452" cy="${H - 8}" r="176" fill="url(#tx-sun)"/>`)}</div>
     <i class="cloud c1" style="${at(60, 120, 280, 74)}"></i><i class="cloud c2" style="${at(340, 214, 230, 58)}"></i><i class="cloud c3" style="${at(-40, 300, 220, 50)}"></i>
-    <div class="ly mv l-land">${svg(`
+    ${mvBand('l-land', 388, 1280, svg(`
       <defs>
         ${vgrad('tx-ground', H, 900, [[0, tint('var(--turf)', 30)], [1, tint('var(--turf)', 50)]])}
         ${vgrad('tx-fw', H, 562, [[0, tint('var(--turf)', 40)], [1, tint('var(--turf)', 64)]])}
@@ -247,8 +263,8 @@ function teeScene(drive) {
       <ellipse class="shade" cx="392" cy="559" rx="10" ry="2.6"/><circle cx="390" cy="552" r="6.5" fill="url(#tx-mk)"/>
       <ellipse class="shade" cx="304" cy="593" rx="12" ry="3.2"/>
       <path class="peg" d="M296.5 580H303.5L301.8 592H298.2Z"/>
-      <circle class="tee-ball" cx="${ball[0]}" cy="${ball[1]}" r="8.5" fill="url(#tx-ball)"/>`)}</div>
-    <div class="ly mv l-trace">${svg(`
+      <circle class="tee-ball" cx="${ball[0]}" cy="${ball[1]}" r="8.5" fill="url(#tx-ball)"/>`), ZOOM.tee)}
+    ${mvBand('l-trace', 78, 592, svg(`
       <defs>${vgrad('tx-tr', ball[1], 110, [[0, 'var(--flag)'], [0.6, tint('var(--flag)', 55, '#fff')], [1, '#fff']])}</defs>
       <path class="tr-glow w" d="${path}"/>
       <path class="tr-glow" d="${path}"/>
@@ -257,7 +273,7 @@ function teeScene(drive) {
       <g class="tr-land" transform="translate(${land[0]} ${land[1]})">
         <ellipse class="tr-ring" rx="18" ry="4.5"/>
         ${label ? `<text class="tr-lab" x="26" y="9">${label}</text>` : ''}
-      </g>`)}</div>`;
+      </g>`), ZOOM.tee)}`;
 }
 
 // ---------- Approach: the green and approach shots ----------
@@ -277,7 +293,7 @@ function approachScene() {
       <defs>${vgrad('ax-sky', -200, 470, [[0, tint('var(--better)', 26)], [0.55, tint('var(--flag)', 16)], [1, 'var(--paper)']])}</defs>
       <rect x="-60" y="-200" width="${AW + 120}" height="${AH + 400}" fill="url(#ax-sky)"/>`)}</div>
     ${orb('o1', 400, 300, 300)}${orb('o2', 120, 160, 220)}${orb('o3', 520, 720, 240)}
-    <div class="ly mv l-green">
+    ${mvBand('l-green', 410, 1310, `
       ${svg(`
         <defs>
           ${vgrad('ax-ground', 458, 900, [[0, tint('var(--turf)', 26)], [1, tint('var(--turf)', 46)]])}
@@ -303,12 +319,11 @@ function approachScene() {
         <path class="stick-shadow" d="M${px} ${py}L${px + 50} ${py + 13}"/>
         <path class="stick" d="M${px} ${py}V${py - 96}"/>`)}
       ${flagEl(px + 1, py - 96, 40)}
-      ${[0, 1, 2].map((k) => `<i class="ripple d${k}" style="${at(px - 56, py - 20, 112, 40)}"></i>`).join('')}
-    </div>
-    <div class="ly mv l-arcs">${svg(`
+      ${[0, 1, 2].map((k) => `<i class="ripple d${k}" style="${at(px - 56, py - 20, 112, 40)}"></i>`).join('')}`, ZOOM.approach)}
+    ${mvBand('l-arcs', 182, 938, svg(`
         ${arcs.map((d, k) => `<path class="ap-glow" data-k="${k}" d="${d}"/><path class="ap" data-k="${k}" d="${d}"/>`).join('')}
         ${arcs.map((d, k) => `<g class="ap-ball" data-k="${k}"><circle r="5.5" class="ap-halo"/><circle r="2.8" class="ap-dot"/></g>`).join('')}
-        ${lands.map(([x, y], k) => `<g class="ap-land" data-k="${k}" transform="translate(${x} ${y})"><ellipse rx="10" ry="3.4"/></g>`).join('')}`)}</div>`;
+        ${lands.map(([x, y], k) => `<g class="ap-land" data-k="${k}" transform="translate(${x} ${y})"><ellipse rx="10" ry="3.4"/></g>`).join('')}`), ZOOM.approach)}`;
 }
 
 // ---------- Short game: a bunker shot ----------
@@ -336,7 +351,7 @@ function shortScene() {
       <defs>${vgrad('bx-sky', -200, 460, [[0, tint('var(--flag)', 26)], [0.62, tint('var(--scn-sand)', 44)], [1, 'var(--paper)']])}</defs>
       <rect x="-60" y="-200" width="${AW + 120}" height="${AH + 400}" fill="url(#bx-sky)"/>`)}</div>
     ${orb('o1', 470, 220, 260)}${orb('o2', 120, 380, 240)}${orb('o3', 300, 760, 300)}
-    <div class="ly mv l-bunker">
+    ${mvBand('l-bunker', 384, 906, `
       ${svg(`
         <defs>
           ${vgrad('bx-ground', 428, 606, [[0, tint('var(--turf)', 26)], [1, tint('var(--turf)', 42)]])}
@@ -356,15 +371,14 @@ function shortScene() {
         ${rake}
         <ellipse class="shade" cx="${bx + 4}" cy="${by + 9}" rx="16" ry="4"/>`)}
       ${flagEl(pin[0] + 1, pin[1] - 62, 30)}
-      ${[[150, 606], [430, 580], [210, 726], [500, 666], [80, 566], [360, 766]].map(([x, y], k) => `<i class="glint d${k % 3}" style="${at(x, y, 8, 8)}"></i>`).join('')}
-    </div>
-    <div class="ly mv l-spray">${svg(`
+      ${[[150, 606], [430, 580], [210, 726], [500, 666], [80, 566], [360, 766]].map(([x, y], k) => `<i class="glint d${k % 3}" style="${at(x, y, 8, 8)}"></i>`).join('')}`)}
+    ${mvBand('l-spray', 384, 632, svg(`
         <defs>${ballGrad('bx-ball')}</defs>
         <path class="sp-glow" d="${arc}"/>
         <path class="sp-arc" d="${arc}"/>
         <path class="sp-roll" d="M${drop[0]} ${drop[1]}L${pin[0] - 3} ${pin[1] + 0.8}"/>
         <g class="sp-sand">${SPRAY.map((p, k) => `<circle data-k="${k}" r="${f1(p.r)}" cx="${bx}" cy="${by}"/>`).join('')}</g>
-        <g class="sp-ball"><circle r="9" fill="url(#bx-ball)"/></g>`)}</div>`;
+        <g class="sp-ball"><circle r="9" fill="url(#bx-ball)"/></g>`))}`;
 }
 
 // ---------- Putting: a green from above and a breaking putt ----------
@@ -395,15 +409,18 @@ function puttScene() {
     const dx = Math.cos(a), dy = Math.sin(a);
     return `<path class="slope-ar" d="M${f1(x - dx * 12 - dy * 6)} ${f1(y - dy * 12 + dx * 6)}L${f1(x)} ${f1(y)}L${f1(x - dx * 12 + dy * 6)} ${f1(y - dy * 12 - dx * 6)}"/>`;
   }).join('');
+  // The green carries on well above the board (0.28.0): the layer rides in
+  // from below as the scene comes in, and its top edge would otherwise show.
+  // (The green's gradient keeps to the board, as it was.)
   return `
-    <div class="ly mv l-contours">${svg(`
-      <defs><linearGradient id="px-green" x1="0" y1="0" x2="1" y2="1">${stops([[0, tint('var(--better)', 36)], [0.55, tint('var(--turf)', 42)], [1, tint('var(--turf-deep)', 42)]])}</linearGradient></defs>
-      <rect x="-80" y="-80" width="${AW + 160}" height="${AH + 160}" fill="url(#px-green)"/>
-      ${Array.from({ length: 10 }, (_, k) => `<path class="mow" d="M${-300 + k * 130} -80L${60 + k * 130} 924"/>`).join('')}
+    ${mvBand('l-contours', -420, 930, svg(`
+      <defs><linearGradient id="px-green" gradientUnits="userSpaceOnUse" gradientTransform="matrix(${AW + 160} 0 0 ${AH + 160} -80 -80)" x1="0" y1="0" x2="1" y2="1">${stops([[0, tint('var(--better)', 36)], [0.55, tint('var(--turf)', 42)], [1, tint('var(--turf-deep)', 42)]])}</linearGradient></defs>
+      <rect x="-80" y="-420" width="${AW + 160}" height="${AH + 500}" fill="url(#px-green)"/>
+      ${Array.from({ length: 10 }, (_, k) => `<path class="mow" d="M${-422 + k * 130} -420L${60 + k * 130} 924"/>`).join('')}
       ${lines.map((d, k) => `<path class="ct${k % 4 === 3 ? ' major' : ''}" d="${d}"/>`).join('')}
-      ${arrows}`)}</div>
+      ${arrows}`))}
     ${orb('o1', 330, 300, 240)}${orb('o2', 100, 720, 260)}
-    <div class="ly mv l-putt">${svg(`
+    ${mvBand('l-putt', 398, 652, svg(`
       <defs>
         ${ballGrad('px-ball')}
         <radialGradient id="px-cup" cx=".5" cy=".42" r=".6">${stops([[0, tint('var(--ink)', 92, '#000')], [0.8, tint('var(--ink)', 80, '#000')], [1, tint('var(--turf-deep)', 50, '#000')]])}</radialGradient>
@@ -416,7 +433,7 @@ function puttScene() {
       <path class="pt-glow" d="${roll}"/>
       <path class="pt-core" d="${roll}"/>
       <circle class="pt-drop" cx="${hx}" cy="${hy}" r="13"/>
-      <g class="pt-ball"><ellipse class="pt-shade" cx="2.5" cy="3.5" rx="9" ry="6.5"/><circle r="9.5" fill="url(#px-ball)"/></g>`)}</div>`;
+      <g class="pt-ball"><ellipse class="pt-shade" cx="2.5" cy="3.5" rx="9" ry="6.5"/><circle r="9.5" fill="url(#px-ball)"/></g>`))}`;
 }
 
 // ---------- Clubs: the bag fanned out to its distances ----------
@@ -466,7 +483,7 @@ function clubsScene(clubs) {
   }).join('');
   return `
     ${orb('o1', 300, 330, 330)}${orb('o2', 40, 560, 240)}${orb('o3', 560, 700, 240)}
-    <div class="ly mv l-arcs">${svg(`<g class="spokes">${spokes}</g>${arcs}<circle class="pivot" cx="${cx}" cy="${cy}" r="90"/>`)}</div>
+    ${mvBand('l-arcs', 188, 1062, svg(`<g class="spokes">${spokes}</g>${arcs}<circle class="pivot" cx="${cx}" cy="${cy}" r="90"/>`), [300, 962.16])}
     <div class="ly mv l-fan">${sticks}</div>`;
 }
 
@@ -493,6 +510,10 @@ export function stageHtml(data = {}) {
 // opened (ms); info.still means Reduce Motion is on: draw the finished picture.
 // update returns true while the scene is still playing by itself (the
 // scorecard's pencil), so the page keeps drawing frames until it's done.
+// Guided scroll (0.28.0): a flick stops with the section's title a third of
+// the way down the screen, at p = info.stop (about 0.05). Each scene's moment
+// runs over the last stretch before the stop (moment(), below), paced so it
+// takes at least so long however fast the page arrives.
 const cache = new WeakMap();
 export const memo = (root) => {
   let m = cache.get(root);
@@ -527,6 +548,16 @@ function markSlots(el) {
   }
   return m.get('slots');
 }
+
+// How far through its moment a scene is (0 to 1): from `from` to `to` screen
+// heights before the stop (negative: before), and taking at least ms however
+// fast the page comes (info.pace). Without pace (tests), as the scroll puts it.
+export function moment(info, key, from, to, ms) {
+  const { p = 0, stop = 0.05, pace } = info;
+  const f = span(p - stop, from, to);
+  return pace ? pace(key, f, ms) : f;
+}
+const span = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
 
 export const SCENES = {
   scoring: {
@@ -589,33 +620,38 @@ export const SCENES = {
     },
   },
   tee: {
-    update(el, fx, { p }) {
+    update(el, fx, info) {
+      const { p } = info;
       const { put, draw, follow, span, ease } = fx;
       // The land rides in with the title; once the drive lands, the view flies on down the fairway.
       const zoom = 1 + 0.3 * ease.inOut3(span(p, 0.12, 1.5));
       const move = `${fx.parkT(p)} scale(${zoom.toFixed(4)})`;
       put($(el, '.l-land'), 'transform', move);
       put($(el, '.l-trace'), 'transform', move);
-      const f = ease.out3(span(p, -0.4, 0.04));
+      // The drive climbs away and lands, then its distance shows (at least 1.3 s).
+      const m = moment(info, 'drive', -0.42, -0.06, 1300);
+      const f = ease.out3(span(m, 0, 0.82));
       for (const g of $$(el, '.tr-glow, .tr-core')) draw(g, f);
       const ball = $(el, '.tr-ball');
       follow(ball, $(el, '.tr-core'), f);
       put(ball, 'opacity', f > 0 && f < 1 ? '1' : '0');
       put($(el, '.tee-ball'), 'opacity', f > 0 ? '0' : '1');
-      put($(el, '.tr-land'), 'opacity', span(p, 0.02, 0.1).toFixed(3));
+      put($(el, '.tr-land'), 'opacity', span(m, 0.86, 1).toFixed(3));
     },
   },
   approach: {
-    update(el, fx, { p }) {
+    update(el, fx, info) {
+      const { p } = info;
       const { put, draw, follow, span, ease } = fx;
       const zoom = 1 + 0.22 * ease.inOut3(span(p, 0.25, 1.5));
       const move = `${fx.parkT(p)} scale(${zoom.toFixed(4)})`;
       put($(el, '.l-green'), 'transform', move);
       put($(el, '.l-arcs'), 'transform', move);
-      // Three approaches drop in, one after another.
+      // Three approaches drop in, one after another (at least 2 s for all three).
+      const m = moment(info, 'arcs', -0.42, -0.06, 2000);
       const balls = $$(el, '.ap-ball'), lands = $$(el, '.ap-land'), glows = $$(el, '.ap-glow');
       $$(el, '.ap').forEach((path, k) => {
-        const f = ease.out3(span(p, -0.42 + k * 0.2, -0.12 + k * 0.2));
+        const f = ease.out3(span(m, k * 0.3, k * 0.3 + 0.4));
         draw(path, f);
         draw(glows[k], f);
         follow(balls[k], path, f);
@@ -626,13 +662,16 @@ export const SCENES = {
     },
   },
   short: {
-    update(el, fx, { p }) {
+    update(el, fx, info) {
+      const { p } = info;
       const { put, attr, draw, follow, span, ease, clamp } = fx;
       const move = fx.parkT(p);
       put($(el, '.l-bunker'), 'transform', move);
       put($(el, '.l-spray'), 'transform', move);
+      // The whole shot (at least 1.6 s): the splash, the flight, the roll.
+      const u = moment(info, 'splash', -0.36, -0.06, 1600);
       // The splash: sand thrown up and out, falling back as it fades.
-      const k = span(p, -0.22, 0.2);
+      const k = span(u, 0, 0.955);
       const [bx, by] = BALL;
       $$(el, '.sp-sand circle').forEach((c, i) => {
         const s = SPRAY[i];
@@ -643,40 +682,45 @@ export const SCENES = {
         put(c, 'opacity', k <= 0 ? '0' : (0.95 * (1 - span(t, 0.55, 1))).toFixed(2));
       });
       // The ball pops out and shrinks as it flies away to the flag, then trickles to the hole.
-      const fly = ease.inOut3(span(p, -0.16, 0.12));
+      const fly = ease.inOut3(span(u, 0.136, 0.773));
       draw($(el, '.sp-arc'), fly);
       draw($(el, '.sp-glow'), fly);
-      draw($(el, '.sp-roll'), span(p, 0.12, 0.2));
+      draw($(el, '.sp-roll'), span(u, 0.773, 0.955));
       const ball = $(el, '.sp-ball'), size = 1 - 0.55 * fly;
       if (fly < 1) follow(ball, $(el, '.sp-arc'), fly, size);
-      else follow(ball, $(el, '.sp-roll'), ease.out3(span(p, 0.12, 0.22)), size);
+      else follow(ball, $(el, '.sp-roll'), ease.out3(span(u, 0.773, 1)), size);
     },
   },
   putting: {
-    update(el, fx, { p }) {
-      const { put, draw, follow, span, mix, ease } = fx;
+    update(el, fx, info) {
+      const { p } = info;
+      const { put, draw, follow, span, mix } = fx;
       put($(el, '.l-contours'), 'transform', `${fx.parkT(p, 0.08)} rotate(${f1(mix(-3, 5, span(p, -0.6, 1.6)))}deg) scale(1.12)`);
       put($(el, '.l-putt'), 'transform', fx.parkT(p));
-      // The ball rolls along its line, slowing as it breaks in, then drops.
-      const f = 1 - (1 - span(p, -0.34, 0.1)) ** 2.2;
+      // The ball rolls along its line, slowing as it breaks in, then drops
+      // (at least 1.5 s).
+      const u = moment(info, 'putt', -0.4, -0.06, 1500);
+      const f = 1 - (1 - span(u, 0, 0.898)) ** 2.2;
       draw($(el, '.pt-core'), f);
       draw($(el, '.pt-glow'), f);
-      const drop = span(p, 0.1, 0.15);
+      const drop = span(u, 0.898, 1);
       const ball = $(el, '.pt-ball');
       follow(ball, $(el, '.pt-core'), f, 1 - 0.5 * drop);
       put(ball, 'opacity', (1 - drop).toFixed(3));
-      put($(el, '.aim'), 'opacity', (0.9 - span(p, -0.3, 0.1) * 0.6).toFixed(3));
+      put($(el, '.aim'), 'opacity', (0.9 - span(u, 0.08, 0.898) * 0.6).toFixed(3));
       $(el, '.pt-drop').classList.toggle('in', drop >= 1);
     },
   },
   clubs: {
-    update(el, fx, { p }) {
+    update(el, fx, info) {
+      const { p } = info;
       const { put, span, mix, ease } = fx;
       put($(el, '.l-fan'), 'transform', fx.parkT(p));
-      // The clubs fan out from the middle as the category arrives.
+      // The clubs fan out from the middle as the category arrives (at least 1.3 s).
+      const m = moment(info, 'fan', -0.44, -0.06, 1300);
       for (const c of $$(el, '.club')) {
         const r = Number(c.dataset.r);
-        const open = ease.out4(span(p, -0.42 + r * 0.035, 0.04 + r * 0.035));
+        const open = ease.out4(span(m, r * 0.05, r * 0.05 + 0.6));
         put(c, 'transform', `rotate(${f1(Number(c.dataset.a) * open)}deg)`);
       }
       put($(el, '.l-arcs'), 'transform', `${fx.parkT(p, 0.12)} scale(${mix(0.9, 1.04, ease.inOut3(span(p, -0.5, 1.2))).toFixed(4)})`);

@@ -5,6 +5,7 @@
 - Trent asked for the rest of the app to match the Stats page's look (0.21.0, [stats-motion.md](stats-motion.md)), starting with the home page: a scrolling animation and glass boxes, at "MAX effort", premium and well done. Claude chose the scenes and the motion. Other screens follow later.
 - Themes are cut to two: **Light**, the app's original Golf Tracker colours, and **Dark**, dark grey and blue. A phone or backup with one of the ten 0.14.0–0.21.0 themes lands on Dark if it was a dark one (Dracula, Monokai, Nord, Gruvbox Dark, Ubuntu) and on Light otherwise.
 - Reduce Motion still turns all of it off (17 Dec decision): each scene stands as a finished picture and the page fades between them.
+- Later the same day (app 0.28.0): fast scrolling was heavy on the phone, to the point of crashing, worst in the Scoring part. Trent asked for a *guided scroll*, a flick past a part slowing to stop at the top of the next so its animation is seen, and the performance fixed with the same look ("Max effort"). Both pages got it; the shared parts are in [stats-motion.md](stats-motion.md#guided-scroll-and-a-lighter-stage-24-dec-2026-app-0280), the home page's own below under [Keeping it smooth](#keeping-it-smooth).
 
 ## What you see
 
@@ -36,13 +37,25 @@ The opening hole is drawn from OpenStreetMap when the course has hole maps, so i
 
 A scene's moment has to play while it's in the open: in the gap under its title, before the cards cover it. With `p` = screen heights scrolled since the part's title passed 35% of the screen, that's about p −0.15 to 0.2 (the scene is fully faded in at p 0). So: the yardage book turns its page over p 0 to 0.2, the putt drops over p 0 to 0.07, the clubhouse lights come on around p −0.2 to 0.1 (the sky darkens with `q`, how far through the part you are, so the page ends under the stars). The home page's title gaps are taller than the Stats page's (`clamp(200px, 34vh, 300px)`) for the same reason.
 
+Since 0.28.0 the scroll stops at each part with its title a third of the way down the screen, and the moments are timed to that stop: they play as the part comes up to it and finish just before it, and each takes at least so long however fast the page arrives (`moment(info, key, from, to, ms)`). The honour board's names go up over at least 1.1 s; the book's BEST lands (0.7 s), then once the part has stopped the page waits 0.65 s and turns over in 1.1 s; the putt rolls and drops over at least 1.7 s. The opening hole's flight and the clubhouse's dusk stay tied to the scroll.
+
 ## Keeping it smooth
 
 The Stats page's rules: only `transform` and `opacity` move, layers are promoted only while their scene is on screen, styles are written only when they change, the loop stops when nothing moves, ambient drift pauses after 14 s and in the background, and lite mode takes over if frames run slow. Measured in Chromium on the build machine while scrolling the whole page: 0.5 ms of script per frame (median; 1.3 ms at the 95th percentile), 2.6 ms and 7.1 ms with the processor slowed 4×; the Stats page measures about the same here (0.7 ms and 2.0 ms; 2.4 ms and 8.0 ms slowed). Not yet checked on the iPhone.
 
+0.28.0, for fast scrolling (with the guided scroll and the lighter stage shared with the Stats page). The drawings look the same:
+
+- **Honour board** (the worst): its names were drawn inside the board, so while they went up the phone drew the whole tilted board again every frame, gold leaf and all. Each name is now a strip of its own laid over the board (`.hb-row`, its own slice of the drawing), and only the strips move. The gloss that slides across it is a narrow strip stretched to height (`scaleY(18)`) rather than a layer as big as the board.
+- **The opening hole's line of play**: a drop-shadow filter on the dots made the phone blur the whole line each time a dot came on; each dot now has a soft disc of the flag's colour behind it (`#hx-halo`).
+- **The putt at the cup**: the pin is drawn in two, the top behind the ball with the turf and the foot in front, so the layer in front of the ball is only the strip below where the ball rolls.
+- **Dusk**: the night sky and the glow are drawn small and scaled up (soft gradients), the stars' fade comes in twelve steps rather than every frame, and only the sun, night and glow get layers of their own.
+- **Live dots** (Continue round, a round in progress): their pulse was a shadow that repainted every frame; it's now a ring behind the dot that grows and fades (`::after`, transform and opacity).
+
+Measured in Chromium with a WebKit-like count of the layers on screen (DPR 3): the page peaks at 101 MB rather than 157 MB, 75 MB rather than 116 MB on average.
+
 ## Tuning
 
 - The flight: `HOME_SCENES.course` (`span(scroll, 0, 0.62)`, scale to 1.95) and `firstFrom: 0.62` in `homefx.js`.
-- The moments: the `span(p, a, b)` ranges in each scene's `update`.
+- The moments: the `span(p, a, b)` ranges in each scene's `update`; the paced ones (`moment(info, key, from, to, ms)`, 0.28.0) in screen heights from the part's stop, with `ms` the least time each takes.
 - Room under each title: `.home-page .grp-hero` `padding-bottom` in `app.css`.
 - The opening's timing: `opening()` in `homefx.js` and `DOT` in `homeart.js`.

@@ -4,6 +4,8 @@
 
 Trent asked for the Stats page to scroll like a high-end website: a different moving background for each category (a scorecard for Scoring, a tee box for Off the tee and so on), stat tiles with Apple's frosted-glass look, and "MAX effort" on every animation. Claude chose the scenes and the motion. Reduce Motion turns the motion off, as it does everywhere else in the app (17 Dec decision).
 
+**24 Dec 2026 (app 0.28.0):** Trent found the Stats and Home pages struggling when scrolled fast, to the point of crashing, and asked for a *guided scroll*: a flick past a section slows to stop at the top of the next one, so its animation is seen, and the scenes made lighter for the phone with the same look ("Max effort"). See [Guided scroll and a lighter stage](#guided-scroll-and-a-lighter-stage-24-dec-2026-app-0280) below; the home page's own changes are in [home-motion.md](home-motion.md).
+
 ## What you see
 
 Each category opens with its title at the top and room below it. The category's scene rides up with the title, then *parks*: it carries on more slowly than the page, so the glass tiles slide up over it. As the next category's title comes up, its scene fades in over the old one, which sinks back.
@@ -36,6 +38,22 @@ Other motion: tiles rise in as they reach the screen (rows ripple in), numbers c
 - Lite mode: if scrolling frames take over 30 ms (median of 90), the sheen and ambient drift turn off for the rest of the visit.
 - Measured in Chromium on the build machine: 0.4 ms of script per frame (median; 1.2 ms at the 95th percentile), 1.6 ms and 5 ms with the processor slowed 4×.
 
+## Guided scroll and a lighter stage (24 Dec 2026, app 0.28.0)
+
+Both Home and Stats (`guided: true, band: true` in `homefx.js` and `statsfx.js`; the engine is `scrollfx.js`).
+
+**Guided scroll.** The page's sections are CSS scroll-snap points (`scroll-snap-type: y proximity` on the page, `scroll-snap-align: start` and `scroll-snap-stop: always` on each section, in `app.css`), so a flick that would carry past the next section stops there, with its title a third of the way down the screen (`scroll-margin-top`, the same place the category bar's jumps land). Slow scrolling and reading inside a long section aren't snapped. Safari on the iPhone also shortens a flick's glide on a page with snap points, so flicks feel heavier. Reduce Motion leaves scrolling as it was (nothing to guide to).
+
+- *Moments finish at the stop.* Each scene's big moment (the drive, the approaches, the splash, the putt, the clubs fanning out; on Home the honour board, the book's page turn and the putt) is timed by `moment(info, key, from, to, ms)` in `statsart.js`: it runs as the section comes up to its stop (`info.stop`, worked out from the section's scroll margin, so it holds with Safari's bars showing) and finishes just before it.
+- *Paced.* However fast the page arrives, a moment takes at least `ms` (the drive 1.3 s, the approaches 2 s, the splash 1.6 s, the putt 1.5 s, the clubs 1.3 s). `paceStep` in `scrollfx.js` lets the value follow the scroll but move no faster than that; going back up it unwinds twice as fast. A scene met on the way down plays from the start; one met scrolling back up shows its moment done.
+- *Jumps hold the stage.* A jump across the page (the category bar, a tap on the status bar, a very hard fling, which Safari doesn't snap) used to wake every scene in between for a frame or two each, each several screen-sized layers for the phone to draw: the likely cause of the crashes. Now, once the page moves faster than 12 screens a second (or leaps more than 1.2 screens in one go), the stage holds still; when it slows under 6, it fades in 0.42 s from the scene it held to where the page is (`holdStage`, `travel`, `CUT_MS`). The category bar's highlight still follows the page while the stage holds.
+
+**A lighter stage.** The phone keeps a picture (a layer) of everything that moves, three pixels to the point on the iPhone 12 mini. Measured with a WebKit-like count of the layers on screen (DPR 3, 375 × 812, synthetic rounds): Stats peaks at 106 MB rather than 156 MB (78 MB rather than 116 MB on average), Home 101 MB rather than 157 MB (75 rather than 116). What changed, with the drawings looking the same (compared screen by screen, old against new, in both themes and with Reduce Motion):
+
+- Moving layers are cut to the strip of the board they draw in (`mvBand(cls, y0, y1, body)` in `statsart.js`, `.ly.band` in `app.css`), rather than the whole board and everything hanging off it. A band has to cover all its layer shows while it rides in from below, so the putting green now carries on above the board (it was showing its top edge mid-scroll).
+- The soft glows (`.orb`) are drawn at a quarter size and scaled up four times, the grain at half size and scaled twice; the stage itself paints nothing (`.fx-stage.fx-lean`: the page underneath is the same paper).
+- The glass's sheen is a band of light of its own on each tile, moved by the phone's compositor (`.fx-sheen`, made by `bandOf` in `scrollfx.js`), rather than a background that made every frosted tile repaint each frame as it moved. Reduce Transparency hides it.
+
 ## Accessibility
 
 - Reduce Motion (iPhone Settings › Accessibility › Motion): no scroll motion; each scene stands still as a finished picture (the pencil's marks already drawn) and the page crossfades between them; the bar's highlight jumps.
@@ -45,6 +63,7 @@ Other motion: tiles rise in as they reach the screen (rows ripple in), numbers c
 ## Tuning
 
 - The pencil's timing: `PEN` in `statsart.js` (ms after the page opens).
-- When things happen in a scene: the `span(p, a, b)` ranges in its `update` (in screen heights of scroll).
+- When things happen in a scene: the `span(p, a, b)` ranges in its `update` (in screen heights of scroll); the big moments use `moment(info, key, from, to, ms)`, in screen heights from the section's stop, with `ms` the least time the moment takes (0.28.0).
+- Guided scroll: the stop (`scroll-margin-top` on `.grp[data-grp]`), when the stage holds through a jump (`holdStage(held, speed, 12, 6)`) and the fade where it lands (`CUT_MS`), in `scrollfx.js` and `app.css`.
 - Room under each title: `.grp-hero` `padding-bottom: clamp(150px, 25vh, 230px)` in `app.css`.
 - Glass tint: `--gl-a` / `--gl-b` (64% / 42%; dark themes 60% / 40%).

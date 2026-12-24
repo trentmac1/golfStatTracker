@@ -47,6 +47,8 @@ function inner(el, delay, { d0, grow, OUT }) {
   }
 }
 
+// Guided scroll (0.28.0): a flick stops at each category, where its scene's
+// moment plays; the glass's light is a band of its own (scrollfx.js).
 export function mountStatsFx(root, { scenes = {}, onLite } = {}) {
-  return mountScrollFx(root, { page: '.stats-page', scenes, reveal: REVEAL, sheen: SHEEN, count: COUNT, inner, onLite });
+  return mountScrollFx(root, { page: '.stats-page', scenes, reveal: REVEAL, sheen: SHEEN, count: COUNT, inner, onLite, guided: true, band: true });
 }

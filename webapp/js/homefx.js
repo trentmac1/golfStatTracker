@@ -69,6 +69,9 @@ export function mountHomeFx(root, { scenes = {}, onLite } = {}) {
   const fx = mountScrollFx(root, {
     page: '.home-page', scenes, reveal: REVEAL, sheen: SHEEN, count: COUNT, inner, onLite,
     head: '.hero-copy', headDrift: 0.42, headFade: [24, 420],
+    // Guided scroll (0.28.0): a flick stops at each section, where its
+    // scene's moment plays; the glass's light is a band of its own.
+    guided: true, band: true,
     // The opening hole stays in full view for the first third of a screen of
     // scrolling, so its flight towards the green is seen before the honour
     // board fades in over it.

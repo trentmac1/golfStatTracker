@@ -1,5 +1,5 @@
 // Defaults and the seeded home course.
-export const APP_VERSION = '0.27.0';
+export const APP_VERSION = '0.28.0';
 // The newest tracker firmware (firmware/platformio.ini FW_MAJOR/MINOR/PATCH)
 // and where its UF2 is: the Tracker screen offers it to older trackers.
 export const LATEST_FIRMWARE = '0.8.0';

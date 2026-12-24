@@ -369,7 +369,7 @@ export async function homeView(root) {
   // The page floats over a stage of moving scenes (homefx.js, homeart.js);
   // a slim glass bar with Start round comes down once the big button has
   // scrolled away.
-  root.innerHTML = `<div class="fx-stage" aria-hidden="true"></div><div class="fx-cap" aria-hidden="true"></div>
+  root.innerHTML = `<div class="fx-stage fx-lean" aria-hidden="true"></div><div class="fx-cap" aria-hidden="true"></div>
     <div class="home-mini" inert aria-hidden="true"><div class="mini-in"></div></div><div class="home-body"></div>`;
   const stage = root.querySelector('.fx-stage'), content = root.querySelector('.home-body'), mini = root.querySelector('.mini-in');
   let fx = null, stageKey = null, opened = false;

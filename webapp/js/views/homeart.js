@@ -18,7 +18,7 @@
 import { toLocal } from '../geo.js';
 import { holeLine, estimateFairway } from '../holemap.js';
 import { greenRadius } from '../stats.js';
-import { AW, AH, X, Y, f1, esc, svg, orb, at, stops, tint, vgrad, ballGrad, flagEl, rng, treeLine, smoothPath, $, $$, memo } from './statsart.js';
+import { AW, AH, X, Y, f1, esc, svg, orb, at, stops, tint, vgrad, ballGrad, flagEl, rng, treeLine, smoothPath, $, $$, memo, mvBand, moment } from './statsart.js';
 
 export const HOME_SCENE_IDS = ['course', 'scoring', 'holes', 'highlights', 'more'];
 
@@ -236,7 +236,13 @@ function courseScene(data) {
   const dots = [];
   for (let d = 7; d < len - 5; d += 10) {
     const p = along(play, d), q = P(p);
-    if (q) dots.push(`<circle class="hx-dot" cx="${f1(q[0])}" cy="${f1(q[1])}" r="${f1(Math.max(1.4, Math.min(4.2, cam.size(0.75, p[1]))))}"/>`);
+    if (!q) continue;
+    const r = Math.max(1.4, Math.min(4.2, cam.size(0.75, p[1])));
+    // Each dot with its glow: a soft disc of the flag's colour behind it,
+    // fading out a little way past the dot (it was a drop-shadow filter on
+    // them all, which made the phone blur the whole line each time a dot
+    // came on).
+    dots.push(`<g class="hx-dot"><circle cx="${f1(q[0])}" cy="${f1(q[1])}" r="${f1(2 * r + 1.2)}" fill="url(#hx-halo)"/><circle cx="${f1(q[0])}" cy="${f1(q[1])}" r="${f1(r)}"/></g>`);
   }
   // Yardages to the pin: 200, 150 and 100 m, those that fit, labelled on
   // alternate sides.
@@ -262,12 +268,12 @@ function courseScene(data) {
     <div class="ly mv l-sun"><i class="hx-sun" style="${at(sun[0] - 150, sun[1] - 150, 300, 300)}"></i></div>
     <i class="cloud c1" style="${at(20, 150, 300, 66)}"></i><i class="cloud c2" style="${at(340, 236, 250, 52)}"></i><i class="cloud c3" style="${at(-70, 300, 240, 44)}"></i>
     <div class="ly hx-birds" style="${at(140, 250, 80, 34)}"><svg viewBox="0 0 90 40" aria-hidden="true"><path class="hx-bird b1" d="M10 20q6 -6 12 0q6 -6 12 0"/><path class="hx-bird b2" d="M40 8q5 -5 10 0q5 -5 10 0"/><path class="hx-bird b3" d="M58 26q4 -4 8 0q4 -4 8 0"/></svg></div>
-    <div class="ly mv l-far">${svg(`
+    ${mvBand('l-far', HZ - 78, HZ + 52, svg(`
       <defs>${vgrad('hx-haze', HZ - 46, HZ + 26, [[0, 'var(--hx-haze)', 0], [0.62, 'var(--hx-haze)', 0.85], [1, 'var(--hx-haze)', 0]])}</defs>
       <path class="hx-hill" d="M-60 ${HZ - 2}C40 ${HZ - 44} 120 ${HZ - 60} 210 ${HZ - 34}S380 ${HZ - 66} 470 ${HZ - 40}S600 ${HZ - 34} 660 ${HZ - 46}V${HZ + 20}H-60Z"/>
       ${treeLine(HZ + 4, 15, 3)}
-      <rect x="-60" y="${HZ - 46}" width="${AW + 120}" height="72" fill="url(#hx-haze)"/>`)}</div>
-    <div class="ly mv l-hole" style="transform-origin:${X(pin[0])} ${Y(pin[1])}">${svg(`
+      <rect x="-60" y="${HZ - 46}" width="${AW + 120}" height="72" fill="url(#hx-haze)"/>`))}
+    ${mvBand('l-hole', HZ - 34, AH + 20, `${svg(`
       <defs>
         ${vgrad('hx-ground', HZ, AH + 40, [[0, 'var(--hx-ground-1)'], [0.4, 'var(--hx-ground-2)'], [1, 'var(--hx-ground-3)']])}
         ${vgrad('hx-fw', HZ, AH, [[0, 'var(--hx-fw-1)'], [1, 'var(--hx-fw-2)']])}
@@ -276,6 +282,7 @@ function courseScene(data) {
         ${vgrad('hx-mist', HZ, GREEN_Y + 40, [[0, 'var(--hx-haze)', 0.75], [1, 'var(--hx-haze)', 0]])}
         <radialGradient id="hx-green" cx=".5" cy=".42" r=".7">${stops([[0, 'var(--hx-green-1)'], [1, 'var(--hx-green-2)']])}</radialGradient>
         <radialGradient id="hx-mk" cx=".35" cy=".3" r=".8">${stops([[0, '#fff'], [0.35, tint('var(--flag)', 45, '#fff')], [0.75, 'var(--flag)'], [1, tint('var(--flag)', 70, '#000')]])}</radialGradient>
+        <radialGradient id="hx-halo">${stops([[0.35, 'var(--flag)', 0.3], [0.45, 'var(--flag)', 0.22], [0.58, 'var(--flag)', 0.12], [0.72, 'var(--flag)', 0.05], [0.86, 'var(--flag)', 0.015], [1, 'var(--flag)', 0]])}</radialGradient>
         ${ballGrad('hx-ball')}
         <clipPath id="hx-fwclip"><path d="${fwClip}"/></clipPath>
       </defs>
@@ -293,11 +300,9 @@ function courseScene(data) {
       ${mk}
       ${ball ? `<ellipse class="shade" cx="${f1(ball[0] + 3)}" cy="${f1(ball[1] + 2)}" rx="8" ry="2.4"/><path class="peg" d="M${f1(ball[0] - 2.6)} ${f1(ball[1] - 7)}H${f1(ball[0] + 2.6)}L${f1(ball[0] + 1.1)} ${f1(ball[1])}H${f1(ball[0] - 1.1)}Z"/><circle cx="${f1(ball[0])}" cy="${f1(ball[1] - 12.5)}" r="6.4" fill="url(#hx-ball)"/>` : ''}
       ${pin ? `<ellipse class="cup" cx="${f1(pin[0])}" cy="${f1(pin[1])}" rx="3" ry="1.1"/><path class="stick-shadow" d="M${f1(pin[0])} ${f1(pin[1])}l${f1(stick * 0.8)} ${f1(stick * 0.12)}"/><path class="stick" d="M${f1(pin[0])} ${f1(pin[1])}V${f1(pin[1] - stick)}"/>` : ''}`)}
-      ${pin ? flagEl(pin[0] + 1, pin[1] - stick, Math.max(18, stick * 0.62)) : ''}
-    </div>
-    <div class="ly mv l-play" style="transform-origin:${X(pin[0])} ${Y(pin[1])}">${svg(`<g class="hx-dots">${dots.join('')}</g>${marks}`)}
-      ${pin ? `<span class="hx-chip" style="left:${X(pin[0])};top:${Y(pin[1] - stick - 14)}">${esc(label)}</span>` : ''}
-    </div>`;
+      ${pin ? flagEl(pin[0] + 1, pin[1] - stick, Math.max(18, stick * 0.62)) : ''}`, pin)}
+    ${mvBand('l-play', (pin ? Math.min(GREEN_Y, pin[1]) : GREEN_Y) - stick - 66, TEE_Y + 26, `${svg(`<g class="hx-dots">${dots.join('')}</g>${marks}`)}
+      ${pin ? `<span class="hx-chip" style="left:${X(pin[0])};top:${Y(pin[1] - stick - 14)}">${esc(label)}</span>` : ''}`, pin)}`;
 }
 
 // ---------- Scoring: an honour board ----------
@@ -311,9 +316,12 @@ function boardScene(data) {
   const club = name.length > 24 ? `${name.slice(0, 23).trim()}…` : name;
   // Gold leaf: a dark copy a little lower so the letters look cut in.
   const leaf = (txt, x, y, cls, anchor = 'start') => `<text class="hb-t ${cls} cut" x="${x}" y="${f1(y + 1.3)}" text-anchor="${anchor}">${txt}</text><text class="hb-t ${cls}" x="${x}" y="${f1(y)}" text-anchor="${anchor}" fill="url(#hb-leaf)">${txt}</text>`;
+  // Each name is a strip of its own laid over the board (its baseline at y),
+  // so it can go up without the board being drawn again (0.28.0).
+  const row = (y, body) => `<div class="hb-row" style="top:${f1(((y - 24) / H) * 100)}%;height:${f1((34 / H) * 100)}%"><svg viewBox="0 ${f1(y - 24)} ${W} 34" aria-hidden="true" focusable="false">${body}</svg></div>`;
   const list = rows.length
-    ? rows.map((r, i) => `<g class="hb-row">${leaf(esc(`${r.date.toUpperCase()}${r.holes === 9 ? ' · 9' : ''}`), 34, y0 + i * step, 'd')}${leaf(String(r.score), 250, y0 + i * step, 's', 'end')}${leaf(toParText(r.toPar), 296, y0 + i * step, 'p', 'end')}</g>`).join('')
-    : `<g class="hb-row">${leaf('YOUR FIRST FULL ROUND', W / 2, y0 + 24, 'd', 'middle')}</g><g class="hb-row">${leaf('GOES HERE', W / 2, y0 + 56, 'd', 'middle')}</g>`;
+    ? rows.map((r, i) => row(y0 + i * step, `${leaf(esc(`${r.date.toUpperCase()}${r.holes === 9 ? ' · 9' : ''}`), 34, y0 + i * step, 'd')}${leaf(String(r.score), 250, y0 + i * step, 's', 'end')}${leaf(toParText(r.toPar), 296, y0 + i * step, 'p', 'end')}`)).join('')
+    : `${row(y0 + 24, leaf('YOUR FIRST FULL ROUND', W / 2, y0 + 24, 'd', 'middle'))}${row(y0 + 56, leaf('GOES HERE', W / 2, y0 + 56, 'd', 'middle'))}`;
   // A laurel round a little flag.
   const leaves = (side) => Array.from({ length: 5 }, (_, i) => {
     const a = (-100 - i * 26) * (Math.PI / 180);
@@ -346,9 +354,9 @@ function boardScene(data) {
           ${leaf('BEST ROUNDS', W / 2, 140, 'title', 'middle')}
           <g class="hb-orn" stroke="url(#hb-leaf)"><path d="M52 157H${W / 2 - 14}M${W / 2 + 14} 157H${W - 52}"/></g>
           <path class="hb-diamond" d="M${W / 2} 151l6 6l-6 6l-6 -6Z" fill="url(#hb-leaf)"/>
-          ${list}
           <g class="hb-orn" stroke="url(#hb-leaf)"><path d="M${W / 2 - 40} ${H - 30}H${W / 2 + 40}"/></g>
         </svg>
+        ${list}
         <i class="hb-gloss"></i>
         <i class="hb-star" style="left:${f1((262 / W) * 100)}%;top:${f1(((y0 - 30) / H) * 100)}%"></i>
       </div>
@@ -424,6 +432,9 @@ function bookScene(data) {
 // ---------- Highlights: the cup at golden hour ----------
 // Down at the hole as the light goes gold: a putt rolls in and drops.
 const CUP = { x: 318, y: 588, rx: 40, ry: 13 }, BALL_R = 14;
+// The pin is drawn in two: above here behind the ball (with the turf), below
+// in front of it (the ball never rolls higher than this on the board).
+const STICK_SPLIT = 512;
 const ROLL = { p0: [104, 530], c: [226, 540], p1: [309, 581] };
 function cupScene() {
   const { x: cx, y: cy, rx, ry } = CUP;
@@ -449,8 +460,9 @@ function cupScene() {
   return `
     ${orb('o1', 500, 250, 330)}${orb('o2', 60, 360, 220)}${orb('o3', 300, 470, 260)}
     <div class="ly cu-bokeh">${bokeh}</div>
-    <div class="ly mv l-turf">${svg(`
+    ${mvBand('l-turf', stickTop - 14, AH + 266, `${svg(`
       <defs>
+        <linearGradient id="cu-stick" x1="0" x2="1" y1="0" y2="0">${stops([[0, '#b9c2bc'], [0.45, '#ffffff'], [1, '#9aa49d']])}</linearGradient>
         ${vgrad('cu-g', G, AH, [[0, 'var(--cu-g1)'], [0.3, 'var(--cu-g2)'], [1, 'var(--cu-g3)']])}
         ${vgrad('cu-haze', G - 4, G + 90, [[0, 'var(--cu-haze)', 0.95], [1, 'var(--cu-haze)', 0]])}
         ${vgrad('cu-tg', G - 124, G + 6, [[0, 'var(--cu-tree)', 0], [0.45, 'var(--cu-tree)', 0.55], [1, 'var(--cu-tree)', 0.8]])}
@@ -461,17 +473,15 @@ function cupScene() {
       <rect x="-60" y="${G - 8}" width="720" height="100" fill="url(#cu-haze)"/>
       <path class="cu-sh-stick" d="M${cx + 2} ${cy}L${cx - 250} ${cy + 112}L${cx - 238} ${cy + 118}Z"/>
       <ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#cu-hole)"/>
-      <path class="cu-liner" d="M${cx - rx + 3} ${cy - 1}A${rx - 3} ${ry - 3} 0 0 1 ${cx + rx - 3} ${cy - 1}"/>`)}
-    </div>
+      <path class="cu-liner" d="M${cx - rx + 3} ${cy - 1}A${rx - 3} ${ry - 3} 0 0 1 ${cx + rx - 3} ${cy - 1}"/>
+      <rect x="${cx - 3.5}" y="${stickTop}" width="7" height="${STICK_SPLIT + 8 - stickTop}" rx="3" fill="url(#cu-stick)"/>`)}
+      ${flagEl(cx + 3, stickTop + 2, 70)}`)}
     <div class="ly mv l-ballw"><i class="cu-bsh" style="${at(0, 0, 40, 12)}"></i><i class="cu-ball" style="${at(0, 0, BALL_R * 2, BALL_R * 2)}"></i></div>
-    <div class="ly mv l-front">${svg(`
-      <defs><linearGradient id="cu-stick" x1="0" x2="1" y1="0" y2="0">${stops([[0, '#b9c2bc'], [0.45, '#ffffff'], [1, '#9aa49d']])}</linearGradient></defs>
+    ${mvBand('l-front', STICK_SPLIT - 6, AH + 266, svg(`
       <path d="${front}" fill="url(#cu-g)"/>
       <path class="cu-lip" d="M${cx - rx} ${cy}A${rx} ${ry} 0 0 0 ${cx + rx} ${cy}"/>
-      <rect x="${cx - 3.5}" y="${stickTop}" width="7" height="${cy - stickTop + 4}" rx="3" fill="url(#cu-stick)"/>
-      <g class="blades">${blades}</g>`)}
-      ${flagEl(cx + 3, stickTop + 2, 70)}
-    </div>
+      <rect x="${cx - 3.5}" y="${STICK_SPLIT}" width="7" height="${cy - STICK_SPLIT + 4}" rx="3" fill="url(#cu-stick)"/>
+      <g class="blades">${blades}</g>`))}
     <div class="ly cu-sparks">${sparks}</div>`;
 }
 
@@ -513,14 +523,13 @@ function duskScene() {
     <i class="dk-night"></i>
     <i class="dk-stars"></i>
     <div class="ly mv l-sky"><i class="dk-sun" style="${at(400, 440, 130, 130)}"></i></div>
-    <i class="dk-glow" style="${at(90, 420, 330, 260)}"></i>
-    <div class="ly mv l-house">${svg(`
+    <i class="dk-glow" style="${at(90, 420, 110, 260 / 3)}"></i>
+    ${mvBand('l-house', 396, AH + 266, `${svg(`
       ${treeLine(H0 - 2, 22, 8).replaceAll('class="trees', 'class="dk-trees')}
       <path class="dk-hill" d="M-60 ${H0 + 4}C80 ${H0 - 10} 200 ${H0 - 8} 300 ${H0 - 2}S520 ${H0 + 8} 660 ${H0 - 6}V${AH + 260}H-60Z"/>
       ${house}${wins}`)}
-      ${flagEl(241, 405, 26)}
-    </div>
-    <div class="ly mv l-land">${svg(`
+      ${flagEl(241, 405, 26)}`)}
+    ${mvBand('l-land', H0 - 10, AH + 266, `${svg(`
       <defs>${vgrad('dk-land', H0, AH, [[0, 'var(--dk-land-1)'], [1, 'var(--dk-land-2)']])}</defs>
       <path d="M-60 ${H0 + 30}C120 ${H0 + 18} 380 ${H0 + 26} 660 ${H0 + 14}V${AH + 260}H-60Z" fill="url(#dk-land)"/>
       <path class="dk-path" d="M300 ${H0 + 26}C340 ${H0 + 60} 420 ${H0 + 70} 470 ${AH + 10}"/>
@@ -529,8 +538,7 @@ function duskScene() {
       <ellipse class="cup" cx="462" cy="708" rx="4" ry="1.4"/>
       <path class="stick" d="M462 708V612"/>
       ${lamps}`)}
-      ${flagEl(463, 612, 44)}
-    </div>
+      ${flagEl(463, 612, 44)}`)}
     <div class="ly dk-flies">${flies}</div>`;
 }
 
@@ -556,7 +564,9 @@ export function homeStageHtml(data = {}) {
 // Like the Stats page's scenes: update(el, fx, info) with info.p (screen
 // heights since the scene came in), info.scroll, info.since (ms since the
 // page opened), info.mark(name) and info.still (Reduce Motion: the finished
-// picture). Returns true while it's still playing by itself.
+// picture). Returns true while it's still playing by itself. Each moment
+// finishes as a guided flick stops at the section, and is paced so it takes
+// at least so long however fast the page arrives (moment() in statsart.js).
 const DOT = { start: 700, per: 22 };
 export const HOME_SCENES = {
   course: {
@@ -569,10 +579,12 @@ export const HOME_SCENES = {
       // eases off as the honour board fades in (a third to two thirds of a
       // screen down; see firstFrom in homefx.js).
       const k = 1 - (1 - span(scroll, 0, 0.62)) ** 2;
-      const fly = `translate3d(0, ${f1(k * 5)}%, 0) scale(${(1 + 0.95 * k).toFixed(4)})`;
+      // (Slides are in px of the board's height: the layers are bands of it.)
+      const by = fx.boardY ?? ((f) => `${f1(f * 100)}%`);
+      const fly = `translate3d(0, ${by(k * 0.05)}, 0) scale(${(1 + 0.95 * k).toFixed(4)})`;
       put($(el, '.l-hole'), 'transform', fly);
       put($(el, '.l-play'), 'transform', fly);
-      put($(el, '.l-far'), 'transform', `translate3d(0, ${f1(k * 4)}%, 0) scale(${(1 + 0.18 * k).toFixed(4)})`);
+      put($(el, '.l-far'), 'transform', `translate3d(0, ${by(k * 0.04)}, 0) scale(${(1 + 0.18 * k).toFixed(4)})`);
       put($(el, '.l-sun'), 'transform', `translate3d(0, ${f1(-k * 7)}%, 0)`);
       // The line of play dots in from the tee, then the yardages pop up.
       const t = still ? 1e9 : since;
@@ -587,41 +599,50 @@ export const HOME_SCENES = {
     },
   },
   scoring: {
-    update(el, fx, { p }) {
+    update(el, fx, info) {
+      const { p } = info;
       const { put, span, mix, ease } = fx;
       put($(el, '.l-board'), 'transform', fx.parkT(p, 0.24));
       // The board swings up to face you as the section arrives, then leans
       // back a little as you read on; the light slides across its lacquer.
       const e = ease.out3(span(p, -0.55, 0.06)), k = ease.inOut3(span(p, 0.1, 1.2));
       put($(el, '.hb'), 'transform', `perspective(1100px) rotateX(${f1(mix(38, 9, e) + 8 * k)}deg) rotateZ(${f1(mix(-8, -2.5, e))}deg) scale(${(mix(0.82, 1, e) * mix(1, 0.94, k)).toFixed(4)})`);
-      // The names go up one at a time, as if just lettered.
-      $$(el, '.hb-row').forEach((r, i) => {
-        const f = ease.out3(span(p, -0.34 + i * 0.05, -0.14 + i * 0.05));
+      // The names go up one at a time, as if just lettered (at least 1.1 s
+      // for them all). Each is a strip of its own, so the board isn't drawn
+      // again as they move; 16 of the board's 330 across is 4.85%.
+      const rows = $$(el, '.hb-row'), names = moment(info, 'rows', -0.36, -0.06, 1100);
+      const gap = rows.length > 1 ? 0.56 / (rows.length - 1) : 0;
+      rows.forEach((r, i) => {
+        const f = ease.out3(span(names, i * gap, i * gap + 0.44));
         put(r, 'opacity', f.toFixed(3));
-        put(r, 'transform', `translate(${f1((1 - f) * -16)}px, 0)`);
+        put(r, 'transform', `translate3d(${f1((1 - f) * -4.85)}%, 0, 0)`);
       });
-      put($(el, '.hb-gloss'), 'transform', `translate3d(${f1(mix(-160, 330, span(p, -0.5, 1.1)))}%, 0, 0) skewX(-16deg)`);
-      $(el, '.hb-star')?.classList.toggle('in', p > 0);
+      // (A narrow strip of light, stretched to the board's height and more.)
+      put($(el, '.hb-gloss'), 'transform', `translate3d(${f1(mix(-160, 330, span(p, -0.5, 1.1)))}%, 0, 0) skewX(-16deg) scaleY(18)`);
+      $(el, '.hb-star')?.classList.toggle('in', names >= 1);
     },
   },
   holes: {
-    update(el, fx, { p, still = false }) {
+    update(el, fx, info) {
+      const { p, still = false } = info;
       const { put, draw, span, mix, ease } = fx;
       put($(el, '.l-book'), 'transform', fx.parkT(p, 0.24));
       const e = ease.out3(span(p, -0.55, 0));
       put($(el, '.yb'), 'transform', `perspective(1300px) rotateX(${f1(mix(42, 20, e))}deg) rotateZ(${f1(mix(-12, -4, e))}deg) scale(${mix(0.84, 1, e).toFixed(4)})`);
       // The best hole's line of play draws in as the book arrives and the
-      // BEST stamp lands…
+      // BEST stamp lands (at least 0.7 s)…
       const top = $(el, '.yb-top'), under = $(el, '.yb-under');
-      const d1 = ease.out3(span(p, -0.34, -0.1));
+      const d1 = ease.out3(moment(info, 'best', -0.34, -0.06, 700));
       draw($(top, '.yb-line'), d1);
       put($(top, '.yb-ticks'), 'opacity', span(d1, 0.6, 1).toFixed(3));
       $(top, '.yb-stamp')?.classList.toggle('in', d1 >= 1);
-      // …then, as the cards start up over the book, its page turns over to
-      // your worst hole. (While the book is still in the open: later, the
-      // cards would hide it.) The finished picture keeps the best page.
+      // …then, once the section has stopped and you've had a moment to see
+      // it, its page turns over to your worst hole (a 0.65 s wait, then a
+      // 1.1 s turn), while the book is still in the open under the title.
+      // The finished picture keeps the best page.
       if (!$(under, '.yb-line')) return;
-      const flip = still ? 0 : ease.inOut3(span(p, 0, 0.2));
+      const turn = moment(info, 'turn', -0.07, -0.06, 1750);
+      const flip = still ? 0 : ease.inOut3(span(turn, 0.37, 1));
       put(top, 'transform', `rotateX(${f1(178 * flip)}deg)`);
       // The turned page fades as it goes over. (On its back face: opacity on
       // the page itself would flatten it, showing the front through the back.)
@@ -634,15 +655,18 @@ export const HOME_SCENES = {
     },
   },
   highlights: {
-    update(el, fx, { p, still = false }) {
+    update(el, fx, info) {
+      const { p, still = false } = info;
       const { put, span, mix, ease } = fx;
       const push = `${fx.parkT(p, 0.22)} scale(${mix(1, 1.07, ease.inOut3(span(p, -0.4, 1.2))).toFixed(4)})`;
       for (const sel of ['.l-turf', '.l-ballw', '.l-front']) put($(el, sel), 'transform', push);
       // The putt dies into the hole: it slows along its line, then drops,
-      // just as the section settles (before the cards come up over the cup).
-      // (The finished picture has it on the lip, about to drop.)
-      const f = still ? 0.96 : 1 - (1 - span(p, -0.42, 0)) ** 2.4;
-      const drop = still ? 0 : span(p, 0, 0.07);
+      // just as the section settles (before the cards come up over the cup),
+      // taking at least 1.7 s. (The finished picture has it on the lip,
+      // about to drop.)
+      const roll = moment(info, 'putt', -0.42, -0.06, 1700);
+      const f = still ? 0.96 : 1 - (1 - span(roll, 0, 0.857)) ** 2.4;
+      const drop = still ? 0 : span(roll, 0.857, 1);
       const u = 1 - f, { p0, c, p1 } = ROLL;
       const x = u * u * p0[0] + 2 * u * f * c[0] + f * f * p1[0];
       // It falls (gathering speed) until it's gone below the cup's front lip.
@@ -668,7 +692,7 @@ export const HOME_SCENES = {
       const dusk = span(q, 0, 0.9);
       put($(el, '.dk-sun'), 'transform', `translate3d(0, ${f1(mix(-12, 128, ease.inOut3(dusk)))}%, 0)`);
       put($(el, '.dk-night'), 'opacity', (ease.smooth(dusk) * 0.9).toFixed(3));
-      put($(el, '.dk-stars'), 'opacity', span(dusk, 0.3, 0.95).toFixed(3));
+      put($(el, '.dk-stars'), 'opacity', (Math.round(span(dusk, 0.3, 0.95) * 12) / 12).toFixed(3));
       put($(el, '.dk-flies'), 'opacity', span(dusk, 0.4, 0.9).toFixed(3));
       // The windows and path lights come on one by one.
       let lit = 0;

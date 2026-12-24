@@ -13,6 +13,13 @@
 // - A category bar's highlight (the Stats page's) slides with the scroll.
 // - The glass catches the light: a sheen moves across each tile as it travels
 //   up the screen.
+// - Guided scroll (0.28.0, Home and Stats): a flick that would carry past the
+//   next section stops at it, with its title a third of the way down the
+//   screen (CSS scroll snap), and a scene's big moment can't play faster
+//   than its own pace however fast the page arrives (pace), so it's seen.
+//   A jump across the page (the category bar, a tap on the status bar)
+//   holds the stage still and fades straight to where it lands, rather than
+//   waking every scene in between.
 // Everything here is decoration: the page is complete without it. Reduce
 // Motion leaves only the fades between backgrounds; the ambient drift pauses
 // when the page sits still for a while or the app is in the background.
@@ -112,6 +119,21 @@ export const sameShape = (a, b) => a.length === b.length && a.every((p, i) => (t
 // Delay for the i-th thing to rise in together, so a row ripples in.
 export const stagger = (i, step = 60, max = 420) => Math.min(i * step, max);
 
+// One frame (dt ms) of a paced value: it follows target, but moves no more
+// than the whole way (0 to 1) in ms, so a moment tied to the scroll can't
+// play faster than ms however fast the page arrives. Going back (scrolling
+// up past it) it unwinds twice as fast.
+export function paceStep(v, target, dt, ms) {
+  if (!(ms > 0) || v == null) return target;
+  const step = Math.max(0, dt) / ms;
+  return target > v ? Math.min(target, v + step) : Math.max(target, v - step * 2);
+}
+
+// Whether the stage holds still this frame: once the page travels faster
+// than `on` screens a second (a jump, not a flick) until it's back under
+// `off`.
+export const holdStage = (held, speed, on = 12, off = 6) => (held ? speed > off : speed > on);
+
 // ---------- the controller ----------
 const canMove = () => !reducedMotion() && typeof Element !== 'undefined' && 'animate' in Element.prototype;
 const now = () => performance.now();
@@ -137,10 +159,16 @@ export const EASE_RISE = RISE, EASE_OUT = OUT;
 //   onFrame  (kit): called each frame after the scenes, for page-specific motion
 //   onMeasure (kit): called when the page is measured (the only time to read layout)
 //   onLite   called if frames run slow and the lighter effects take over
+//   guided   (Home, Stats) a flick stops at each section (scroll snap, see
+//            app.css), and a jump across the page holds the stage still,
+//            then fades to where it lands
+//   band     the sheen is a band of light of its own on each piece of glass,
+//            moved by the phone's compositor (rather than repainting the
+//            glass every frame)
 export function mountScrollFx(root, {
   page: pageSel, scenes = {}, reveal: revealSel = '', sheen: sheenSel = '', count = '', inner: innerFx = null,
   head: headSel = '.page-head', headDrift = 0.28, headFade = [40, 260], onFrame = null, onMeasure = null, onLite,
-  firstFrom = 0.9, nav: navSel = '.stat-nav',
+  firstFrom = 0.9, nav: navSel = '.stat-nav', guided = false, band = false,
 } = {}) {
   const motion = canMove();
   const stage = root.querySelector('.fx-stage');
@@ -153,9 +181,17 @@ export function mountScrollFx(root, {
     navTop: Infinity, navStick: 0, navX: 0, navW: 0, navMax: 0, navChase: true, navBusy: false,
     stuck: null, scrolled: null,
     seen: new Set(), prior: new Map(), frames: [], lite: false, dead: false,
+    // Guided: how fast the page is moving (screens a second), whether the
+    // stage is holding still, when it last cut to where a jump landed and
+    // which scenes it faded from; which way the page last moved; whether a
+    // paced moment is still catching up.
+    lastRaw: scrollY, speed: 0, held: false, cutAt: -1e9, under: [], dir: 0, paceBusy: false, mounted: false,
   };
   root.classList.add('fx');
   if (motion) root.classList.add('fx-motion');
+  // Scroll snap for the guided pages, on the page's scroller (the document).
+  const snapRoot = guided && motion ? document.documentElement : null;
+  snapRoot?.classList.add('fx-guided');
 
   const lengthOf = (path) => {
     if (path._len == null) { try { path._len = path.getTotalLength(); } catch { path._len = 0; } }
@@ -208,15 +244,38 @@ export function mountScrollFx(root, {
     parkT: (p, rate) => `translate3d(0, ${(-park(p, rate) * st.vh).toFixed(1)}px, 0)`,
     // A scene layer lifted by s screen heights, as a transform.
     liftT: (s) => `translate3d(0, ${(-s * st.vh).toFixed(1)}px, 0)`,
+    // f of the board's height (the stage's), in px: a scene layer cropped to
+    // the band it draws in moves as far as a whole-board layer would.
+    boardY: (f) => `${(f * st.bh).toFixed(1)}px`,
     park,
     // Keeps frames coming for ms more while a scene plays by itself (a
     // replay asked for after the page's first 20 seconds).
     hold(ms) { st.busyUntil = Math.max(st.busyUntil, now() + ms); },
   };
 
+  // The sheen's band of light on a piece of glass (band: true): an element
+  // of its own under the glass's words, a quarter size and scaled up (it's a
+  // soft gradient), moved by transform, so the glass itself never repaints.
+  // An SVG (a trend) can't hold one and keeps its light where it is.
+  function bandOf(el) {
+    if (!(el instanceof HTMLElement)) return null;
+    let w = el.querySelector(':scope > .fx-sheen');
+    if (!w) {
+      w = document.createElement('i');
+      w.className = 'fx-sheen';
+      w.setAttribute('aria-hidden', 'true');
+      w.appendChild(document.createElement('i'));
+      el.classList.add('fx-shine');
+      el.appendChild(w);
+    }
+    return { wrap: w, light: w.firstElementChild };
+  }
+
   // ---- measuring (layout reads, only here) ----
   function measure() {
     st.vh = innerHeight;
+    // The scenes' board is the stage's height (the large viewport, lvh).
+    st.bh = stage?.clientHeight || innerHeight;
     const sy = scrollY;
     // A page with one scene can be its own section (the Rounds pages).
     const grps = [...(page.matches('[data-grp]') ? [page] : []), ...page.querySelectorAll('[data-grp]')];
@@ -224,7 +283,12 @@ export function mountScrollFx(root, {
       const r = el.getBoundingClientRect();
       // Places in the section a scene can time itself by (data-fx-mark).
       const marks = Object.fromEntries([...el.querySelectorAll('[data-fx-mark]')].map((m) => [m.dataset.fxMark, m.getBoundingClientRect().top + sy]));
-      return { el, id: el.dataset.grp, top: r.top + sy, h: r.height, marks };
+      // Where a guided flick stops: the section's top its scroll margin down
+      // the screen (a third of the way), as p. With Safari's bars showing the
+      // screen is shorter than the margin's 30vh, so the stop comes a little
+      // earlier; scenes time their moments to finish by it (info.stop).
+      const margin = (typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(el).scrollMarginTop) : 0) || 0.3 * st.bh;
+      return { el, id: el.dataset.grp, top: r.top + sy, h: r.height, marks, stop: 0.35 - margin / st.vh };
     });
     st.sceneEls = st.sections.map((s) => stage?.querySelector(`[data-scene="${s.id}"]`) ?? null);
     st.heroes = [...page.querySelectorAll('.grp-hero')].map((el) => {
@@ -234,7 +298,7 @@ export function mountScrollFx(root, {
     st.head = headSel ? page.querySelector(headSel) : null;
     st.sheen = (sheenSel ? [...page.querySelectorAll(sheenSel)] : []).map((el) => {
       const r = el.getBoundingClientRect();
-      return { el, top: r.top + sy, h: r.height };
+      return { el, top: r.top + sy, h: r.height, band: band && motion ? bandOf(el) : null };
     });
     const nav = navSel ? page.querySelector(navSel) : null;
     if (nav !== st.nav) {
@@ -266,39 +330,104 @@ export function mountScrollFx(root, {
     const dt = st.last ? Math.min(64, t - st.last) : 16;
     st.last = t;
     const raw = scrollY;
-    // The backgrounds glide after the page, catching up in about a fifth of a second.
-    st.y = motion ? mix(st.y, raw, 1 - Math.exp(-dt / 85)) : raw;
-    if (Math.abs(st.y - raw) < 0.15) st.y = raw;
+    const y0 = st.y;
+    if (motion && guided) travel(raw, dt, t);
+    // The backgrounds glide after the page, catching up in about a fifth of
+    // a second (unless the stage is holding still through a jump).
+    if (!st.held) st.y = motion ? mix(st.y, raw, 1 - Math.exp(-dt / 85)) : raw;
+    if (Math.abs(st.y - raw) < 0.15 && !st.held) st.y = raw;
+    if (st.y !== y0) st.dir = Math.sign(st.y - y0);
     if (motion && st.intro < 1) st.intro = clamp((t - st.t0) / 1500);
-    apply(st.y, raw, t);
+    apply(st.y, raw, t, dt);
     tickCounters(t);
     watchFps(dt, raw);
     // Keep going while the backgrounds catch up, numbers count, the page
-    // opens, a scene plays on its own (the scorecard's pencil) or the
+    // opens, a scene plays on its own (the scorecard's pencil), a paced
+    // moment catches up, the stage fades to where a jump landed, or the
     // category bar slides.
     const playing = (st.sceneBusy || st.pageBusy) && t < st.busyUntil;
     st.pageBusy = false;
-    if (st.y !== raw || st.counters.length || st.intro < 1 || st.navBusy || playing) st.raf = requestAnimationFrame(frame);
+    if (st.y !== raw || st.counters.length || st.intro < 1 || st.navBusy || playing || st.paceBusy || st.held || t - st.cutAt < CUT_MS + 40) {
+      st.raf = requestAnimationFrame(frame);
+    }
+  }
+
+  // Guided pages: how fast the page is travelling. A jump across the page
+  // (faster than a flick) holds the stage still, so the scenes it passes
+  // aren't woken for a frame each (each scene is several big layers for the
+  // phone to draw); where it lands, the stage cuts to it and fades the
+  // scene there in over the one it held (cutAt, under).
+  const CUT_MS = 420;
+  function travel(raw, dt, t) {
+    const v = (Math.abs(raw - st.lastRaw) / Math.max(1, dt)) * (1000 / st.vh);
+    st.lastRaw = raw;
+    st.speed = mix(st.speed, v, 1 - Math.exp(-dt / 60));
+    const held = holdStage(st.held, st.speed);
+    // A jump in one go (an anchor, a scroll set from code) is as far, as fast.
+    const leap = Math.abs(raw - st.y) > 1.2 * st.vh;
+    if ((st.held && !held) || (!held && leap)) {
+      st.held = false;
+      if (Math.abs(raw - st.y) > 0.6 * st.vh) {
+        st.under = st.sceneEls.map((el, i) => (el?.classList.contains('on') ? i : -1)).filter((i) => i >= 0);
+        st.y = raw;
+        st.cutAt = t;
+      }
+      return;
+    }
+    st.held = held;
   }
   const kick = () => { if (!st.raf && !st.dead) { st.last = 0; st.raf = requestAnimationFrame(frame); } };
 
-  function apply(y, raw, t) {
+  // A scene's moment, paced (info.pace): key names the value within the
+  // scene, target is where the scroll puts it (0 to 1), ms the least time
+  // it takes from 0 to 1. A scene coming into view as the page moves down
+  // starts its moments from the beginning; one met scrolling back up shows
+  // them done.
+  let paceEl = null, paceDt = 0;
+  function pace(key, target, ms) {
+    const el = paceEl;
+    if (!el) return target;
+    const m = el._pace ?? (el._pace = new Map());
+    const from = m.has(key) ? m.get(key) : el._paceFrom === 'end' ? target : 0;
+    const v = paceStep(from, target, paceDt, ms);
+    m.set(key, v);
+    if (v !== target) st.paceBusy = true;
+    return v;
+  }
+  const instant = (key, target) => target;
+
+  function apply(y, raw, t, dt = 0) {
     const { vh } = st;
     const mixes = sceneMix(st.sections.map((s) => s.top), y, vh, 0.9, 0.35, firstFrom);
     const intro = ease.out3(st.intro);
     let busy = false;
+    st.paceBusy = false;
+    // Just after a jump: the scenes where it landed fade in over the ones the
+    // stage held (which stay underneath until they're covered).
+    const cut = t - st.cutAt < CUT_MS ? ease.smooth(clamp((t - st.cutAt) / CUT_MS)) : 1;
+    if (cut >= 1) st.under = [];
     st.sections.forEach((s, i) => {
       const el = st.sceneEls[i];
       if (!el) return;
       const m = mixes[i];
       const on = m.in > 0 && m.out < 1;
+      const beneath = !on && st.under.includes(i);
+      if (beneath) { put(el, 'zIndex', '0'); return; }
+      const was = el.classList.contains('on');
       put(el, 'visibility', on ? 'visible' : 'hidden');
       el.classList.toggle('on', on);
+      put(el, 'zIndex', on && cut < 1 ? '1' : '');
       if (!on) return;
+      if (!was) {
+        // Coming into view: its paced moments start again (from the start
+        // on the way down, done on the way back up).
+        el._pace = null;
+        el._paceFrom = st.mounted && st.dir < 0 ? 'end' : 'start';
+      }
       const a = ease.smooth(m.in), o = ease.smooth(m.out);
       // Arriving: fades in over the last scene, settling from a little closer.
       // Leaving: sinks back and dims as the next one covers it.
-      const fadeIn = i === 0 ? intro : a;
+      const fadeIn = (i === 0 ? intro : a) * (st.under.includes(i) ? 1 : cut);
       put(el, 'opacity', fadeIn.toFixed(3));
       // p: screen heights scrolled since this scene came in (its section's
       // top at 35% of the way down the screen).
@@ -309,22 +438,26 @@ export function mountScrollFx(root, {
         ? (name, at = 0.6) => (s.marks[name] == null ? 0 : (at * vh - (s.marks[name] - y)) / vh)
         : () => 0;
       const info = motion
-        ? { p, q: focusProgress(s.top, s.h, y, vh), scroll: y / vh, intro: i === 0 ? intro : 1, since: t - st.t0, arrive: a, leave: o, lite: st.lite, mark }
-        : { p: 0.2, q: 0.62, scroll: 0.3, intro: 1, since: 1e9, arrive: 1, leave: 0, still: true, mark };
+        ? { p, stop: s.stop, q: focusProgress(s.top, s.h, y, vh), scroll: y / vh, intro: i === 0 ? intro : 1, since: t - st.t0, arrive: a, leave: o, lite: st.lite, mark, pace }
+        : { p: 0.2, stop: 0.05, q: 0.62, scroll: 0.3, intro: 1, since: 1e9, arrive: 1, leave: 0, still: true, mark, pace: instant };
       if (motion) {
         const sinks = scenes[s.id]?.sinks !== false, settles = scenes[s.id]?.settles !== false;
         const sc = (i === 0 ? mix(1.08, 1, intro) : settles ? mix(1.07, 1, a) : 1) * (sinks ? mix(1, 0.94, o) : 1);
         put(el, 'transform', `translate3d(0, ${(sinks ? o * -2.5 : 0).toFixed(2)}%, 0) scale(${sc.toFixed(4)})`);
       }
+      paceEl = el; paceDt = dt;
       // A scene returns true while it's still playing by itself.
       try { if (scenes[s.id]?.update?.(el, helpers, info) === true) busy = true; } catch (e) { console.warn('scene', s.id, e); }
+      paceEl = null;
     });
+    st.mounted = true;
     st.sceneBusy = busy;
 
     // The category bar: its highlight slides between categories as they come
     // in, and the bar scrolls to keep it in view.
     if (st.pill && st.chips.length) {
-      const spot = navSpot(mixes);
+      // (While the stage holds still through a jump, the highlight follows the page.)
+      const spot = navSpot(st.held ? sceneMix(st.sections.map((s) => s.top), raw, vh, 0.9, 0.35, firstFrom) : mixes);
       // With Reduce Motion the highlight jumps from one category to the next.
       const i = spot.i, k = motion ? spot.t : Math.round(spot.t);
       const a = st.chips[i], b = st.chips[Math.min(i + 1, st.chips.length - 1)];
@@ -365,12 +498,18 @@ export function mountScrollFx(root, {
       put(st.head, 'transform', d ? `translate3d(0, ${(d * headDrift).toFixed(1)}px, 0)` : 'none');
       put(st.head, 'opacity', (1 - span(d, headFade[0], headFade[1]) * 0.85).toFixed(3));
     }
-    // The sheen: a light band that slides across the glass as it moves up the screen.
+    // The sheen: a light band that slides across the glass as it moves up the
+    // screen. As a band of its own (band: true) it's moved, not repainted:
+    // the same as the glass background's light, a gradient 260% the glass's
+    // height whose top sits 160% × f above the glass's.
     if (!st.lite) {
       for (const g of st.sheen) {
         if (!st.visible.has(g.el)) continue;
         const f = clamp((g.top + g.h / 2 - raw) / vh, -0.2, 1.2);
-        putVar(g.el, '--sheen', f.toFixed(3));
+        // (A flat translate: the light is a layer of its own only while its
+        // glass is on screen, .fx-sheen.on.)
+        if (g.band) put(g.band.light, 'transform', `translate(0, ${(-1.6 * g.h * f).toFixed(1)}px) scale(4)`);
+        else putVar(g.el, '--sheen', f.toFixed(3));
       }
     }
   }
@@ -473,10 +612,14 @@ export function mountScrollFx(root, {
       arriving.forEach((e, i) => { io.unobserve(e.target); reveal(e.target, stagger(i)); });
     }, { rootMargin: '0px 0px -6% 0px', threshold: 0.08 });
     targets.filter((el) => el.classList.contains('fx-wait')).forEach((el) => io.observe(el));
-    // Which glass is on screen (for the sheen).
+    // Which glass is on screen (for the sheen). A band of light is a layer of
+    // its own only while its glass is on screen.
     st.visible.clear();
     seenIo = new IntersectionObserver((entries) => {
-      for (const e of entries) { if (e.isIntersecting) st.visible.add(e.target); else st.visible.delete(e.target); }
+      for (const e of entries) {
+        if (e.isIntersecting) st.visible.add(e.target); else st.visible.delete(e.target);
+        e.target.querySelector(':scope > .fx-sheen')?.classList.toggle('on', e.isIntersecting && !st.lite);
+      }
       kick();
     }, { rootMargin: '10% 0px 10% 0px' });
     if (sheenSel) page.querySelectorAll(sheenSel).forEach((el) => seenIo.observe(el));
@@ -494,6 +637,7 @@ export function mountScrollFx(root, {
     if (sorted[Math.floor(sorted.length / 2)] > 30) {
       st.lite = true;
       root.classList.add('fx-lite');
+      root.querySelectorAll('.fx-sheen.on').forEach((w) => w.classList.remove('on'));
       onLite?.();
     }
   }
@@ -527,6 +671,7 @@ export function mountScrollFx(root, {
     measure();
     watch();
     st.y = scrollY;
+    st.lastRaw = scrollY;
     // Set the scenes straight away, so a redrawn stage never shows a blank frame.
     apply(st.y, st.y, now());
     wake();
@@ -547,6 +692,7 @@ export function mountScrollFx(root, {
     },
     destroy() {
       st.dead = true;
+      snapRoot?.classList.remove('fx-guided');
       cancelAnimationFrame(st.raf);
       clearTimeout(idleTimer);
       removeEventListener('scroll', onScroll);

@@ -1107,6 +1107,9 @@ path.aim-drift { stroke: #9be3ff; stroke-width: 2; stroke-opacity: .8; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 body[data-view="stats"], body[data-view="home"] { background: transparent; }
 .fx-stage { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100lvh; z-index: -1; overflow: hidden; pointer-events: none; background: var(--paper); }
+/* Home and Stats: the stage paints nothing itself (the page under it is the
+   same paper), so the phone keeps no screen-sized picture of it (0.28.0). */
+.fx-stage.fx-lean { background: none; }
 .scn { position: absolute; inset: 0; visibility: hidden; opacity: 0; transform-origin: 50% 42%;
   background: radial-gradient(130% 90% at 50% 40%, transparent 55%, color-mix(in srgb, var(--ink) 8%, transparent)), var(--scn-bg, var(--paper)); }
 .scn.on { will-change: opacity, transform; }
@@ -1116,24 +1119,32 @@ body[data-view="stats"], body[data-view="home"] { background: transparent; }
   .scn-art { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
 }
 .scn-art .ly { position: absolute; inset: 0; }
+/* A moving layer cropped to the strip of the board it draws in (mvBand in
+   statsart.js, 0.28.0): the phone keeps a layer the size of the strip, not
+   of the whole board and all that hangs off it. Inside, the board is laid
+   out as before, so the drawing doesn't change. */
+.scn-art .ly.band { bottom: auto; overflow: hidden; overflow: clip; }
+.scn-art .band-in { position: absolute; left: 0; right: 0; }
 .scn-art .pane { position: absolute; }
 /* Only the layers that move get layers of their own on the phone's GPU. */
 .scn.on .mv { will-change: transform; }
 .scn-art svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
-.stage-grain { position: absolute; inset: 0; opacity: .07; background-size: 180px 180px;
+.stage-grain { position: absolute; left: 0; top: 0; width: 50%; height: 50%; z-index: 2; opacity: .07; background-size: 90px 90px; transform: scale(2); transform-origin: 0 0; will-change: transform;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 
-/* Soft glows: radial gradients that drift slowly (moved by the compositor). */
-.orb { position: absolute; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+/* Soft glows: radial gradients that drift slowly (moved by the compositor).
+   Each is drawn at a quarter of its size and scaled up four times (0.28.0):
+   a soft gradient looks the same, and the phone keeps 1/16 of the memory. */
+.orb { position: absolute; aspect-ratio: 1; border-radius: 50%; pointer-events: none; transform: scale(4);
   background: radial-gradient(closest-side, color-mix(in srgb, var(--oc) var(--glow, 42%), transparent), color-mix(in srgb, var(--oc) 0%, transparent));
   animation: orb-drift 19s ease-in-out infinite alternate; }
 .orb.o1 { --oc: var(--o1); }
 .orb.o2 { --oc: var(--o2); animation-duration: 24s; animation-delay: -8s; }
 .orb.o3 { --oc: var(--o3); animation-duration: 31s; animation-delay: -15s; }
 @keyframes orb-drift {
-  0% { transform: translate3d(-5%, -3%, 0) scale(1); }
-  50% { transform: translate3d(6%, 4%, 0) scale(1.1); }
-  100% { transform: translate3d(-2%, 7%, 0) scale(.94); }
+  0% { transform: translate3d(-20%, -12%, 0) scale(4); }
+  50% { transform: translate3d(24%, 16%, 0) scale(4.4); }
+  100% { transform: translate3d(-8%, 28%, 0) scale(3.76); }
 }
 /* Ambient motion stops when the page sits still a while, the app is in the background, or a scene is hidden. */
 .fx-stage.fx-idle *, .fx-stage.fx-hidden *, .scn:not(.on) *, .fx-lite .fx-stage * { animation-play-state: paused !important; }
@@ -1179,9 +1190,6 @@ body[data-view="stats"], body[data-view="home"] { background: transparent; }
 .pc-end { fill: color-mix(in srgb, var(--flag) 55%, var(--ink)); }
 
 /* Zooms centre on what they zoom to: the drive's landing, the pin, the clubs' pivot. */
-.scn-tee .l-land, .scn-tee .l-trace { transform-origin: 67.3% 52.1%; }
-.scn-approach .l-green, .scn-approach .l-arcs { transform-origin: 58% 64%; }
-.scn-clubs .l-arcs { transform-origin: 50% 114%; }
 
 /* Off the tee. */
 .trees { fill: color-mix(in srgb, var(--turf-deep) 34%, var(--paper)); }
@@ -1319,6 +1327,17 @@ i.flag path { fill: var(--red); }
 .fx .stats-page .hc-card::before { content: ''; position: absolute; z-index: -1; left: -30px; top: -50px; width: 190px; height: 190px; border-radius: 50%;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--bar-accent) 42%, transparent), color-mix(in srgb, var(--bar-accent) 0%, transparent)); }
 .fx .stats-page .hc-card:active { background: linear-gradient(150deg, color-mix(in srgb, var(--bar) 94%, transparent), color-mix(in srgb, var(--bar) 80%, transparent)); }
+/* The sheen as a band of light of its own (Home and Stats, 0.28.0; scrollfx.js
+   bandOf): the same gradient as the glass's own light, drawn a quarter size
+   and scaled up, under the glass's words. The page moves it with a transform,
+   so the glass is never drawn again as it scrolls. The glass's own light
+   goes out of sight (--sheen -1 puts it below the glass). */
+.fx-shine { position: relative; isolation: isolate; --sheen: -1; }
+.fx-sheen { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.fx-sheen > i { position: absolute; left: 0; top: 0; width: 25%; height: 65%; transform-origin: 0 0; transform: translate(0, -123.08%) scale(4);
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%); }
+.fx-sheen.on > i { will-change: transform; }
+.fx .stats-page .hc-card > .fx-sheen > i { background: linear-gradient(112deg, transparent 32%, rgba(255, 255, 255, .1) 45%, transparent 57%); }
 .fx .stats-page .sg-chart { padding: 14px 14px 10px; }
 .fx .stats-page .miss-grid { padding: 8px; }
 .fx .stats-page .mp-bg { fill: color-mix(in srgb, #8fd18f 20%, transparent); }
@@ -1352,6 +1371,15 @@ body[data-view="stats"] .tabbar, body[data-view="home"] .tabbar { background: co
 .grp-anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--safe-t) + 60px); }
 /* A jump from the category bar stops with the title a third of the way down, so its scene shows in the gap. */
 .fx .grp-anchor { scroll-margin-top: max(calc(var(--safe-t) + 60px), 30vh); }
+/* Guided scroll (Home and Stats, 0.28.0): a flick that would carry past the
+   next section stops at it, easing in with its title a third of the way down
+   the screen (the same place a jump from the category bar lands), where its
+   scene's moment plays. Inside a long section the page scrolls freely, and a
+   slow drag that ends close to a section's top settles onto it. The engine
+   reads the margin to know where the stop is (scrollfx.js measure). */
+.fx :is(.home-page, .stats-page) .grp[data-grp] { scroll-margin-top: max(calc(var(--safe-t) + 60px), 30vh); }
+html.fx-guided { scroll-snap-type: y proximity; }
+.fx-guided :is(.home-page, .stats-page) .grp[data-grp] { scroll-snap-align: start; scroll-snap-stop: always; }
 /* The title, then a clear gap where the category's scene shows before the tiles slide over it. */
 .grp-hero { position: relative; margin: 44px 0 10px; padding-bottom: clamp(150px, 25vh, 230px); }
 .grp:first-of-type .grp-hero { margin-top: 16px; }
@@ -1416,9 +1444,20 @@ dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, 
 .hero-resume { display: flex; align-items: center; gap: 14px; margin: 18px 0 -10px; padding: 14px 16px; border-radius: 20px; color: var(--ink); text-decoration: none; }
 .hero-resume b { display: block; font: 700 25px/1 var(--num); }
 .hero-resume small { display: block; margin-top: 5px; color: var(--muted); font-weight: 600; }
-.hero-resume .live { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--better); animation: live-dot 2s ease-out infinite; }
+.hero-resume .live { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--better); }
 .hero-resume .chev { flex: none; margin-left: auto; width: 11px; height: 11px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
-@keyframes live-dot { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--better) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--better) 0%, transparent); } }
+/* A live dot: a ring spreads from it and fades (0.28.0: a transform and
+   opacity, which the compositor runs, rather than a growing box-shadow, which
+   drew the card under it again every frame for as long as it showed). */
+:is(.hero-resume .live, .rh-resume .live, .cd-live i, .yd-seek) { position: relative; }
+:is(.hero-resume .live, .rh-resume .live, .cd-live i, .yd-seek)::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--better) 55%, transparent); animation: live-dot 2s ease-out infinite; }
+:is(.cd-live i, .yd-seek)::after { animation-name: live-dot-sm; }
+.yd-seek::after { animation-duration: 1.6s; }
+/* 12 px dots: the ring spreads 12 px (to three times the dot); 9 px dots too (3.67). */
+@keyframes live-dot { 0% { transform: scale(1); opacity: 1; } 70%, 100% { transform: scale(3); opacity: 0; } }
+@keyframes live-dot-sm { 0% { transform: scale(1); opacity: 1; } 70%, 100% { transform: scale(3.67); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :is(.hero-resume .live, .rh-resume .live, .cd-live i, .yd-seek)::after { display: none; } }
 
 /* The slim bar that comes down once the big Start round has scrolled away. */
 .home-mini { position: fixed; z-index: 6; left: 0; right: 0; top: var(--safe-t); visibility: hidden; opacity: 0; transform: translate3d(0, -100%, 0);
@@ -1543,7 +1582,6 @@ dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, 
 .hx-tc2 { fill: var(--hx-tree-2); }
 .hx-tl { fill: var(--hx-tree-hi); }
 .hx-dot { fill: #fff; opacity: 0; transition: opacity .35s ease-out; }
-.hx-dots { filter: drop-shadow(0 0 2.5px color-mix(in srgb, var(--flag) 80%, transparent)); }
 .hx-yd-ring { fill: color-mix(in srgb, #fff 22%, transparent); stroke: #fff; stroke-width: 1.4; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .hx-yd.in .hx-yd-ring { opacity: .9; animation: yd-ring 1.2s cubic-bezier(.2, .7, .3, 1) both; }
 @keyframes yd-ring { from { opacity: 0; transform: scale(2.6); } 35% { opacity: 1; } to { opacity: .9; transform: none; } }
@@ -1596,8 +1634,14 @@ dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, 
 .hb-t.s { font-size: 25px; }
 .hb-t.p { font-size: 16px; }
 .hb-orn { fill: none; stroke-width: 1.4; }
-.hb-gloss { position: absolute; top: -40%; bottom: -40%; left: 0; width: 40%; pointer-events: none;
+.hb-row { position: absolute; left: 0; width: 100%; }
+/* The light on the lacquer: a strip a tenth of the board's height,
+   stretched 18 times (scaleY in homeart.js) to run past both ends. */
+.hb-gloss { position: absolute; top: 45%; height: 10%; left: 0; width: 40%; pointer-events: none;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .17) 50%, rgba(255, 255, 255, 0)); }
+/* The names and the light move on their own, over the board, which stays as it was drawn. */
+.scn.on .hb-row { will-change: transform, opacity; }
+.scn.on .hb-gloss { will-change: transform; }
 .hb-spot { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--flag) 30%, transparent), color-mix(in srgb, var(--flag) 0%, transparent)); }
 .hb-star, .spk { position: absolute; clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
   background: radial-gradient(closest-side, #fff 30%, color-mix(in srgb, var(--leaf-1, #fff) 80%, transparent) 60%, transparent); }
@@ -1698,8 +1742,12 @@ dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, 
   --dk-sky-3: color-mix(in srgb, var(--red) 30%, var(--paper)); --dk-sky-4: color-mix(in srgb, var(--red) 40%, var(--flag));
   --dk-house: #06080b; --dk-land-1: #0b0e13; --dk-land-2: #050608;
 }
-.dk-night { position: absolute; inset: 0; opacity: 0;
+/* Night falls: a top-down gradient drawn small and stretched to the board
+   (it's the same all the way across), faded by the compositor. */
+.dk-night { position: absolute; left: 0; top: 0; width: 4%; height: 25%; opacity: 0; transform-origin: 0 0; transform: scale(25, 4);
   background: linear-gradient(180deg, color-mix(in srgb, var(--bar) 88%, #000) 0%, color-mix(in srgb, var(--bar) 55%, transparent) 50%, color-mix(in srgb, var(--bar) 0%, transparent) 74%); }
+.scn.on .dk-night, .scn.on .dk-glow { will-change: opacity; }
+.scn.on .dk-sun { will-change: transform; }
 .dk-stars { position: absolute; inset: 0 0 34% 0; opacity: 0;
   background-image: radial-gradient(1.2px 1.2px at 12% 18%, #fff 50%, transparent), radial-gradient(1px 1px at 28% 9%, #fff 50%, transparent), radial-gradient(1.4px 1.4px at 41% 26%, #fff 50%, transparent),
     radial-gradient(1px 1px at 57% 14%, #fff 50%, transparent), radial-gradient(1.3px 1.3px at 69% 31%, #fff 50%, transparent), radial-gradient(1px 1px at 83% 11%, #fff 50%, transparent),
@@ -1709,7 +1757,8 @@ dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, 
 .dk-sun { position: absolute; border-radius: 50%;
   background: radial-gradient(closest-side, #fff6dc 0 22%, color-mix(in srgb, var(--flag) 80%, #ff7a3d) 30%, color-mix(in srgb, var(--flag) 30%, transparent) 52%, color-mix(in srgb, var(--flag) 0%, transparent)); }
 :root[data-theme="dark"] .dk-sun { background: radial-gradient(closest-side, #ffd9c8 0 18%, color-mix(in srgb, var(--red) 70%, #ff9a6b) 26%, color-mix(in srgb, var(--red) 24%, transparent) 50%, color-mix(in srgb, var(--red) 0%, transparent)); }
-.dk-glow { position: absolute; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, color-mix(in srgb, var(--dk-lamp) 42%, transparent), color-mix(in srgb, var(--dk-lamp) 0%, transparent)); }
+/* The lamps' glow: drawn a third size and scaled up (a soft gradient). */
+.dk-glow { position: absolute; border-radius: 50%; opacity: 0; transform-origin: 0 0; transform: scale(3); background: radial-gradient(closest-side, color-mix(in srgb, var(--dk-lamp) 42%, transparent), color-mix(in srgb, var(--dk-lamp) 0%, transparent)); }
 .dk-trees, .dk-hill, .dk-house { fill: var(--dk-house); }
 .dk-trees.far { fill: color-mix(in srgb, var(--dk-house) 55%, var(--dk-sky-4)); }
 .dk-pole, .dk-post { stroke: var(--dk-house); stroke-width: 2; }
@@ -1880,7 +1929,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 .rh-resume { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 16px; border-radius: 20px; color: var(--ink); text-decoration: none; }
 .rh-resume b { display: block; font: 700 23px/1 var(--num); }
 .rh-resume small { display: block; margin-top: 5px; color: var(--muted); font-weight: 600; }
-.rh-resume .live { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--better); animation: live-dot 2s ease-out infinite; }
+.rh-resume .live { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--better); }
 .rh-resume .chev { flex: none; margin-left: auto; width: 11px; height: 11px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
 /* The open stretch where the scene shows before the glass comes up over it. */
 .rounds-gap { height: clamp(150px, 27vh, 250px); }
@@ -2076,6 +2125,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 @media (prefers-reduced-transparency: reduce) {
   .fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .work-list > li, .putt-sum > span, .score-mix > span),
   .fx .home-page :is(.tile, .hm-card, .hole-strip, .score-mix > span, .home-note, .hero-other, .hero-resume) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fx-sheen { display: none; }
   .fx .stat-nav, .home-mini, .fx-cap, body[data-view="stats"] .tabbar, body[data-view="home"] .tabbar, dialog.sheet.fx-sheet, .fx-stuck .rl-bar, body.fx-body .tabbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
   body[data-view="stats"] .tabbar, body[data-view="home"] .tabbar, body.fx-body .tabbar { background: var(--bar); }
   .fx .rounds-page :is(.rounds-sum, .round-card, .rh-add, .rh-resume, .rl-holes, .rl-btn, .rl-chip, .rl-chip-clear, .rounds-empty, .pr-card, .pr-course, .pr-bar-in) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -2233,7 +2283,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 .cd-title .ltr { display: inline-block; white-space: pre; }
 .cd-sub { margin: 10px 0 0; font-size: 16px; font-weight: 500; color: var(--muted); }
 .cd-live { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--better); }
-.cd-live i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: live-dot 2s ease-out infinite; }
+.cd-live i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .cd-head .note { margin: 10px 0 0; }
 .fx .card-page :is(.cd-kicker, .cd-sub, .cd-head .note, .cd-h, .grp-tag, .cd-h3, #roundStats > .note, .notes-state) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
 /* The open sky where the day shows before the glass comes up over it. */
@@ -2437,7 +2487,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   background: color-mix(in srgb, var(--bar) 62%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .hx .yd-note { border-radius: 16px; border: 1px solid var(--hx-edge); background: color-mix(in srgb, var(--card) 84%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 12px 26px -12px rgba(0, 0, 0, .6); }
-.yd-seek { display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--better); animation: live-dot 1.6s ease-out infinite; }
+.yd-seek { display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--better); }
 /* The map's buttons: a column of small glass keys. */
 .hx .map-tools { position: absolute; z-index: 400; right: 10px; top: calc(var(--hh) + 10px); display: flex; flex-direction: column; gap: 8px; }
 .hx .map-tools .map-btn { position: relative; top: auto; right: auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;

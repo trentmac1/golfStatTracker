@@ -1,6 +1,5 @@
-// App shell: router, home, rounds list and settings.
+// App shell: router and settings (the pages are in views/).
 import * as db from './db.js';
-import { deriveRound, layoutLabel } from './stats.js';
 import { allCsv } from './export.js';
 import { APP_VERSION, BUILT_IN_COURSES, DEFAULT_BAG, newCourse } from './config.js';
 import { holeView } from './views/hole.js';
@@ -8,15 +7,15 @@ import { homeView } from './views/home.js';
 import { cardView } from './views/card.js';
 import { reviewView } from './views/review.js';
 import { pastRoundView, roundRating } from './views/pastround.js';
+import { roundsView } from './views/rounds.js';
 import { trackerView } from './views/tracker.js';
 import { captureView } from './views/capture.js';
 import * as share from './share.js';
 import { session, resumeLatest, watchPending } from './roundsession.js';
 import { COURSE_SERVER } from './config.js';
 import { statsView } from './views/stats.js';
-import { conditionParts } from './conditions.js';
 import { coursesView, courseEditView, courseMapView, addCourseView } from './views/courses.js';
-import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet, titled, initInfoButtons, closeAllInfo } from './ui.js';
+import { $, esc, fmtDate, toast, saveFile, pickFile, sheet, titled, initInfoButtons, closeAllInfo } from './ui.js';
 import { countText } from './merge.js';
 import { enterView, placeTabInk } from './motion.js';
 import { applyTheme, switchTheme, themeId, themePicker, DEFAULT_THEME, THEME_KEY } from './theme.js';
@@ -61,12 +60,6 @@ async function seed() {
   await db.setSetting('seededCourses', [...seeded]);
 }
 
-const conditionTags = (round) => {
-  const parts = conditionParts(round);
-  if (round.noHandicap) parts.push('Not in handicap');
-  return parts.length ? `<span class="cond-tags">${parts.map((p) => `<i>${esc(p)}</i>`).join('')}</span>` : '';
-};
-
 // What a backup import would do, with Import / Cancel. Where the backup and
 // the phone have different copies of a record and neither says which is
 // newer (older backups), the player picks. Resolves 'mine' (keep the phone's
@@ -99,23 +92,6 @@ function importSheet(plan) {
       d.addEventListener('close', () => { if (!answered) resolve(null); });
     });
   });
-}
-
-async function roundsView(root) {
-  const [rounds, courses] = await Promise.all([db.all('rounds'), db.all('courses')]);
-  const courseById = new Map(courses.map((c) => [c.id, c]));
-  const rows = [];
-  for (const round of rounds.sort((a, b) => b.date.localeCompare(a.date))) {
-    const course = courseById.get(round.courseId);
-    if (!course) continue;
-    const r = deriveRound(course, round, await db.shotsForRound(round.id));
-    rows.push(`<li><a href="#/round/${round.id}/card"><span>${fmtDate(round.date)}<small>${esc(course.name)}${round.holeList && (round.holeList.length !== 18 || round.holeList[0] !== 1) ? ` · ${esc(layoutLabel(course, round))}` : ''}${round.status !== 'done' ? ' · in progress' : ''}${round.syncPending ? ' · shots still on tracker' : ''}${round.entered ? ' · scorecard' : ''}</small>${conditionTags(round)}</span>
-      <b>${r.holesPlayed ? r.score : '–'}</b><em>${r.holesPlayed ? signed(r.toPar) : ''}${r.holesPlayed && r.holesPlayed < 18 ? ` · ${r.holesPlayed} holes` : ''}</em></a></li>`);
-  }
-  root.innerHTML = `<section class="page"><header class="page-head"><h1>Rounds</h1></header>
-    <a class="btn ghost wide add-past" href="#/rounds/add">Add a past round</a>
-    ${rows.length ? `<ul class="round-list">${rows.join('')}</ul>` : '<p class="empty">No rounds yet. Start one from Home, or add one you\'ve already played.</p>'}</section>`;
-  return {};
 }
 
 async function settingsView(root) {

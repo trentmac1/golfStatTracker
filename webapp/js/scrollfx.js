@@ -125,13 +125,15 @@ export const EASE_RISE = RISE, EASE_OUT = OUT;
 //   count    numbers that count up when they arrive
 //   inner    (el, delay, kit): what else moves inside a block as it rises in
 //   head     the page's heading, which lags and fades as the page moves
+//   nav      the bar that sticks under the top of the screen (the Stats page's
+//            category bar; the Rounds page's sort and filter bar)
 //   onFrame  (kit): called each frame after the scenes, for page-specific motion
 //   onMeasure (kit): called when the page is measured (the only time to read layout)
 //   onLite   called if frames run slow and the lighter effects take over
 export function mountScrollFx(root, {
   page: pageSel, scenes = {}, reveal: revealSel = '', sheen: sheenSel = '', count = '', inner: innerFx = null,
   head: headSel = '.page-head', headDrift = 0.28, headFade = [40, 260], onFrame = null, onMeasure = null, onLite,
-  firstFrom = 0.9,
+  firstFrom = 0.9, nav: navSel = '.stat-nav',
 } = {}) {
   const motion = canMove();
   const stage = root.querySelector('.fx-stage');
@@ -203,7 +205,9 @@ export function mountScrollFx(root, {
   function measure() {
     st.vh = innerHeight;
     const sy = scrollY;
-    st.sections = [...page.querySelectorAll('[data-grp]')].map((el) => {
+    // A page with one scene can be its own section (the Rounds pages).
+    const grps = [...(page.matches('[data-grp]') ? [page] : []), ...page.querySelectorAll('[data-grp]')];
+    st.sections = grps.map((el) => {
       const r = el.getBoundingClientRect();
       // Places in the section a scene can time itself by (data-fx-mark).
       const marks = Object.fromEntries([...el.querySelectorAll('[data-fx-mark]')].map((m) => [m.dataset.fxMark, m.getBoundingClientRect().top + sy]));
@@ -219,7 +223,7 @@ export function mountScrollFx(root, {
       const r = el.getBoundingClientRect();
       return { el, top: r.top + sy, h: r.height };
     });
-    const nav = page.querySelector('.stat-nav');
+    const nav = navSel ? page.querySelector(navSel) : null;
     if (nav !== st.nav) {
       st.nav = nav;
       nav?.addEventListener('scroll', () => { st.navX = nav.scrollLeft; }, { passive: true });
@@ -384,10 +388,12 @@ export function mountScrollFx(root, {
 
   // ---- rising in ----
   const keyOf = (el) => el.dataset.fxKey;
-  // A key that finds the same block after a redraw: its stat, or its kind and place in its category.
+  // A key that finds the same block after a redraw: its own (data-fx-id, a
+  // round's card), its stat, or its kind and place in its category.
   function keyAll(targets) {
     const count = new Map();
     for (const el of targets) {
+      if (el.dataset.fxId) { el.dataset.fxKey = el.dataset.fxId; continue; }
       if (el.dataset.metric) { el.dataset.fxKey = `m:${el.dataset.metric}`; continue; }
       const kind = `${el.closest('[data-grp]')?.dataset.grp ?? 'top'}:${el.tagName}.${el.classList[0] ?? ''}`;
       const n = count.get(kind) ?? 0;

@@ -18,7 +18,7 @@
 //
 // The drawing-in is CSS (classes and delays set here), so it runs on its own
 // whatever the scroll does; the scroll only moves the layers (COURSES_SCENES).
-import { AH, f1, svg, smoothPath, at, esc, $ } from './statsart.js';
+import { AH, f1, svg, smoothPath, at, esc, $, memo } from './statsart.js';
 import { mappedHoles, canDraw, fitCourse, courseMap, lineMetres, simplify } from './coursemap.js';
 import { toLocal, fromLocal, distance, bearing } from '../geo.js';
 import { courseCentre } from '../coursestats.js';
@@ -529,6 +529,9 @@ export function thumbSvg(course) {
 
 // ---------- the compass chart ----------
 export const CHART = { cx: 300, cy: 520, R: 172 };
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+// A smaller one for Add it yourself, so it fits the opening under the title.
+export const CHART_MINI = { cx: 300, cy: 520, R: 118 };
 const IN = 0.56;     // the share of the radius that's true to scale
 const RIM_KM = 3000; // what reaches the rim
 // The range drawn true to scale: a round number of km past your farthest course.
@@ -556,24 +559,49 @@ export function chartRings(L) {
   return [...inner, ...outer].map((km) => ({ km, r: chartRadius(km, L), label: `${km >= 1000 ? km.toLocaleString('en-AU') : km % 1 ? km.toFixed(1) : km} km` }));
 }
 // Labels beside the flags, on whichever side has room.
-function placeLabels(flags) {
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// Returns the boxes it filled (flags and their labels), for the ring labels to keep clear of.
+function placeLabels(flags, geo = CHART) {
   const boxes = flags.map((f) => ({ x: f.at[0] - 4, y: f.at[1] - 16, w: 8, h: 18 }));
-  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   for (const f of [...flags].sort((a, b) => (b.home - a.home) || a.km - b.km)) {
     const w = f.short.length * 5.6 + 6, [x, y] = f.at;
     const tries = [[x + 7, y - 15, 'start'], [x - 7 - w, y - 15, 'end'], [x + 7, y - 2, 'start'], [x - 7 - w, y - 2, 'end']];
     const spot = tries.find(([bx, by]) => {
       const box = { x: bx, y: by - 1, w, h: 12 };
-      return box.x > CHART.cx - CHART.R + 8 && box.x + box.w < CHART.cx + CHART.R - 8 && !boxes.some((b) => hit(box, b));
+      return box.x > geo.cx - geo.R + 8 && box.x + box.w < geo.cx + geo.R - 8 && !boxes.some((b) => hit(box, b));
     });
     if (!spot) { f.label = null; continue; }
     const [bx, by, anchor] = spot;
     boxes.push({ x: bx, y: by - 1, w, h: 12 });
     f.label = { x: anchor === 'start' ? bx + 1 : bx + w - 1, y: by + 9, anchor };
   }
+  return boxes;
+}
+// Each ring's label goes up on its right (38°), or round to the first bearing
+// clear of the flags, the compass points, the rose and the other labels; a ring
+// with no room anywhere goes unlabelled.
+const RING_TRIES = [38, 24, 52, 12, 66, 140, 320, 220];
+function placeRingLabels(rings, boxes, { cx, cy, R } = CHART) {
+  const taken = [...boxes,
+    { x: cx - 6, y: cy - 41, w: 12, h: 82 }, { x: cx - 34, y: cy - 6, w: 68, h: 12 }, { x: cx - 20, y: cy - 20, w: 40, h: 40 }];
+  POINTS.forEach((_, i) => {
+    const t = (i * 45 * Math.PI) / 180;
+    taken.push({ x: cx + (R - 19) * Math.sin(t) - 8, y: cy - (R - 19) * Math.cos(t) - 5, w: 16, h: 11 });
+  });
+  return rings.map((g) => {
+    const w = g.label.length * 4.3 + 2, r = g.r * R;
+    for (const deg of RING_TRIES) {
+      const t = (deg * Math.PI) / 180, x = cx + r * Math.sin(t) + 3, y = cy - r * Math.cos(t) - 2;
+      const box = { x, y: y - 7, w, h: 9 };
+      if (box.x < cx - R + 10 || box.x + box.w > cx + R - 10 || taken.some((b) => hit(box, b))) continue;
+      taken.push(box);
+      return { ...g, at: [x, y] };
+    }
+    return { ...g, at: null };
+  });
 }
 // Everything the chart shows (pure): centre c, your courses as flags, the rings.
-export function chartLayout({ centre, courses = [], homeId = null, you = false } = {}) {
+export function chartLayout({ centre, courses = [], homeId = null, you = false, geo = CHART } = {}) {
   const items = [];
   for (const x of courses) {
     const p = courseCentre(x);
@@ -581,14 +609,13 @@ export function chartLayout({ centre, courses = [], homeId = null, you = false }
     items.push({ id: x.id, name: x.name, short: shortName(x.name), p, km: distance(centre, p) / 1000, home: x.id === homeId });
   }
   const L = chartRange(Math.max(0, ...items.map((x) => (x.km < RIM_KM ? x.km : 0))));
-  const flags = items.map((x) => ({ ...x, at: chartXY(centre, x.p, L) }));
-  placeLabels(flags);
-  return { centre, L, rings: chartRings(L), flags, you };
+  const flags = items.map((x) => ({ ...x, at: chartXY(centre, x.p, L, geo) }));
+  const boxes = placeLabels(flags, geo);
+  return { centre, L, rings: placeRingLabels(chartRings(L), boxes, geo), flags, you, geo };
 }
 
-const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 function chartSvg(lay) {
-  const { cx, cy, R } = CHART;
+  const { cx, cy, R } = lay.geo ?? CHART;
   const pt = (deg, r) => { const t = (deg * Math.PI) / 180; return [cx + r * Math.sin(t), cy - r * Math.cos(t)]; };
   // The sea of the chart and its rings, each labelled up on its right.
   let rings = `<circle class="ch-disc" cx="${cx}" cy="${cy}" r="${R}"/>`;
@@ -596,10 +623,8 @@ function chartSvg(lay) {
     const [x, y] = pt(i * 11.25, R - 9);
     rings += `<path class="ch-rh${i % 8 === 0 ? ' c' : i % 2 ? ' m' : ''}" d="M${cx} ${cy}L${f1(x)} ${f1(y)}"/>`;
   }
-  rings += lay.rings.map((g, i) => {
-    const [x, y] = pt(38, g.r * R);
-    return `<circle class="ch-ring${g.km > lay.L ? ' far' : ''}" cx="${cx}" cy="${cy}" r="${f1(g.r * R)}"/><text class="ch-rl" x="${f1(x + 3)}" y="${f1(y - 2)}">${g.label}</text>`;
-  }).join('');
+  rings += lay.rings.map((g) => `<circle class="ch-ring${g.km > lay.L ? ' far' : ''}" cx="${cx}" cy="${cy}" r="${f1(g.r * R)}"/>`
+    + (g.at ? `<text class="ch-rl" x="${f1(g.at[0])}" y="${f1(g.at[1])}">${g.label}</text>` : '')).join('');
   // The compass card round the rim: a tick every 5°, longer every 45°.
   let card = `<circle class="ch-rim" cx="${cx}" cy="${cy}" r="${R}"/><circle class="ch-rim in" cx="${cx}" cy="${cy}" r="${R - 9}"/>`;
   let ticks = '';
@@ -630,14 +655,15 @@ function chartSvg(lay) {
 
 // The chart's stage parts (the find scene, and Add a course's own).
 export function chartHtml(lay) {
-  const { cx, cy, R } = CHART;
+  const { cx, cy, R } = lay.geo ?? CHART;
   const p = chartSvg(lay);
   const disc = at(cx - R, cy - R, R * 2, R * 2);
-  return `<div class="ly mv ch-wrap" data-lat="${lay.centre?.lat ?? ''}" data-lon="${lay.centre?.lon ?? ''}" data-range="${lay.L}">
+  const ping = R * 0.35;
+  return `<div class="ly mv ch-wrap" data-lat="${lay.centre?.lat ?? ''}" data-lon="${lay.centre?.lon ?? ''}" data-range="${lay.L}" data-r="${R}">
       <div class="ly ch-rings">${svg(p.rings)}</div>
       <i class="ch-beam" style="${disc}"></i><i class="ch-beam fast" style="${disc}"></i>
       <div class="ly ch-card">${svg(p.card)}</div>
-      <div class="ch-pings" style="${at(cx - 60, cy - 60, 120, 120)}"><i></i><i></i><i></i></div>
+      <div class="ch-pings" style="${at(cx - ping, cy - ping, ping * 2, ping * 2)}"><i></i><i></i><i></i></div>
       <div class="ly ch-rose">${svg(p.rose)}</div>
       <div class="ly ch-flags">${svg(p.flags)}</div>
       <div class="ly ch-pins"></div>
@@ -653,8 +679,19 @@ export function setSearch(stage, state = 'idle') {
   el.classList.toggle('locating', state === 'locate');
 }
 
+// Draws the chart again around a new centre (you, once the phone knows where
+// you are). The scene's remembered elements go with the old drawing.
+export function redrawChart(stage, lay) {
+  const scene = stage?.querySelector('.chart');
+  const art = scene?.querySelector('.scn-art');
+  if (!art) return false;
+  art.innerHTML = chartHtml(lay);
+  memo(scene).clear();
+  return true;
+}
+
 // Where results go on the chart (pure): [x, y] on the board, or null for one with no place.
-export const pinSpots = (centre, L, results) => results.map((r) => (centre && r?.centre && Number.isFinite(r.centre.lat) ? chartXY(centre, r.centre, L) : null));
+export const pinSpots = (centre, L, results, geo = CHART) => results.map((r) => (centre && r?.centre && Number.isFinite(r.centre.lat) ? chartXY(centre, r.centre, L, geo) : null));
 
 // The search's results drop onto the chart as numbered pins (the old ones go).
 export function showFinds(stage, results = []) {
@@ -663,35 +700,54 @@ export function showFinds(stage, results = []) {
   if (!box) return;
   for (const old of box.querySelectorAll('.ch-pin')) { old.classList.add('gone'); setTimeout(() => old.remove(), 400); }
   const c = wrap.dataset.lat ? { lat: Number(wrap.dataset.lat), lon: Number(wrap.dataset.lon) } : null;
-  const spots = pinSpots(c, Number(wrap.dataset.range) || 25, results);
+  const spots = pinSpots(c, Number(wrap.dataset.range) || 25, results, { ...CHART, R: Number(wrap.dataset.r) || CHART.R });
+  // Your own courses step back while results are pinned.
+  wrap.closest('.chart')?.classList.toggle('finds', spots.some(Boolean));
   box.insertAdjacentHTML('beforeend', spots.map((s, i) => (s
     ? `<i class="ch-pin" style="left:${f1((s[0] / 600) * 100)}%;top:${f1((s[1] / 844) * 100)}%;--d:${Math.min(i, 12) * 70}ms"><b>${i + 1}</b></i>` : '')).join(''));
 }
 
 // ---------- the stages ----------
+// The plates carry their credit (OpenStreetMap, Queensland heights), small in
+// the corner above the tab bar like a map's; the view fills it in (plateCredit).
+const CREDIT = '<p class="hx-credit cp-credit" hidden></p>';
+// Shows the credit for the plate showing, or hides it when there's none.
+export function setCredit(stage) {
+  const el = stage?.querySelector('.cp-credit');
+  if (!el) return;
+  const text = plateCredit(stage);
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
 // Your courses (the list): the atlas, opening on `first`, then the chart.
 export function coursesStageHtml({ first = null, chart = null } = {}) {
-  const atlas = first ? `<div class="scn cmap cplate" data-scene="atlas"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(first.id)}" data-key="${esc(plateKey(first, LIST_FRAME))}">${plateHtml(first, LIST_FRAME)}</div></div><i class="cp-veil"></i></div>` : '';
+  const atlas = first ? `<div class="scn cmap cplate" data-scene="atlas"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(first.id)}" data-key="${esc(plateKey(first, LIST_FRAME))}">${plateHtml(first, LIST_FRAME)}</div></div><i class="cp-veil"></i>${CREDIT}</div>` : '';
   return `${atlas}<div class="scn chart" data-scene="find"><div class="scn-art">${chartHtml(chart ?? chartLayout())}</div></div><div class="stage-grain"></div>`;
 }
 // A course's own screen: its plate, with a light for each hole.
 export function courseStageHtml(course) {
-  return `<div class="scn cmap cplate big" data-scene="plate"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(course.id)}" data-key="${esc(plateKey(course, COURSE_FRAME))}">${plateHtml(course, COURSE_FRAME, { glows: true })}</div></div><i class="cp-veil"></i></div><div class="stage-grain"></div>`;
+  return `<div class="scn cmap cplate big" data-scene="plate"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(course.id)}" data-key="${esc(plateKey(course, COURSE_FRAME))}">${plateHtml(course, COURSE_FRAME, { glows: true })}</div></div><i class="cp-veil"></i>${CREDIT}</div><div class="stage-grain"></div>`;
 }
-// Add a course: the chart, centred where the map starts.
+// Add a course: the chart (made with CHART_MINI), centred where the map starts.
 export function addStageHtml(chart) {
-  return `<div class="scn chart" data-scene="find"><div class="scn-art">${chartHtml(chart ?? chartLayout())}</div></div><div class="stage-grain"></div>`;
+  return `<div class="scn chart${chart?.geo?.R < CHART.R ? ' mini' : ''}" data-scene="find"><div class="scn-art">${chartHtml(chart ?? chartLayout())}</div></div><div class="stage-grain"></div>`;
 }
 
 // ---------- what the scenes do with the scroll ----------
 // How far (screen heights) the opening a scene shows in sits above where it
 // should be (home): from the marks at its top and foot (data-fx-mark).
 const offHome = (mark, home) => home + (mark('gap-top', 0) + mark('gap-end', 0)) / 2;
-const follow = (rate) => (el, fx, info, home) => {
-  if (info.still) return;
-  fx.put($(el, '.cp-wrap, .ch-wrap'), 'transform', fx.liftT(fx.park(offHome(info.mark, home), rate)));
+// With Reduce Motion a layer stays put: at home, or with `still` its middle at
+// that share of the screen (the chart, where its opening is once you're there).
+const follow = (rate) => (el, fx, info, home, still = null) => {
+  const wrap = $(el, '.cp-wrap, .ch-wrap');
+  if (info.still) { if (still != null) fx.put(wrap, 'transform', fx.liftT(home - still)); return; }
+  fx.put(wrap, 'transform', fx.liftT(fx.park(offHome(info.mark, home), rate)));
 };
-const plateFollow = follow(0.12), chartFollow = follow(0.24);
+// The plate all but stops once it has arrived, so the cards slide up over it;
+// the chart keeps nearly with the page, so it sits in the opening over the
+// search however far the page has gone (the search is at the foot of the page).
+const plateFollow = follow(0.12), chartFollow = follow(0.85);
 
 export const COURSES_SCENES = {
   // The list: the plate rides in with the opening under the title, then all
@@ -699,13 +755,14 @@ export const COURSES_SCENES = {
   atlas: {
     update(el, fx, info) { plateFollow(el, fx, info, frameHome(LIST_FRAME)); },
   },
-  // A course's own screen: the same, and further down the page the plate
-  // fades back into the paper, so the pars and the card read clearly.
+  // A course's own screen: the same, and once the hole tiles have gone by
+  // (the cards from the mark 'veil' on) the plate fades back into the paper,
+  // so the pars and the card read clearly.
   plate: {
     sinks: false,
     update(el, fx, info) {
       plateFollow(el, fx, info, frameHome(COURSE_FRAME));
-      fx.put($(el, '.cp-veil'), 'opacity', (info.still ? 0 : fx.ease.smooth(fx.span(info.q ?? 0, 0.45, 0.95)) * 0.62).toFixed(3));
+      fx.put($(el, '.cp-veil'), 'opacity', (info.still ? 0 : fx.ease.smooth(fx.span(info.mark('veil', 0.9), 0, 0.7)) * 0.62).toFixed(3));
     },
   },
   // The chart: it comes in with its opening and opens (rings out, the card
@@ -713,7 +770,8 @@ export const COURSES_SCENES = {
   find: {
     sinks: false,
     update(el, fx, info) {
-      chartFollow(el, fx, info, CHART.cy / AH);
+      // Still: the search's opening when you've scrolled to it (the list), or under the title (Add it yourself).
+      chartFollow(el, fx, info, CHART.cy / AH, el.classList.contains('mini') ? 0.4 : 0.41);
       if (!el._open && (info.still || (info.arrive ?? 1) > 0.25)) { el._open = true; el.classList.add('open'); }
     },
   },

@@ -85,6 +85,14 @@ function opening(page, { back = null, kicker, title, after = [] }) {
   const t = 260 + Math.min(letters.length * 30, 600);
   after.forEach((sel, j) => page.querySelectorAll(sel).forEach((n) => rise(n, t + j * 100)));
 }
+// A title written again (a course renamed): its letters rise in once more.
+export function titleIn(el) {
+  if (!el || reducedMotion() || !('animate' in Element.prototype)) return;
+  el.querySelectorAll('.ltr').forEach((s, j) => s.animate(
+    [{ opacity: 0, transform: 'translate3d(0, .5em, 0) rotate(5deg)', filter: 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }],
+    { duration: 800, delay: Math.min(j * 28, 560), easing: EASE_OUT, fill: 'backwards' },
+  ));
+}
 export const coursesOpening = (page) => opening(page, { kicker: '.cl-kicker', title: '.cl-title', after: ['.cl-sub', '.cl-actions > *'] });
 export const courseOpening = (page) => opening(page, { back: '.ce-back', kicker: '.ce-kicker', title: '.ce-title', after: ['.ce-sub', '.ce-rename'] });
 export const addOpening = (page) => opening(page, { back: '.ad-back', kicker: '.ad-kicker', title: '.ad-title', after: ['.ad-sub'] });

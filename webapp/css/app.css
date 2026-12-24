@@ -1264,9 +1264,10 @@ body[data-view="stats"], body[data-view="home"] { background: transparent; }
 .cup { fill: color-mix(in srgb, var(--ink) 85%, #000); }
 .stick { stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
 .stick-shadow { stroke: color-mix(in srgb, var(--ink) 22%, transparent); stroke-width: 2.4; stroke-linecap: round; }
-.flag { position: absolute; transform-origin: 0 50%; animation: flag-wave 2.4s ease-in-out infinite alternate; }
-.flag svg { position: static; width: 100%; height: 100%; display: block; overflow: visible; }
-.flag path { fill: var(--red); }
+/* i.flag: the scenes' cloth flag. A bare .flag would also catch the map's .pin.flag marker and replace its position with the wave. */
+i.flag { position: absolute; transform-origin: 0 50%; animation: flag-wave 2.4s ease-in-out infinite alternate; }
+i.flag svg { position: static; width: 100%; height: 100%; display: block; overflow: visible; }
+i.flag path { fill: var(--red); }
 @keyframes flag-wave { 0% { transform: skewY(-5deg) scaleX(.93); } 100% { transform: skewY(5deg) scaleX(1.03); } }
 .ripple { position: absolute; border-radius: 50%; border: 1.5px solid color-mix(in srgb, #fff 80%, transparent); opacity: 0; animation: ripple 5.4s cubic-bezier(.2,.6,.3,1) infinite; }
 .ripple.d1 { animation-delay: 1.8s; }
@@ -2185,9 +2186,9 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 :root[data-theme="dark"] .cscn.wx-cold .cw-haze { opacity: .3; }
 /* Wind: how hard the flag flies, the trees sway and the rain slants. */
 .cscn.w-calm { --tilt: 3deg; } .cscn.w-breezy { --tilt: 15deg; } .cscn.w-strong { --tilt: 27deg; }
-.cscn.w-calm .flag { animation-name: flag-calm; animation-duration: 5s; }
-.cscn.w-breezy .flag { animation-duration: 1.15s; }
-.cscn.w-strong .flag { animation-name: flag-whip; animation-duration: .46s; }
+.cscn.w-calm i.flag { animation-name: flag-calm; animation-duration: 5s; }
+.cscn.w-breezy i.flag { animation-duration: 1.15s; }
+.cscn.w-strong i.flag { animation-name: flag-whip; animation-duration: .46s; }
 @keyframes flag-calm { 0% { transform: skewY(-1.4deg) scaleX(.97); } 100% { transform: skewY(1.6deg) scaleX(.99); } }
 @keyframes flag-whip { 0% { transform: skewY(-8deg) scaleX(.9); } 45% { transform: skewY(4deg) scaleX(1.06); } 100% { transform: skewY(7deg) scaleX(.95); } }
 .cscn .jt-sway { transform-origin: 120% 120%; }
@@ -2209,7 +2210,8 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 :root[data-theme="dark"] .cscn .cw-tod { display: none; }
 
 /* The course from above: the round draws in hole by hole; evening comes on further down. */
-.cmap {
+/* (Also the course cards' small maps on the Courses page.) */
+.cmap, .cc-map {
   --scn-bg: linear-gradient(180deg, color-mix(in srgb, var(--turf) 6%, var(--paper)), color-mix(in srgb, var(--turf) 13%, var(--paper)));
   --cm-topo: color-mix(in srgb, var(--turf-deep) 12%, transparent);
   --cm-land: color-mix(in srgb, #7fae5c 36%, var(--paper)); --cm-wood: color-mix(in srgb, #2f6a35 50%, var(--paper)); --cm-tree: color-mix(in srgb, #2f6a35 62%, var(--paper));
@@ -2219,7 +2221,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   --cm-play: color-mix(in srgb, var(--ink) 90%, transparent); --cm-play-u: rgba(255, 255, 255, .9);
   --cm-dusk-1: rgba(34, 36, 88, .58); --cm-dusk-2: rgba(255, 138, 78, .24);
 }
-:root[data-theme="dark"] .cmap {
+:root[data-theme="dark"] :is(.cmap, .cc-map) {
   --scn-bg: linear-gradient(180deg, #10151e, #0c1118);
   --cm-topo: rgba(140, 170, 220, .075);
   --cm-land: #192d24; --cm-wood: #0f1d17; --cm-tree: #13241c; --cm-fw: #25493a; --cm-tee: #2b5641;
@@ -2568,4 +2570,552 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   .hx :is(.hole-sheet, .mark-tools) { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .hx :is(.yd-bar, .yd-note, .map-tools .map-btn, .shot-row, .stepper, .score-line, .tray-row, .hole-foot .btn.ghost) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .hx :is(.aim-card, .measure-card, .yd-acc, .measure-tip) { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------- courses: the atlas, the chart and glass (0.25.0) ---------- */
+/* The Courses list floats over an atlas of your courses: a plate for the
+   course whose card is in the middle of the screen (the course from above,
+   its ground in relief and contours, latitude and longitude, north and a
+   scale), drawing itself in hole by hole. Finding a course floats over a
+   compass chart with your courses flagged; what a search finds drops onto it
+   as numbered pins. A course's own screen opens on its plate, and the holes
+   you're reading light up on it (js/views/coursesart.js, js/coursesfx.js). */
+
+/* ---- the plates ---- */
+.cplate { --cp-grid: color-mix(in srgb, var(--turf-deep) 15%, transparent); --cp-grid-l: color-mix(in srgb, var(--turf-deep) 46%, transparent);
+  --cp-route: color-mix(in srgb, var(--ink) 34%, transparent); --cp-ink: color-mix(in srgb, var(--ink) 62%, transparent);
+  --cp-ct: color-mix(in srgb, #6b4a1f 30%, transparent); --cp-ct-ix: color-mix(in srgb, #6b4a1f 50%, transparent);
+  --cp-shade: .5; --cp-glow: color-mix(in srgb, var(--flag) 62%, transparent);
+  --scn-bg: radial-gradient(120% 75% at 50% 47%, transparent 52%, color-mix(in srgb, var(--turf-deep) 7%, transparent)),
+    radial-gradient(circle, color-mix(in srgb, var(--turf-deep) 11%, transparent) .9px, transparent 1.3px) 0 0 / 22px 22px,
+    linear-gradient(180deg, color-mix(in srgb, #e9dfc4 30%, var(--paper)), color-mix(in srgb, var(--turf) 9%, var(--paper))); }
+:root[data-theme="dark"] .cplate { --cp-grid: rgba(140, 175, 230, .1); --cp-grid-l: rgba(170, 195, 235, .42);
+  --cp-route: rgba(205, 218, 240, .3); --cp-ink: rgba(205, 218, 240, .6);
+  --cp-ct: rgba(150, 190, 255, .2); --cp-ct-ix: rgba(150, 190, 255, .36); --cp-shade: .26; --cp-glow: color-mix(in srgb, var(--flag) 55%, transparent);
+  --scn-bg: radial-gradient(120% 75% at 50% 47%, transparent 52%, rgba(0, 0, 0, .3)),
+    radial-gradient(circle, rgba(140, 175, 230, .08) .9px, transparent 1.3px) 0 0 / 22px 22px, linear-gradient(180deg, #111823, #0c121b); }
+.cp-plate { position: absolute; inset: 0; }
+.cp-plate .ly { position: absolute; inset: 0; }
+.cp-grat path { fill: none; stroke: var(--cp-grid); stroke-width: .8; }
+.cp-grat-l text { font: 600 7.5px var(--body); letter-spacing: .3px; fill: var(--cp-grid-l); }
+.cp-r { fill: none; stroke: var(--cp-route); stroke-width: 1.1; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+.cp-n { font: 700 10px var(--num); fill: var(--cp-ink); text-anchor: middle; dominant-baseline: middle; }
+.cm-fw.est { fill-opacity: .55; stroke: color-mix(in srgb, var(--cm-fw) 60%, #fff); stroke-width: .7; stroke-dasharray: 2 2; }
+.cp-north circle { fill: color-mix(in srgb, var(--card) 70%, transparent); stroke: var(--cp-ink); stroke-width: .8; }
+.cp-north path { fill: var(--cp-ink); }
+.cp-north text { font: 700 9px var(--num); fill: var(--cp-ink); text-anchor: middle; }
+.cp-scale rect { stroke: none; }
+.cp-scale .a { fill: var(--cp-ink); } .cp-scale .b { fill: color-mix(in srgb, var(--card) 80%, transparent); }
+.cp-scale .o { fill: none; stroke: var(--cp-ink); stroke-width: .7; }
+.cp-scale text { font: 600 7.5px var(--body); fill: var(--cp-ink); text-anchor: middle; }
+.cp-scale text.e { text-anchor: end; }
+.cp-shade { opacity: var(--cp-shade); mix-blend-mode: multiply; }
+:root[data-theme="dark"] .cp-shade { mix-blend-mode: screen; }
+.cp-ct path { fill: none; stroke: var(--cp-ct); stroke-width: .7; stroke-linejoin: round; }
+.cp-ct.ix path { stroke: var(--cp-ct-ix); stroke-width: 1.15; }
+/* A course with too little on the map: rings round where it is. */
+.cp-b-ring { fill: none; stroke: color-mix(in srgb, var(--turf-deep) 30%, transparent); stroke-width: 1.2; stroke-dasharray: 3 5; }
+.cp-b-ring.two { stroke-dasharray: none; stroke: color-mix(in srgb, var(--turf-deep) 16%, transparent); }
+.cp-b-pin { fill: var(--turf); stroke: color-mix(in srgb, var(--card) 90%, transparent); stroke-width: 1.4; }
+.cp-b-dot { fill: var(--card); }
+/* The light on the holes you're reading (a course's own screen): the rest stand back. */
+.cp-glow { position: absolute; width: 23%; aspect-ratio: 1; margin: -11.5% 0 0 -11.5%; border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(.5);
+  background: radial-gradient(closest-side, var(--cp-glow), color-mix(in srgb, var(--flag) 0%, transparent)); transition: opacity .55s, transform .8s cubic-bezier(.2, .9, .3, 1.15); }
+.cp-glow.lit { opacity: 1; transform: none; }
+.cp-h { transition: opacity .55s cubic-bezier(.4, 0, .2, 1); }
+.cplate.spot .cp-h:not(.lit) { opacity: .34; }
+.cp-h.lit .cp-n { fill: var(--ink); }
+.cp-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: var(--paper); }
+.cp-credit[hidden] { display: none; }
+
+/* A plate draws itself in: the grid, the ground, then hole after hole (its
+   fairway, the line of play from the tee, the green, its number), then north
+   and the scale. A plate after the first is quicker (.quick). */
+.cp-plate { --t: 1; }
+.cp-plate.quick { --t: .55; }
+.cp-plate.drawing { animation: cp-in calc(.5s * var(--t)) ease-out both; }
+.cp-plate.cp-out { animation: cp-out .7s cubic-bezier(.4, 0, .2, 1) both; pointer-events: none; }
+.cp-plate.drawing .cp-grat { animation: cp-in calc(.9s * var(--t)) ease-out calc(.1s * var(--t)) both; }
+.cp-plate.drawing .cp-grat-l { animation: cp-in calc(.8s * var(--t)) ease-out calc(.5s * var(--t)) both; }
+.cp-plate.drawing :is(.cm-land, .cm-wood, .cm-trees) { animation: cp-in calc(1s * var(--t)) ease-out calc(.15s * var(--t)) both; }
+.cp-plate.drawing .cp-h > :is(.cm-fw, .cm-water, .cm-tee, .cm-sand) { animation: cp-in calc(.6s * var(--t)) ease-out calc(var(--d) * var(--t)) both; }
+.cp-plate.drawing .cp-r { animation: cp-draw calc(.7s * var(--t)) cubic-bezier(.4, 0, .2, 1) calc((var(--d) + 120ms) * var(--t)) both; }
+.cp-plate.drawing .cp-g { transform-box: fill-box; transform-origin: center; animation: cp-pop calc(.55s * var(--t)) cubic-bezier(.3, 1.5, .5, 1) calc((var(--d) + 420ms) * var(--t)) both; }
+.cp-plate.drawing .cp-n { animation: cp-in calc(.5s * var(--t)) ease-out calc((var(--d) + 520ms) * var(--t)) both; }
+.cp-plate.drawing .cp-furn { animation: cp-rise calc(.8s * var(--t)) cubic-bezier(.2, .8, .25, 1) calc(1.5s * var(--t)) both; }
+.cp-plate.drawing .cp-shade { animation: cp-shade 1.6s ease-out .15s both; }
+.cp-plate.drawing .cp-ct { animation: cp-ct .9s cubic-bezier(.2, .8, .25, 1) calc(.45s + var(--lv) * 1.1s) both; }
+.cp-plate.drawing .cp-b-ring { transform-box: fill-box; transform-origin: center; animation: cp-ring 1.1s cubic-bezier(.2, .8, .25, 1) both; }
+.cp-plate.drawing .cp-b-ring.two { animation-delay: .15s; }
+.cp-plate.drawing :is(.cp-b-pin, .cp-b-dot) { animation: cp-drop .7s cubic-bezier(.3, 1.45, .5, 1) .35s both; }
+@keyframes cp-in { from { opacity: 0; } }
+@keyframes cp-out { to { opacity: 0; } }
+@keyframes cp-draw { from { stroke-dashoffset: 1; } }
+@keyframes cp-pop { from { transform: scale(0); opacity: 0; } 60% { opacity: 1; } }
+@keyframes cp-rise { from { opacity: 0; transform: translate3d(0, 1.2%, 0); } }
+@keyframes cp-shade { from { opacity: 0; } }
+@keyframes cp-ct { from { opacity: 0; transform: translateY(6px); } }
+@keyframes cp-ring { from { opacity: 0; transform: scale(.4); } }
+@keyframes cp-drop { from { opacity: 0; transform: translateY(-18px); } }
+
+/* ---- the compass chart ---- */
+.chart { --ch-sea: color-mix(in srgb, #3d8fd6 8%, var(--card)); --ch-line: color-mix(in srgb, var(--blue) 30%, transparent); --ch-far: color-mix(in srgb, var(--blue) 18%, transparent);
+  --ch-hair: color-mix(in srgb, var(--blue) 11%, transparent); --ch-label: color-mix(in srgb, var(--blue) 62%, var(--ink));
+  --ch-rim: color-mix(in srgb, var(--ink) 52%, transparent); --ch-pt: color-mix(in srgb, var(--ink) 70%, transparent);
+  --ch-lt: var(--card); --ch-dk: color-mix(in srgb, var(--ink) 74%, var(--card)); --ch-n-lt: #ff8f73; --ch-n-dk: #c7361d;
+  --ch-beam: color-mix(in srgb, var(--turf) 26%, transparent); --ch-beam-fast: color-mix(in srgb, var(--turf) 40%, transparent);
+  --ch-flag: var(--turf); --ch-home: var(--flag); --ch-home-edge: color-mix(in srgb, var(--flag) 40%, var(--ink));
+  --ch-ping: var(--turf); --ch-you: #2f80ed;
+  --scn-bg: radial-gradient(70% 52% at 50% 61.6%, color-mix(in srgb, var(--blue) 9%, var(--paper)), var(--paper) 72%),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--blue) 5%, transparent) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--blue) 5%, transparent) 0 1px, transparent 1px 34px), var(--paper); }
+:root[data-theme="dark"] .chart { --ch-sea: rgba(22, 44, 78, .62); --ch-line: rgba(120, 170, 255, .3); --ch-far: rgba(120, 170, 255, .16);
+  --ch-hair: rgba(120, 170, 255, .1); --ch-label: rgba(170, 200, 245, .78); --ch-rim: rgba(200, 216, 245, .55); --ch-pt: rgba(220, 230, 250, .8);
+  --ch-lt: #dfe8f8; --ch-dk: #5d6f8c; --ch-n-lt: #ffb0a0; --ch-n-dk: #ff6961;
+  --ch-beam: rgba(10, 132, 255, .3); --ch-beam-fast: rgba(90, 200, 250, .42); --ch-home-edge: #0d1728; --ch-ping: var(--flag); --ch-you: #6cb4ff;
+  --scn-bg: radial-gradient(70% 52% at 50% 61.6%, #172741, #0d1422 72%),
+    repeating-linear-gradient(0deg, rgba(120, 170, 255, .045) 0 1px, transparent 1px 34px), repeating-linear-gradient(90deg, rgba(120, 170, 255, .045) 0 1px, transparent 1px 34px), #0d1422; }
+:is(.chart, .courses-page) { --find-pin: #d9472b; }
+:root[data-theme="dark"] :is(.chart, .courses-page) { --find-pin: #ff7a66; }
+.ch-disc { fill: var(--ch-sea); }
+.ch-rh { stroke: var(--ch-hair); stroke-width: .6; }
+.ch-rh.m { stroke-dasharray: 1 3; }
+.ch-rh.c { stroke: var(--ch-far); stroke-width: .8; }
+.ch-ring { fill: none; stroke: var(--ch-line); stroke-width: 1; }
+.ch-ring.far { stroke: var(--ch-far); stroke-dasharray: 2 4; }
+.ch-rl { font: 600 7.5px var(--body); fill: var(--ch-label); letter-spacing: .2px; }
+.ch-rim { fill: none; stroke: var(--ch-rim); stroke-width: 1.3; }
+.ch-rim.in { stroke-width: .7; }
+.ch-tick { fill: none; stroke: var(--ch-rim); stroke-width: .8; }
+.ch-pt { font: 700 8px var(--num); fill: var(--ch-pt); text-anchor: middle; letter-spacing: .5px; }
+.ch-pt.c { font-size: 10.5px; }
+.ch-rs.lt, .ch-rl4.lt { fill: var(--ch-lt); } .ch-rs.dk, .ch-rl4.dk { fill: var(--ch-dk); }
+.ch-rs { opacity: .8; }
+.ch-rn.lt { fill: var(--ch-n-lt); } .ch-rn.dk { fill: var(--ch-n-dk); }
+.ch-rose path { stroke: color-mix(in srgb, var(--ink) 30%, transparent); stroke-width: .4; stroke-linejoin: round; }
+.ch-hub { fill: var(--card); stroke: var(--ch-rim); stroke-width: .9; }
+.ch-you-h { fill: color-mix(in srgb, var(--ch-you) 22%, transparent); }
+.ch-you { fill: var(--ch-you); stroke: #fff; stroke-width: 1.6; }
+.ch-f-foot { fill: color-mix(in srgb, var(--ink) 40%, transparent); }
+.ch-f-pole { fill: none; stroke: color-mix(in srgb, var(--ink) 70%, transparent); stroke-width: 1.1; stroke-linecap: round; }
+.ch-f-flag { fill: var(--ch-flag); }
+.ch-flag.home .ch-f-flag { fill: var(--ch-home); stroke: var(--ch-home-edge); stroke-width: .6; }
+.ch-f-l { font: 700 9.5px var(--num); fill: color-mix(in srgb, var(--ink) 78%, transparent); letter-spacing: .2px;
+  paint-order: stroke; stroke: color-mix(in srgb, var(--paper) 78%, transparent); stroke-width: 2.6px; stroke-linejoin: round; }
+.ch-flag.home .ch-f-l { fill: var(--ink); }
+/* The beam: a sweep that turns slowly; searching, a brighter one turns fast. */
+.ch-beam { position: absolute; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: conic-gradient(from 0deg, transparent 0 62%, color-mix(in srgb, var(--ch-beam) 30%, transparent) 84%, var(--ch-beam) 99.4%, transparent 99.6%);
+  -webkit-mask-image: radial-gradient(closest-side, #000 93%, transparent 95%); mask-image: radial-gradient(closest-side, #000 93%, transparent 95%);
+  transition: opacity .8s; }
+.ch-beam.fast { background: conic-gradient(from 0deg, transparent 0 55%, color-mix(in srgb, var(--ch-beam-fast) 35%, transparent) 82%, var(--ch-beam-fast) 99.3%, transparent 99.6%); }
+.chart.open .ch-beam:not(.fast) { opacity: 1; animation: ch-sweep 9s linear infinite; }
+.chart.open.searching .ch-beam:not(.fast) { opacity: 0; }
+.chart.open.searching .ch-beam.fast { opacity: 1; animation: ch-sweep 1.5s linear infinite; }
+@keyframes ch-sweep { to { transform: rotate(1turn); } }
+/* Finding where you are: rings ping out from the middle. */
+.ch-pings { position: absolute; pointer-events: none; }
+.ch-pings i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--ch-ping); opacity: 0; }
+.chart.locating .ch-pings i { animation: ch-ping 1.8s cubic-bezier(.2, .7, .3, 1) infinite; }
+.chart.locating .ch-pings i:nth-child(2) { animation-delay: .6s; }
+.chart.locating .ch-pings i:nth-child(3) { animation-delay: 1.2s; }
+@keyframes ch-ping { from { transform: scale(.15); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+/* The chart opens as it arrives: the rings spread, the card turns to north,
+   the rose spins in, then the flags go up on your courses. */
+.chart .ch-rings, .chart .ch-card, .chart .ch-rose { transform-origin: 50% 61.61%; }
+.chart:not(.open) :is(.ch-rings, .ch-card, .ch-rose, .ch-flags) { opacity: 0; }
+.chart.open .ch-rings { animation: ch-spread 1.3s cubic-bezier(.16, 1, .3, 1) both; }
+.chart.open .ch-card { animation: ch-turn 1.6s cubic-bezier(.16, 1, .3, 1) .12s both; }
+.chart.open .ch-rose { animation: ch-spin 1.5s cubic-bezier(.16, 1, .3, 1) .22s both; }
+.chart.open .ch-flag { animation: cp-in .4s ease-out calc(.75s + var(--d)) both; }
+.chart .ch-f-pole { transform-box: fill-box; transform-origin: 50% 100%; }
+.chart .ch-f-flag { transform-box: fill-box; transform-origin: 0 50%; }
+.chart.open .ch-f-pole { animation: ch-pole .5s cubic-bezier(.2, .8, .25, 1) calc(.75s + var(--d)) both; }
+.chart.open .ch-f-flag { animation: ch-unfurl .55s cubic-bezier(.3, 1.5, .5, 1) calc(1.05s + var(--d)) both; }
+.chart.open .ch-f-l { animation: cp-in .5s ease-out calc(1.2s + var(--d)) both; }
+@keyframes ch-spread { from { opacity: 0; transform: scale(.55); } }
+@keyframes ch-turn { from { opacity: 0; transform: rotate(-38deg) scale(.92); } }
+@keyframes ch-spin { from { opacity: 0; transform: rotate(-200deg) scale(.4); } }
+@keyframes ch-pole { from { transform: scaleY(0); } }
+@keyframes ch-unfurl { from { transform: scaleX(0); } }
+/* What a search finds: numbered pins drop onto the chart. */
+.ch-pins { pointer-events: none; }
+.ch-pin { position: absolute; width: 0; height: 0; animation: ch-drop .62s cubic-bezier(.3, 1.45, .5, 1) var(--d) both; }
+.ch-pin b { position: absolute; left: -11px; top: -31px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--find-pin); color: #fff; font: 700 12.5px/1 var(--num); box-shadow: 0 4px 10px -3px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.ch-pin::after { content: ''; position: absolute; left: -4.5px; top: -11px; border: 4.5px solid transparent; border-top: 8px solid var(--find-pin); border-bottom: 0; }
+.ch-pin::before { content: ''; position: absolute; left: -5px; top: -2px; width: 10px; height: 4px; border-radius: 50%; background: rgba(0, 0, 0, .22); }
+.ch-pin.gone { animation: ch-gone .35s ease-in both; }
+@keyframes ch-drop { from { opacity: 0; transform: translateY(-28px); } 40% { opacity: 1; } }
+@keyframes ch-gone { to { opacity: 0; transform: translateY(-10px) scale(.6); } }
+/* Your own courses step back while a search's pins are up. */
+.ch-flags svg { transition: opacity .5s ease; }
+.chart.finds .ch-flags svg { opacity: .38; }
+
+/* Add it yourself: a smaller chart, its labels a touch smaller too. */
+.chart.mini .ch-f-l { font-size: 8.5px; }
+.chart.mini .ch-rl { font-size: 6.5px; }
+.chart.mini .ch-pt { font-size: 7px; } .chart.mini .ch-pt.c { font-size: 9px; }
+
+/* The drawing-in plays once, finished as it is when motion is off or the phone is struggling. */
+@media (prefers-reduced-motion: reduce) {
+  .cp-plate, .cp-plate *, .chart *, .ch-pin { animation: none !important; }
+  .chart:not(.open) :is(.ch-rings, .ch-card, .ch-rose, .ch-flags) { opacity: 1; }
+  .cp-glow, .cp-h { transition: none; }
+}
+.fx-lite :is(.cp-plate, .cp-plate *, .ch-rings, .ch-card, .ch-rose, .ch-flag, .ch-flag *, .ch-pin) { animation: none !important; }
+
+/* ---- the Courses list ---- */
+.courses-page { position: relative; padding-top: calc(6px + var(--safe-t)); }
+.courses-page .ic, .course-page .ic, .add-page .ic, .mx .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cl-grp, .ce-body { position: relative; }
+.cl-hero { position: relative; z-index: 1; transform-origin: 50% 0; padding-top: 18px; }
+.cl-kicker, .ce-kicker, .ad-kicker { margin: 0; font: 700 14px/1.25 var(--num); letter-spacing: 2.4px; text-transform: uppercase; color: color-mix(in srgb, var(--turf) 75%, var(--ink)); }
+.cl-title { margin: 8px 0 0; padding: 0; border: 0; font: 700 clamp(66px, 21vw, 94px)/.84 var(--num); letter-spacing: -1.5px; color: var(--ink);
+  text-shadow: 0 0 26px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+:is(.cl-title, .ce-title, .ad-title, .courses-page .grp-title) .ltrs { display: inline; }
+:is(.cl-title, .ce-title, .ad-title, .courses-page .grp-title) .wd { display: inline-block; white-space: nowrap; }
+:is(.cl-title, .ce-title, .ad-title, .courses-page .grp-title) .ltr { display: inline-block; white-space: pre; }
+.cl-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 7px; margin: 12px 0 0; font-size: 17px; font-weight: 500; color: var(--muted); }
+.cl-star { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--flag); color: var(--flag-ink); box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--flag) 80%, #000); }
+.cl-star .ic { width: 14px; height: 14px; fill: currentColor; stroke-width: 1.2; }
+.cl-sub .info-btn { margin-left: 0; }
+.cl-actions { display: flex; margin-top: 18px; }
+.cl-add { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 20px 0 15px; border: 0; border-radius: 23px; color: var(--ink); font: 700 19px/1 var(--num); letter-spacing: .3px; cursor: pointer; transition: transform .12s ease-out; }
+.cl-add:active { transform: scale(.95); }
+.cl-add .ic { width: 19px; height: 19px; stroke-width: 2.2; }
+/* The open stretch under a title where the scene shows before the glass slides over it. */
+.cl-gap { position: relative; height: clamp(170px, 31vh, 280px); }
+.cl-gap i { position: absolute; left: 0; top: 0; width: 1px; height: 0; }
+.cl-gap i.end { top: 100%; }
+.cl-gap.find-gap { height: clamp(250px, 40vh, 340px); }
+.fx .courses-page :is(.cl-kicker, .cl-sub, .grp-tag, .find-msg),
+.fx .course-page :is(.ce-kicker, .ce-sub, .ce-h, .ce-cred),
+.fx .add-page :is(.ad-kicker, .ad-sub) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
+
+/* A course's card: its map, name, make-up, what's on the map and its rounds. */
+.cl-list { display: grid; gap: 10px; }
+.course-card { position: relative; display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 11px 15px 11px 11px; border-radius: 22px;
+  color: var(--ink); text-decoration: none; transition: transform .14s ease-out; }
+.course-card:active { transform: scale(.975); }
+.cc-map { position: relative; width: 66px; height: 66px; border-radius: 17px; overflow: visible;
+  background: radial-gradient(90% 90% at 30% 25%, color-mix(in srgb, var(--card) 70%, transparent), transparent), linear-gradient(160deg, color-mix(in srgb, var(--turf) 9%, var(--card)), color-mix(in srgb, var(--turf) 20%, var(--card)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--turf-deep) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, .5); }
+:root[data-theme="dark"] .cc-map { background: linear-gradient(160deg, #15202c, #0f1720); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
+.cc-svg { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; overflow: hidden; display: block; }
+.ct-land path { fill: none; stroke: var(--cm-land); stroke-linecap: round; stroke-linejoin: round; }
+.ct-wood { fill: var(--cm-wood); }
+.ct-fw { fill: var(--cm-fw); } .ct-water { fill: var(--cm-water); } .ct-sand { fill: var(--cm-sand); }
+.ct-greens :is(path, circle) { fill: var(--cm-green); stroke: var(--cm-green-edge); stroke-width: .5; }
+.ct-ring { fill: none; stroke: color-mix(in srgb, var(--turf-deep) 30%, transparent); stroke-width: 1.6; stroke-dasharray: 3 4; }
+.ct-pin { fill: var(--turf); stroke: color-mix(in srgb, var(--card) 85%, transparent); stroke-width: 1.5; }
+.ct-dot { fill: var(--card); }
+.cc-star { position: absolute; left: -6px; top: -6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: linear-gradient(150deg, color-mix(in srgb, #fff 30%, var(--flag)), var(--flag)); color: var(--flag-ink);
+  box-shadow: 0 4px 10px -3px color-mix(in srgb, var(--flag) 70%, #000), inset 0 1px 0 rgba(255, 255, 255, .55); }
+.cc-star .ic { width: 14px; height: 14px; fill: currentColor; stroke-width: 1.2; }
+.cc-main { display: grid; gap: 3px; min-width: 0; }
+.cc-name { font: 700 21px/1.08 var(--num); letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-meta { font-size: 13px; line-height: 1.25; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-meta b { color: color-mix(in srgb, var(--flag) 45%, var(--ink)); }
+:root[data-theme="dark"] .cc-meta b { color: var(--flag); }
+.cc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.cc-tags i { font-style: normal; font-size: 11.5px; font-weight: 600; line-height: 1; padding: 3px 7px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }
+.cc-tags i.t-map { background: color-mix(in srgb, var(--blue) 12%, transparent); color: color-mix(in srgb, var(--blue) 80%, var(--ink)); }
+.cc-tags i.t-ok { background: color-mix(in srgb, var(--turf) 13%, transparent); color: color-mix(in srgb, var(--turf) 80%, var(--ink)); }
+.cc-tags i.t-part { background: var(--warn-bg); color: var(--warn-ink); }
+.cc-tags i.t-warn { background: color-mix(in srgb, var(--red) 11%, transparent); color: var(--red); }
+:root[data-theme="dark"] .cc-tags i.t-map { color: var(--blue); } :root[data-theme="dark"] .cc-tags i.t-ok { color: #7fc8ff; }
+.cc-side { display: grid; justify-items: end; gap: 3px; text-align: right; }
+.cc-side b { font: 700 36px/.86 var(--num); letter-spacing: -.5px; }
+.cc-side small { font-size: 12px; line-height: 1; color: var(--muted); }
+.cc-side.none b { color: color-mix(in srgb, var(--ink) 28%, transparent); }
+
+/* Add a course: its title, the open stretch for the chart, then the search. */
+.cl-find { position: relative; }
+.courses-page .cl-sec { margin: 60px 0 0; padding-bottom: 0; scroll-margin-top: calc(var(--safe-t) + 18px); }
+.courses-page .grp-hero .grp-title { position: relative; margin: 0; padding: 0; border: 0; font: 700 50px/.95 var(--num); letter-spacing: -.6px;
+  text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.find-card { padding: 10px; border-radius: 24px; }
+.find-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.ff-field { position: relative; display: flex; align-items: center; min-width: 0; }
+.ff-field .ic { position: absolute; left: 14px; width: 19px; height: 19px; color: var(--muted); pointer-events: none; }
+.find-card .find-form input { width: 100%; min-height: 52px; padding: 0 12px 0 42px; border-radius: 17px; font: 600 18px/1.2 var(--body); color: var(--ink);
+  background: color-mix(in srgb, var(--card) 72%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 7%, transparent);
+  transition: border-color .2s, box-shadow .25s; -webkit-appearance: none; appearance: none; }
+.find-card .find-form input:focus { outline: none; border-color: var(--turf); box-shadow: 0 0 0 3px color-mix(in srgb, var(--turf) 24%, transparent); }
+.ff-go { min-height: 52px; padding: 0 20px; border: 0; border-radius: 17px; background: var(--turf); color: var(--on-turf); font: 700 19px/1 var(--num); letter-spacing: .3px; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 10px 20px -12px color-mix(in srgb, var(--turf) 90%, transparent); transition: transform .12s ease-out; }
+.ff-go:active { transform: scale(.95); }
+.ff-near { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 46px; margin-top: 8px; border: 0; border-radius: 16px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent); color: color-mix(in srgb, var(--turf) 82%, var(--ink)); font: 700 18px/1 var(--num); letter-spacing: .3px; cursor: pointer; transition: transform .12s ease-out, background-color .2s; }
+:root[data-theme="dark"] .ff-near { color: #7fc8ff; }
+.ff-near:active { transform: scale(.97); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ff-near .ic { width: 17px; height: 17px; }
+.find-msg { margin: 12px 6px 0; font-size: 15px; color: var(--muted); }
+.find-msg:empty { display: none; }
+.find-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.find-hit { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 12px 12px 12px 13px; border-radius: 20px;
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform .14s ease-out, opacity .2s; }
+.find-hit:active { transform: scale(.975); }
+.find-hit:disabled { opacity: .55; cursor: default; }
+.find-hit.adding { opacity: 1; }
+.fh-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font: 700 15px/1 var(--num); font-style: normal; color: #fff; background: var(--find-pin);
+  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--find-pin) 80%, #000), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.fh-n.off { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 22%, transparent); }
+.fh-main { display: grid; gap: 4px; min-width: 0; }
+.fh-main b { font: 700 20px/1.1 var(--num); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fh-main small { font-size: 13px; line-height: 1.25; color: var(--muted); }
+.fh-add { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 12px 0 9px; border-radius: 17px; font: 700 16px/1 var(--num); letter-spacing: .3px;
+  background: color-mix(in srgb, var(--turf) 13%, transparent); color: color-mix(in srgb, var(--turf) 85%, var(--ink)); }
+:root[data-theme="dark"] .fh-add { color: #7fc8ff; }
+.fh-add .ic { width: 15px; height: 15px; stroke-width: 2.4; }
+.find-hit.adding .fh-add { color: transparent; position: relative; }
+.find-hit.adding .fh-add::after { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px; border-radius: 50%;
+  border: 2.2px solid color-mix(in srgb, var(--turf) 30%, transparent); border-top-color: var(--turf); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.find-gca { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; margin-top: 10px; padding: 0 16px; border-radius: 18px; color: var(--ink); font: 600 15px/1.25 var(--body); text-align: left; cursor: pointer; }
+.find-gca .ic { width: 17px; height: 17px; color: var(--muted); }
+.find-gca small { color: var(--muted); font-weight: 500; }
+.find-own { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 14px; padding: 13px 16px 13px 13px; border-radius: 20px; color: var(--ink); text-decoration: none; transition: transform .14s ease-out; }
+.find-own:active { transform: scale(.975); }
+.fo-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; background: color-mix(in srgb, var(--turf) 13%, transparent); color: color-mix(in srgb, var(--turf) 85%, var(--ink)); }
+:root[data-theme="dark"] .fo-ic { color: #7fc8ff; }
+.fo-ic .ic { width: 21px; height: 21px; }
+.find-own b { display: block; font: 700 19px/1.1 var(--num); }
+.find-own small { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); }
+:is(.find-own, .tl-link) .chev { flex: none; width: 10px; height: 10px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); margin-right: 3px; }
+
+/* ---- a course's own screen ---- */
+.course-page { position: relative; padding-top: calc(6px + var(--safe-t)); }
+.ce-head, .ad-head { position: relative; z-index: 1; transform-origin: 50% 0; padding-top: 8px; }
+.ce-kicker, .ad-kicker { margin-top: 18px; }
+.ce-title, .ad-title { margin: 8px 0 0; padding: 0; border: 0; font: 700 clamp(44px, 13vw, 64px)/.9 var(--num); letter-spacing: -.8px; color: var(--ink);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.ce-rename { display: inline-grid; place-items: center; width: 36px; height: 36px; margin-left: 8px; vertical-align: .12em; border: 0; border-radius: 50%; color: var(--muted); cursor: pointer;
+  background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 14px -9px rgba(8, 28, 16, .4); transition: transform .12s ease-out; }
+.ce-rename:active { transform: scale(.9); }
+.ce-rename .ic { width: 17px; height: 17px; }
+.ce-sub, .ad-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin: 10px 0 0; font-size: 16px; font-weight: 500; color: var(--muted); }
+.ce-head .info-body, .ad-head .info-body, .cl-hero .info-body { margin-top: 10px; }
+.cl-gap.ce-gap { height: clamp(210px, 33vh, 310px); }
+
+/* The facts: par, length, rating and slope, and the home course switch. */
+.ce-facts { padding: 15px 16px 6px; border-radius: 24px; }
+.cf-row { display: grid; grid-template-columns: .85fr 1.25fr 1fr .9fr; }
+.cf-cell { display: grid; gap: 7px; min-width: 0; padding-left: 12px; border-left: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.cf-cell:first-child { padding-left: 0; border-left: 0; }
+.cf-cell small, .ce-cap { font: 700 12px/1 var(--num); letter-spacing: 1.7px; text-transform: uppercase; color: var(--muted); }
+.cf-cell b { font: 700 34px/.86 var(--num); letter-spacing: -.4px; white-space: nowrap; }
+.cf-cell b.cf-none { color: color-mix(in srgb, var(--ink) 25%, transparent); }
+.cf-home { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 14px; padding: 11px 0 9px; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cf-star { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); transition: background-color .3s, color .3s, box-shadow .3s; }
+.cf-star .ic { width: 18px; height: 18px; stroke-width: 1.6; transition: fill .3s; }
+.cf-home.on .cf-star { background: linear-gradient(150deg, color-mix(in srgb, #fff 30%, var(--flag)), var(--flag)); color: var(--flag-ink); box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--flag) 80%, #000); }
+.cf-home.on .cf-star .ic { fill: currentColor; }
+.cf-txt { flex: 1; min-width: 0; }
+.cf-txt b { display: block; font: 700 19px/1.1 var(--num); }
+.cf-txt small { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.cf-sw { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 16%, transparent); transition: background-color .25s; }
+.cf-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .2), 0 1px 1px rgba(0, 0, 0, .12);
+  transition: transform .32s cubic-bezier(.3, 1.35, .5, 1); }
+.cf-home.on .cf-sw { background: var(--turf); }
+.cf-home.on .cf-sw::after { transform: translateX(20px); }
+.ce-warn { margin-top: 12px; padding: 13px 15px; border-radius: 20px; font-size: 15px; line-height: 1.4; color: var(--warn-ink); }
+.ce-warn b { display: block; margin-bottom: 3px; font: 700 18px/1.15 var(--num); }
+.ce-warn a { color: inherit; font-weight: 700; }
+.course-page .ce-h { margin: 30px 4px 10px; padding: 0; border: 0; font: 700 30px/1 var(--num); letter-spacing: -.2px; }
+.course-page .ce-h .info-btn { vertical-align: 6px; }
+
+/* Maps and data: a row each, with an icon, how it stands and its button; a running job fills its row. */
+.ce-tools { padding: 4px 0; border-radius: 22px; overflow: hidden; }
+.tl-row { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px 12px 13px; color: var(--ink); text-decoration: none; }
+.tl-row + .tl-row { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.tl-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; --tc: var(--turf); background: color-mix(in srgb, var(--tc) 14%, transparent); color: color-mix(in srgb, var(--tc) 85%, var(--ink)); }
+.tl-ic .ic { width: 21px; height: 21px; }
+.tl-ic.tl-heights { --tc: #a0662a; } .tl-ic.tl-share { --tc: var(--blue); } .tl-ic.tl-place { --tc: color-mix(in srgb, var(--flag) 70%, #b07a00); }
+:root[data-theme="dark"] .tl-ic { color: color-mix(in srgb, var(--tc) 70%, #fff); }
+:root[data-theme="dark"] .tl-ic.tl-heights { --tc: #e0a060; } :root[data-theme="dark"] .tl-ic.tl-place { --tc: var(--flag); }
+.tl-txt { display: grid; gap: 3px; min-width: 0; }
+.tl-txt b { font: 700 19px/1.1 var(--num); }
+.tl-txt small { font-size: 13px; line-height: 1.3; color: var(--muted); }
+.tl-go { min-height: 36px; padding: 0 15px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--turf) 13%, transparent); color: color-mix(in srgb, var(--turf) 85%, var(--ink));
+  font: 700 16px/1 var(--num); letter-spacing: .3px; cursor: pointer; transition: transform .12s ease-out, opacity .2s; }
+:root[data-theme="dark"] .tl-go { color: #7fc8ff; }
+.tl-go:active { transform: scale(.94); }
+.tl-go:disabled { opacity: .4; cursor: progress; }
+.tl-done { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--turf) 14%, transparent); color: var(--turf); }
+.tl-done .ic { width: 17px; height: 17px; stroke-width: 2.6; }
+:root[data-theme="dark"] .tl-done { color: #7fc8ff; }
+.tl-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; pointer-events: none; opacity: 0; transform-origin: 0 50%; transform: scaleX(var(--p, 0));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--turf) 50%, transparent), var(--turf)); transition: transform .45s cubic-bezier(.2, .8, .3, 1), opacity .3s; }
+.tl-row.busy .tl-bar { opacity: 1; }
+.tl-row.busy { background: linear-gradient(90deg, color-mix(in srgb, var(--turf) 9%, transparent) calc(var(--p, 0) * 100%), transparent calc(var(--p, 0) * 100%)); }
+.tl-row.busy.waiting .tl-bar { transform: none; background: linear-gradient(90deg, transparent, var(--turf), transparent) 0 0 / 40% 100% no-repeat; animation: tl-wait 1.2s ease-in-out infinite; }
+@keyframes tl-wait { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.tl-row.busy .tl-ic .ic { animation: tl-busy 1.6s ease-in-out infinite; }
+@keyframes tl-busy { 50% { transform: scale(.86); opacity: .6; } }
+.tl-link:active { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+
+/* Hole by hole: the tiles, then the cards. */
+.course-page .ce-holes { gap: 9px; }
+.fx .course-page .ht { border-radius: 16px; background: #2f5a37; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 12px 26px -14px rgba(0, 0, 0, .55), 0 2px 6px -2px rgba(0, 0, 0, .3); transition: transform .14s ease-out; }
+.fx .course-page .ht:active { transform: scale(.96); }
+:root[data-theme="dark"] .fx .course-page .ht { background: #1d3a2b; }
+.ce-cred { margin: 9px 4px 0; font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; }
+.ce-card { margin-top: 12px; padding: 14px 14px 14px; border-radius: 22px; }
+.ce-card:first-of-type { margin-top: 30px; }
+.ce-cap { margin: 2px 4px 11px; padding: 0; border: 0; }
+.ce-cap .info-btn { vertical-align: 0; }
+.ce-card > .info-body { margin: -2px 4px 10px; }
+.fx .course-page .seg, .fx .add-page .seg { padding: 3px; border: 0; border-radius: 15px; overflow: visible; background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent); }
+.fx .course-page .seg button, .fx .add-page .seg button { border-radius: 12px; color: var(--ink); }
+.fx .course-page .seg button + button, .fx .add-page .seg button + button { border-left: 0; }
+.fx .course-page .seg button.on, .fx .add-page .seg button.on { background: var(--sel); color: var(--on-sel); box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--sel) 80%, transparent); }
+.fx .course-page .seg .seg-pill, .fx .add-page .seg .seg-pill { border-radius: 12px; box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--sel) 80%, transparent); }
+.fx .course-page .seg.est button.on { background: color-mix(in srgb, var(--muted) 85%, transparent); color: var(--card); box-shadow: none; }
+.course-page .holes-count button, .add-page .holes-count button { min-height: 44px; font-size: 21px; }
+.ce-btn { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 48px; border: 0; border-radius: 16px; cursor: pointer;
+  background: color-mix(in srgb, var(--ink) 5%, transparent); color: color-mix(in srgb, var(--turf) 82%, var(--ink)); font: 700 18px/1 var(--num); letter-spacing: .3px; transition: transform .12s ease-out; }
+:root[data-theme="dark"] .ce-btn { color: #7fc8ff; }
+.ce-btn:active { transform: scale(.97); }
+.ce-btn .ic { width: 18px; height: 18px; }
+.ce-note { margin: 10px 4px 0; font-size: 14px; color: var(--muted); }
+.ce-card .rating-row { margin-top: 0; }
+.fx .course-page :is(.rating-row input, .si-input) { border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--card) 70%, transparent); transition: border-color .2s, box-shadow .25s; }
+.fx .course-page :is(.rating-row input, .si-input):focus { outline: none; border-color: var(--turf); box-shadow: 0 0 0 3px color-mix(in srgb, var(--turf) 22%, transparent); }
+.ce-table { padding-bottom: 6px; }
+.ce-table .par-table { margin-top: 0; }
+.fx .course-page .par-table :is(th, td) { border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); padding: 6px 4px; }
+.fx .course-page .par-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.fx .course-page .par-table thead th { font: 700 12px/1 var(--num); letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); padding-bottom: 9px; }
+.fx .course-page .par-table tbody th { font: 700 23px/1 var(--num); width: 40px; }
+.fx .course-page .par-table .seg.tiny button { min-height: 38px; font-size: 19px; }
+.fx .course-page .green-state { padding: 7px 10px; border-radius: 11px; font-size: 14px; }
+.ce-delete { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 22px; border: 0; border-radius: 18px; color: var(--red);
+  font: 700 18px/1 var(--num); letter-spacing: .3px; cursor: pointer; transition: transform .12s ease-out; }
+.ce-delete:active { transform: scale(.97); }
+.ce-delete .ic { width: 18px; height: 18px; }
+dialog.ce-sheet #rnName { width: 100%; min-height: 54px; margin-top: 14px; padding: 0 14px; border-radius: 16px; font: 700 24px/1.1 var(--num); color: var(--ink);
+  background: color-mix(in srgb, var(--card) 75%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
+dialog.ce-sheet #rnName:focus { outline: none; border-color: var(--turf); box-shadow: 0 0 0 3px color-mix(in srgb, var(--turf) 22%, transparent); }
+
+/* ---- Add it yourself ---- */
+.add-page { position: relative; padding-top: calc(6px + var(--safe-t)); }
+.cl-gap.ad-gap { height: clamp(230px, 31vh, 270px); }
+.ad-card { padding: 14px 14px 14px; border-radius: 22px; }
+.ad-field { display: grid; gap: 7px; }
+.ad-field span, .ad-label { font: 700 12px/1 var(--num); letter-spacing: 1.7px; text-transform: uppercase; color: var(--muted); margin: 2px 4px 0; }
+.ad-field input { width: 100%; min-height: 52px; padding: 0 14px; border-radius: 16px; font: 700 22px/1.1 var(--num); color: var(--ink);
+  background: color-mix(in srgb, var(--card) 72%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); transition: border-color .2s, box-shadow .25s; }
+.ad-field input:focus { outline: none; border-color: var(--turf); box-shadow: 0 0 0 3px color-mix(in srgb, var(--turf) 22%, transparent); }
+.ad-label { margin: 16px 4px 8px; }
+.ad-map { margin-top: 12px; padding: 6px; border-radius: 24px; }
+.ad-mapwrap { height: clamp(250px, 42vh, 400px); min-height: 0; border-radius: 19px; overflow: hidden; isolation: isolate; }
+.ad-hint { margin: 9px 10px 4px; font-size: 14px; line-height: 1.35; color: var(--muted); }
+.ad-actions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 9px; margin-top: 12px; }
+.ad-actions button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border: 0; border-radius: 18px; font: 700 19px/1 var(--num); letter-spacing: .3px; cursor: pointer; transition: transform .12s ease-out; }
+.ad-actions button:active { transform: scale(.96); }
+.ad-actions button:disabled { opacity: .5; }
+.ad-actions .ic { width: 18px; height: 18px; }
+.ad-here { color: var(--ink); }
+.ad-add { background: var(--turf); color: var(--on-turf); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 12px 24px -12px color-mix(in srgb, var(--turf) 90%, transparent); }
+
+/* Cross hairs: a ring with a gap round a dot, ticks out to the sides, and a ring that answers a drop. */
+.xh { position: absolute; z-index: 450; width: 64px; height: 64px; margin: -32px 0 0 -32px; pointer-events: none; }
+.xh::before { content: ''; position: absolute; inset: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(0, 0, 0, .35); }
+.xh::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(#fff, #fff) 50% 0 / 2px 13px no-repeat, linear-gradient(#fff, #fff) 50% 100% / 2px 13px no-repeat,
+    linear-gradient(#fff, #fff) 0 50% / 13px 2px no-repeat, linear-gradient(#fff, #fff) 100% 50% / 13px 2px no-repeat;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)); }
+.xh i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--flag); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55); }
+.xh i::after { content: ''; position: absolute; inset: -26px; border-radius: 50%; border: 2px solid var(--flag); opacity: 0; }
+.xh.ping i::after { animation: xh-ping .7s cubic-bezier(.2, .8, .3, 1); }
+@keyframes xh-ping { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.4); } }
+.ad-cross { left: 50%; top: 50%; }
+
+/* ---- the map editor: the map full screen under a glass header and a glass tray ---- */
+.map-editor.mx { display: block; position: relative; min-height: 100dvh; background: #2b3a2f; --mx-top: calc(var(--safe-t) + 68px); --mx-bot: 300px;
+  --hx-card: color-mix(in srgb, var(--card) 74%, transparent); --hx-edge: color-mix(in srgb, var(--card) 50%, transparent); --hx-hi: rgba(255, 255, 255, .6);
+  --hx-shadow: 0 8px 18px -14px rgba(8, 24, 14, .55); }
+:root[data-theme="dark"] .map-editor.mx { --hx-card: color-mix(in srgb, var(--card) 70%, transparent); --hx-edge: rgba(255, 255, 255, .07); --hx-hi: rgba(255, 255, 255, .07); --hx-shadow: 0 8px 18px -12px rgba(0, 0, 0, .7); }
+.mx .mx-map { position: fixed; inset: 0; height: auto; min-height: 0; z-index: 0; }
+.mx .hole-head { position: fixed; z-index: 910; left: 0; right: 0; top: 0; max-width: 640px; margin: 0 auto; display: block; padding: calc(2px + var(--safe-t)) 2px 2px; color: var(--bar-ink);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bar) 94%, transparent), color-mix(in srgb, var(--bar) 82%, transparent));
+  -webkit-backdrop-filter: blur(24px) saturate(140%); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .09), 0 14px 30px -18px rgba(0, 0, 0, .6);
+  border-radius: 0 0 22px 22px; }
+.mx .hh-row { display: flex; align-items: center; gap: 2px; min-height: 64px; }
+.mx .nav-btn { width: 50px; height: 50px; border-radius: 50%; }
+.mx .nav-btn:active { background: rgba(255, 255, 255, .12); }
+.mx .hole-no { color: var(--bar-accent); }
+.mx .hole-meta span { font-size: 19px; }
+.mx-cross { left: 50%; top: calc(var(--mx-top) + (100% - var(--mx-top) - var(--mx-bot)) / 2); }
+.mx .mx-len { top: calc(var(--mx-top) + 10px); left: 10px; right: auto; }
+.mx .yd { padding: 7px 13px 8px; border-radius: 16px; border: 1px solid var(--hx-edge); background: color-mix(in srgb, var(--card) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 12px 26px -12px rgba(0, 0, 0, .6); }
+.mx .yd span { font: 700 44px/.9 var(--num); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.mx .yd i { margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+.mx .yd-note { border-radius: 16px; border: 1px solid var(--hx-edge); background: color-mix(in srgb, var(--card) 84%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 12px 26px -12px rgba(0, 0, 0, .6); }
+.mx .leaflet-top { top: var(--mx-top); }
+.mx .leaflet-bottom { bottom: var(--mx-bot); }
+.mx-tray { position: fixed; z-index: 905; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; padding: 12px 12px calc(12px + var(--safe-b));
+  border-radius: 28px 28px 0 0; background: color-mix(in srgb, var(--paper) 86%, transparent); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--hx-hi), 0 -16px 34px -20px rgba(0, 0, 0, .6); animation: hx-up .45s cubic-bezier(.2, .8, .25, 1) both; }
+.mx-hint { margin: 0 6px 10px; font-size: 14px; line-height: 1.3; color: var(--muted); }
+.mx-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mx-drop { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--hx-edge); background: var(--hx-card); color: var(--ink);
+  box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); font: 700 18px/1.05 var(--num); letter-spacing: .2px; text-align: left; cursor: pointer; transition: transform .12s ease-out; }
+.mx-drop:active { transform: scale(.96); }
+.mx-drop.main { background: var(--turf); border-color: transparent; color: var(--on-turf); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 12px 22px -12px color-mix(in srgb, var(--turf) 90%, transparent); }
+.mx-ic { flex: none; position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 700 14px/1 var(--num); font-style: normal; }
+/* The same marks the map draws: the green with its flag, the tee block, the edge dots. */
+.mx-ic.green { width: 22px; height: 22px; margin: 4px 1px 0; background: #7fd17f; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, .35); }
+.mx-ic.green::before { content: ''; position: absolute; left: 10px; bottom: 11px; width: 2px; height: 16px; border-radius: 1px; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, .45); }
+.mx-ic.green::after { content: ''; position: absolute; left: 12px; bottom: 20px; border-left: 10px solid var(--flag); border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .35)); }
+.mx-ic.tee { border-radius: 7px; background: #fff; color: #123d25; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent), 0 2px 6px rgba(0, 0, 0, .25); }
+.mx-ic.edge { width: 14px; height: 14px; margin: 5px; background: #fff; box-shadow: 0 0 0 2.5px var(--turf), 0 2px 5px rgba(0, 0, 0, .3); }
+.mx-more { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin-top: 8px; }
+.mx-more button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink); font: 600 14px/1.15 var(--body); cursor: pointer; transition: transform .12s ease-out; }
+.mx-more button:active { transform: scale(.96); }
+.mx-more button:disabled { opacity: .5; }
+.mx-more .ic { flex: none; width: 16px; height: 16px; }
+.mx-more .mx-two { display: grid; text-align: left; line-height: 1.1; }
+.mx-more .mx-two small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.mx-more .danger { color: var(--red); }
+.mx-done { display: grid; place-items: center; min-height: 52px; margin-top: 10px; border-radius: 18px; background: color-mix(in srgb, var(--bar) 92%, transparent); color: var(--bar-ink);
+  font: 700 20px/1 var(--num); letter-spacing: .3px; text-decoration: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 10px 22px -12px rgba(0, 0, 0, .6); }
+.mx-done:active { transform: scale(.98); }
+.mx .map-off { bottom: var(--mx-bot); }
+
+/* ---- glass, as on the other pages ---- */
+.fx :is(.courses-page, .course-page, .add-page) :is(.course-card, .cl-add, .find-card, .find-hit, .find-gca, .find-own, .ce-facts, .ce-tools, .ce-card, .ce-delete, .ad-card, .ad-map, .ad-here) {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow);
+}
+.fx :is(.courses-page, .course-page, .add-page) :is(.cl-add, .find-gca, .ce-delete, .ad-here) { box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); }
+.fx .courses-page :is(.course-card, .find-hit, .find-own):active { background: linear-gradient(155deg, color-mix(in srgb, var(--card) 88%, transparent), color-mix(in srgb, var(--card) 72%, transparent)); }
+/* A warning is glass with a warm tint. */
+.fx .course-page .ce-warn { background: linear-gradient(155deg, color-mix(in srgb, var(--warn-bg) 86%, transparent), color-mix(in srgb, var(--warn-bg) 64%, transparent));
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); box-shadow: inset 0 1px 0 var(--gl-hi), var(--gl-shadow); }
+.fx .course-page .tl-row.busy { background-color: transparent; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .fx :is(.courses-page, .course-page, .add-page) :is(.course-card, .cl-add, .find-card, .find-hit, .find-gca, .find-own, .ce-facts, .ce-tools, .ce-card, .ce-delete, .ad-card, .ad-map, .ad-here, .ce-rename),
+  .fx .course-page .ce-warn { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fx .course-page .ce-warn { background: var(--warn-bg); }
+  .mx .hole-head { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mx-tray { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mx :is(.yd, .yd-note) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mx-drop:not(.main) { background: var(--card); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mx-tray, .find-hit.adding .fh-add::after, .tl-row.busy .tl-ic .ic, .tl-row.busy.waiting .tl-bar, .xh.ping i::after { animation: none; }
+  .cf-sw::after, .tl-bar { transition: none; }
 }

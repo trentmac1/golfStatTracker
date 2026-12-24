@@ -317,7 +317,7 @@ body[data-view="full"] .tabbar { display: none; }
 .crosshair::before { left: 21px; top: 0; width: 2px; height: 44px; }
 .crosshair::after { top: 21px; left: 0; height: 2px; width: 44px; }
 
-.actions { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 12px 12px 4px; }
+.actions { display: grid; grid-template-columns: 1fr; gap: 10px; padding: 12px 12px 4px; }
 .btn.mark {
   min-height: 84px; flex-direction: column; gap: 2px; background: var(--flag); color: var(--flag-ink);
   border-radius: 18px; box-shadow: 0 3px 0 color-mix(in srgb, var(--flag) 70%, #000);
@@ -326,7 +326,6 @@ body[data-view="full"] .tabbar { display: none; }
 .btn.mark small { font-weight: 600; opacity: .8; }
 .btn.mark.busy { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { filter: brightness(.9); } }
-.btn.on-green { min-height: 84px; border-radius: 18px; background: var(--turf); color: var(--on-turf); font: 700 24px/1 var(--num); padding: 0 18px; }
 
 .shot-list { list-style: none; margin: 0; padding: 6px 12px 0; display: grid; gap: 6px; }
 .shot-row {
@@ -2523,21 +2522,17 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 -16px 34px -20px rgba(0, 0, 0, .6); }
 .hx .mark-tools .btn.ghost { background: var(--hx-card); border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); }
 
-/* Mark ball and On green: lit from above; a fill sweeps across as GPS readings come in. */
+/* Mark ball: lit from above; a fill sweeps across as GPS readings come in. */
 .hx .actions { padding: 4px 12px 4px; gap: 10px; }
-.hx .btn.mark, .hx .btn.on-green { position: relative; overflow: hidden; isolation: isolate; border-radius: 22px; }
+.hx .btn.mark { position: relative; overflow: hidden; isolation: isolate; border-radius: 22px; }
 .hx .btn.mark { background: linear-gradient(180deg, color-mix(in srgb, #fff 18%, var(--flag)), var(--flag) 58%, color-mix(in srgb, #000 5%, var(--flag)));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 3px 0 color-mix(in srgb, var(--flag) 70%, #000), 0 14px 24px -14px color-mix(in srgb, var(--flag) 70%, #000); }
-.hx .btn.on-green { background: linear-gradient(180deg, color-mix(in srgb, #fff 12%, var(--turf)), var(--turf) 62%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 3px 0 color-mix(in srgb, var(--turf) 70%, #000), 0 14px 24px -14px color-mix(in srgb, var(--turf) 85%, #000); }
 .hx .btn.mark.busy { animation: none; }
 .hx .mk-fill { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0;
   transform-origin: 0 50%; transform: scaleX(var(--prog, 0)); background: linear-gradient(90deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .46)); transition: opacity .3s; }
 .hx .btn.prog .mk-fill { opacity: 1; }
 .hx .mk-done { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
   background: var(--flag-ink); color: var(--flag); opacity: 0; transform: scale(.2) rotate(-30deg); transition: opacity .2s, transform .5s cubic-bezier(.3, 1.6, .5, 1); }
-.hx .btn.on-green .mk-done { right: 8px; top: 8px; width: 24px; height: 24px; background: var(--on-turf); color: var(--turf); }
-.hx .btn.on-green .mk-done svg { width: 17px; height: 17px; }
 .hx .btn.done .mk-done { opacity: 1; transform: none; }
 .hx .btn.prog:disabled { opacity: 1; }
 

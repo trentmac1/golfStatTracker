@@ -52,7 +52,7 @@ export function rollHoleNumber(box, roundId, n, label, dir) {
   a.finished.then(() => old.remove(), () => old.remove());
 }
 
-// Mark ball and On green: a lighter fill sweeps across the button as GPS
+// Mark ball: a lighter fill sweeps across the button as GPS
 // readings come in (k of want), creeping on with time so it never looks
 // stuck; on success it fills and a tick pops in. Returns { fix(k), end(ok) }.
 export function progress(btn, { want = 4, maxMs = 6000 } = {}) {

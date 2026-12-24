@@ -12,7 +12,7 @@ export const LIES = [
 // Ashgrove Golf Club, 863 Waterworks Rd, The Gap. Pars from the published
 // scorecard (par 68). Check them against the card in the pro shop; they can be
 // edited under Courses. Green and tee positions are left empty: set them on the
-// map from home, or tap "On green" during a round.
+// map from home, or with Mark green on the hole map during a round.
 export const ASHGROVE = {
   name: 'Ashgrove Golf Club',
   centre: { lat: -27.4433, lon: 152.9615 },

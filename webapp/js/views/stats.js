@@ -353,7 +353,7 @@ export async function statsView(root) {
       <div class="miss-grid tappable" data-metric="approach" role="img" aria-label="Where approach shots finished: ${hits} on the green, ${misses} missed${topMiss ? `, most often ${topMiss[0]}` : ''}">${missGrid}
         <p class="mp-key"><span><i class="mp-dot-k hit"></i>On the green ${hits} · ${Math.round((100 * hits) / approaches)}%</span><span><i class="mp-dot-k miss"></i>Missed ${misses}</span>${spots.some((sp) => missPoint(sp).far) ? '<span><i class="mp-dot-k far"></i>Further out</span>' : ''}<span>↑ Line of play</span></p></div>
       <p class="miss-note">${topMiss ? `Most common miss: <b>${cap(topMiss[0])}</b>, ${topMiss[1]} of ${approaches} approaches.` : 'Every approach found the green.'}</p>`
-        : '<p class="empty">No approaches recorded yet. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>'}
+        : '<p class="empty">No approaches recorded yet. Where each one finished comes from the next shot you mark, or the first putt you place in <b>Putts on the green</b>.</p>'}
       </section>
 
       <section class="grp" data-grp="short">
@@ -540,7 +540,7 @@ export function approachBody(items, range) {
     const c = chartBlock(metric, items);
     return c ? `<h3 class="trend-h">${esc(metric.label)}</h3>${c}` : '';
   }).join('');
-  if (!charts) return `${head}<p class="empty">None of these rounds have approaches recorded. Tap <b>On green</b> on each green so the app knows where approaches finished.</p>`;
+  if (!charts) return `${head}<p class="empty">None of these rounds have approaches recorded. Where each one finished comes from the next shot you mark, or the first putt you place in <b>Putts on the green</b>.</p>`;
   const pc = (v) => `${Math.round(v)}%`;
   const rows = [...items.keys()].reverse().map((i) => {
     const a = approachSplit(items[i].r);

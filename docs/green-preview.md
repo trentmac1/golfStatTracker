@@ -14,7 +14,7 @@ Courses → Add a course searches OpenStreetMap by name (Nominatim) or lists cou
 
 When the map has gaps:
 - **Pars** missing from hole lines are estimated from the line's length (tee to green centre): under 225 m par 3, under 400 m par 4, otherwise par 5. On Pine Rivers and Ashgrove this gets all 36 holes right. Estimated pars are marked "est." until you confirm or change them by tapping the right par on the course screen.
-- **Greens** without outlines are placed at the end of the hole line (approximate), and replaced when you tap On green or place them on the map.
+- **Greens** without outlines are placed at the end of the hole line (approximate), and replaced when you drag the flag on the hole map or place them on the course's map.
 - **Scorecard lookup (GolfCourseAPI):** with your own key (Backup & settings, kept on the phone and out of backups), a course's screen can fill pars, hole lengths, rating and slope per tee. Checked Oct 2026: Pine Rivers, Ashgrove, Keperra, Wantima, Nudgee and Brookwater have full cards; North Pine isn't listed; none include stroke indexes. Its terms allow caching for use in your own app but not republishing, so the data stays on the phone. A lookup takes two requests (search, then the full card); free keys allow 35 a day.
 - **OpenGolfAPI** (open, ODbL) only covers the US so far.
 

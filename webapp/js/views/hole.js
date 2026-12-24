@@ -1,4 +1,4 @@
-// Hole view: map, Mark ball, On green, shot list and the hole's stats.
+// Hole view: map, Mark ball, shot list and the hole's stats.
 import * as db from '../db.js';
 import * as gps from '../gps.js';
 import { distance, bearing } from '../geo.js';
@@ -109,7 +109,6 @@ export async function holeView(root, { roundId, hole }) {
       <i class="sheet-grip" aria-hidden="true"></i>
       <div class="actions">
         <button class="btn mark" data-a="mark"><i class="mk-fill" aria-hidden="true"></i><span class="mark-label">Mark ball</span><small id="markSub">${round.tracker ? 'For a chip, or a shot the tracker missed' : 'Stand at your ball before you hit'}</small><i class="mk-done" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></i></button>
-        <button class="btn on-green" data-a="ongreen"><i class="mk-fill" aria-hidden="true"></i><span class="og-label">On green</span><i class="mk-done" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></i></button>
       </div>
       <ol class="shot-list" id="shots"></ol>
       <div class="hole-stats" id="hstats"></div>
@@ -632,7 +631,7 @@ export async function holeView(root, { roundId, hole }) {
     const h = ch();
     const note = (html) => { el.dataset.k = 'note'; el.innerHTML = `<div class="yd-note">${html}</div>`; };
     if (!h.green) {
-      note(`No green for this hole yet. ${map ? `Tap <b>Mark ${ch().tee ? 'green' : 'tee & green'}</b> on the map, or` : 'Tap'} <b>On green</b> when you reach it.`);
+      note(`No green for this hole yet. ${map ? `Tap <b>Mark ${ch().tee ? 'green' : 'tee & green'}</b> on the map to set it.` : 'Place it on the course\'s map under Courses.'}`);
       drawHeaderYardage();
       return;
     }
@@ -729,7 +728,7 @@ export async function holeView(root, { roundId, hole }) {
         <span class="shot-dist">${s.dist ? `${Math.round(s.dist)} m` : '–'}${s.endKind === 'green-centre' ? '<sup>*</sup>' : ''}</span>
         <span class="shot-res ${s.onGreen && s.approach ? 'good' : ''}">${s.endLie ? `<em class="lie lie-${s.endLie}">${LIE_LABEL[s.endLie]}</em> ` : ''}${esc(s.result || '')}${s.penalty ? ' <em class="pen">Penalty</em>' : ''}${s.mishit ? ' <em>Mishit</em>' : ''}</span>
       </button></li>`).join('') +
-      (d.shots.some((s) => s.endKind === 'green-centre') ? `<li class="shot-foot">* to green centre. Tap <b>On green</b> to measure to your ball.</li>` : '') + maybeRow;
+      (d.shots.some((s) => s.endKind === 'green-centre') ? '<li class="shot-foot">* to green centre.</li>' : '') + maybeRow;
     if (before != null && d.shots.length > before) riseIn([...el.querySelectorAll('.shot-row')].slice(before));
   }
 
@@ -944,35 +943,6 @@ export async function holeView(root, { roundId, hole }) {
     }
   }
 
-  async function onGreen() {
-    const btn = $('[data-a="ongreen"]', root);
-    const label = $('.og-label', btn);
-    btn.disabled = true;
-    label.textContent = 'Locating…';
-    const bar = progress(btn, { want: 4, maxMs: 5000 });
-    let found = false;
-    try {
-      const pos = await gps.sample({ maxMs: 5000, onProgress: (k) => bar.fix(k) });
-      found = true;
-      hs().greenPos = { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy };
-      const h = ch();
-      if (!h.green) {
-        h.green = { lat: pos.lat, lon: pos.lon, estimated: true };
-        markEdited(h, 'green');
-        await db.put('courses', course);
-        toast('Ball on green. Green saved for this course; drag the flag to its centre.');
-      } else toast('Ball on green');
-      vibrate();
-      await save();
-    } catch (e) {
-      toast(e.message, 'warn');
-    } finally {
-      bar.end(found);
-      btn.disabled = false;
-      label.textContent = 'On green';
-    }
-  }
-
   function openShot(id) {
     const d = derived();
     const s = d.shots.find((x) => x.id === id);
@@ -1125,7 +1095,6 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'markdone') { stopMarking(); return; }
     if (a === 'mk') { await placeMark(b.dataset.p, b.dataset.at); return; }
     if (a === 'mark') markBall();
-    else if (a === 'ongreen') onGreen();
     else if (a === 'prev') go(-1);
     else if (a === 'next') go(1);
     else if (a === 'shot') openShot(b.dataset.id);
@@ -1177,7 +1146,7 @@ export async function holeView(root, { roundId, hole }) {
     }
   });
 
-  // Full-screen map: the map fills the screen above Mark ball / On green.
+  // Full-screen map: the map fills the screen above Mark ball.
   // CSS only, because iPhone Safari has no Fullscreen API for page elements.
   function setFull(on) {
     root.querySelector('.hole').classList.toggle('map-full', on);

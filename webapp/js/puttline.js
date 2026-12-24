@@ -4,7 +4,7 @@
 // Saved on the round per hole as holes[n].puttLine:
 //   { pin: {lat, lon} | null, pinSource?, putts: [{ lat, lon, source, id? }], edited }
 // - source: 'tracker' (felt by the beta), 'player' (placed or moved by the
-//   player, or the ball marked with On green), 'estimate' (worked out: the
+//   player, or the ball marked with On green before 0.24.0), 'estimate' (worked out: the
 //   holing tap-in the pocket can't feel, a putt added with the count, or
 //   the extra putts spread towards the pin). An estimate can have no
 //   position (lat/lon null): it's drawn near the pin.

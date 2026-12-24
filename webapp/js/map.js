@@ -18,6 +18,14 @@ export const canRotate = () => !!window.L?.Map?.prototype?.setBearing;
 // metre, close to the hole map's usual zoom.
 const FOREST = [[3, 4, 3.2], [11, 2, 3.8], [19, 5, 3], [6, 11, 3.6], [15, 10, 3.3], [22, 13, 3.7], [2, 18, 3.4], [10, 19, 3],
   [18, 20, 3.9], [7, 25, 2.8], [14, 27, 3.5], [23, 24, 3.1], [26, 4, 2.9], [25, 30, 3.3], [1, 29, 3.6]];
+// Treetops that run over the patch's edge come back in at the other side, so
+// the repeat has no seams (as views/holeart.js wrapTrees, kept here so the map
+// doesn't load the drawings).
+const wrapTrees = (list, w, h) => list.flatMap(([x, y, r]) => {
+  const xs = [0, ...(x - r < 0 ? [w] : []), ...(x + r * 1.35 > w ? [-w] : [])];
+  const ys = [0, ...(y - r < 0 ? [h] : []), ...(y + r * 1.35 > h ? [-h] : [])];
+  return xs.flatMap((dx) => ys.map((dy) => [x + dx, y + dy, r]));
+});
 function ensureTreeDefs() {
   if (typeof document === 'undefined' || document.getElementById('hmForest')) return;
   const k = 1.6;
@@ -28,7 +36,7 @@ function ensureTreeDefs() {
   svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.setAttribute('aria-hidden', 'true');
   svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
   svg.innerHTML = `<defs>
-    <pattern id="hmForest" patternUnits="userSpaceOnUse" width="${28 * k}" height="${32 * k}"><rect width="${28 * k}" height="${32 * k}" fill="#1c4424"/>${FOREST.map(([x, y, r]) => crown(x, y, r)).join('')}</pattern>
+    <pattern id="hmForest" patternUnits="userSpaceOnUse" width="${28 * k}" height="${32 * k}"><rect width="${28 * k}" height="${32 * k}" fill="#1c4424"/>${wrapTrees(FOREST, 28, 32).map(([x, y, r]) => crown(x, y, r)).join('')}</pattern>
     <radialGradient id="hmCrown" cx=".38" cy=".38" r=".7"><stop offset="0" stop-color="#6ea562"/><stop offset=".45" stop-color="#386f37"/><stop offset="1" stop-color="#1c4424"/></radialGradient>
   </defs>`;
   document.body.appendChild(svg);

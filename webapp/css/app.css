@@ -723,6 +723,8 @@ button.sg-row { background: transparent; border: 0; padding: 2px 0; border-radiu
 .ht-green { fill: #7fd17f; fill-opacity: .55; stroke: #fff; stroke-width: 1.5; }
 .ht-wood { fill: #1c4424; stroke: none; }
 .ht-wood-edge { fill: none; stroke: #14321b; stroke-width: 1; }
+/* Under the fill (treeLayer's union): only its outer half shows. */
+.ht-wood-edge.ht-edge-under { stroke-width: 2; }
 .tt-shadow { fill: #132e19; fill-opacity: .55; }
 .tt-crown { fill: #386f37; }
 .tt-light { fill: #5a9150; fill-opacity: .8; }
@@ -747,20 +749,7 @@ button.sg-row { background: transparent; border: 0; padding: 2px 0; border-radiu
 .ht-score { position: absolute; right: 6px; top: 6px; background: var(--card); font: 700 15px/1 var(--num); width: 26px; height: 26px; color: var(--ink); }
 .ht-score.birdie, .ht-score.eagle { color: var(--red); }
 .ht-score.bogey, .ht-score.double { color: var(--blue); }
-.review { display: flex; flex-direction: column; min-height: 100dvh; }
-.review .nav-btn[aria-disabled="true"] { opacity: .25; pointer-events: none; }
-.review-map { height: 52dvh; }
-.back-chip {
-  position: absolute; z-index: 450; left: 10px; top: 10px; display: inline-flex; align-items: center;
-  min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--card); color: var(--ink);
-  font: 700 18px/1 var(--num); text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.25);
-}
-.back-chip.second { left: 104px; }
-.review-body { padding: 0 0 12px; }
-.review-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 12px; }
-.review-stats span { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px; text-align: center; font-size: 12px; color: var(--muted); font-weight: 600; }
-.review-stats b { display: block; font: 700 22px/1.1 var(--num); color: var(--ink); }
-.shot-row.static { cursor: default; }
+/* The hole review (one hole of a round) is styled with its scenes, at the end (0.27.0). */
 
 /* ---------- course card entry ---------- */
 .quick-card { margin: 14px 0 6px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
@@ -3723,4 +3712,283 @@ dialog.ce-sheet #rnName:focus { outline: none; border-color: var(--turf); box-sh
 }
 @media (prefers-reduced-motion: reduce) {
   .fc, .club-s, .fl-stamp, .gauge-arc, .ring-arc, .dev-level { transition: none; }
+}
+
+/* ---------- the hole review: the hole as a model, the shots replayed, glass (0.27.0) ---------- */
+/* One hole of a round (js/views/review.js). Behind the page the hole is drawn
+   from its map, tilted back like a model on a table, with the shots flying up
+   it as the page opens; scrolling on dives onto the green for the putts
+   (js/views/reviewart.js; motion in js/reviewfx.js). Ground lines that should
+   stay the same width at any scale don't scale with the drawing. */
+.rvs {
+  --rw-rough: #86ad66; --rw-band: rgba(255, 255, 255, .07); --rw-fw: #9fd172; --rw-stripe: rgba(255, 255, 255, .14); --rw-tee: #a8d97f;
+  --rw-green-1: #b9ee8d; --rw-green-2: #86c95e; --rw-fringe: #78b653; --rw-mown: rgba(255, 255, 255, .13); --rw-gedge: rgba(255, 255, 255, .9); --rw-green-o: #9ed474;
+  --rw-water: #62a8d8; --rw-water-edge: rgba(255, 255, 255, .55); --rw-sand: #f2e5bc; --rw-sand-lip: #cdb57a;
+  --rw-wood: #4f8a45; --rw-wood-edge: #3e7238; --rw-crown: #5d9b4d; --rw-crown-hi: #80bb65; --rw-tsh: rgba(28, 58, 24, .42);
+  --rw-relief: .5; --rw-ct: rgba(18, 60, 30, .15); --rw-ct-ix: rgba(18, 60, 30, .26);
+  --rw-arc: #fff; --rw-glow: color-mix(in srgb, var(--flag) 75%, #fff); --rw-arc-u: rgba(10, 40, 20, .26); --rw-trk: rgba(10, 40, 20, .2); --rw-roll: rgba(255, 255, 255, .8);
+  --rw-dot: #fff; --rw-tag: rgba(255, 255, 255, .9); --rw-tag-edge: rgba(14, 33, 22, .14); --rw-tag-ink: #0e2116; --rw-cup-tag: var(--flag); --rw-cup-ink: var(--flag-ink);
+  --rw-bsh: rgba(14, 40, 20, .5); --rw-pole: #f6f6f1; --rw-cup: #18251b; --rw-ring: #fff; --rw-putt: #fff;
+  --rw-mark-1: #ff8f80; --rw-mark-2: #b3301c;
+  --l-fw: #1d6b3b; --l-gr: #0d8a3f; --l-ro: #6d7a28; --l-bk: #b0862a; --l-wa: #1f6fb8; --l-un: #5d6b61;
+}
+:root[data-theme="dark"] .rvs {
+  --rw-rough: #17261f; --rw-band: rgba(255, 255, 255, .022); --rw-fw: #234634; --rw-stripe: rgba(255, 255, 255, .05); --rw-tee: #29513c;
+  --rw-green-1: #43966a; --rw-green-2: #2b6a47; --rw-fringe: #24533a; --rw-mown: rgba(255, 255, 255, .06); --rw-gedge: rgba(190, 235, 210, .55); --rw-green-o: #2f6447;
+  --rw-water: #1d3f66; --rw-water-edge: rgba(120, 170, 230, .45); --rw-sand: #6e6852; --rw-sand-lip: #8c8466;
+  --rw-wood: #0f1d17; --rw-wood-edge: #0b1611; --rw-crown: #16301f; --rw-crown-hi: #21452e; --rw-tsh: rgba(0, 0, 0, .45);
+  --rw-relief: .75; --rw-ct: rgba(140, 170, 220, .1); --rw-ct-ix: rgba(140, 170, 220, .18);
+  --rw-arc: #eef3ff; --rw-glow: #5ac8fa; --rw-arc-u: rgba(0, 0, 0, .5); --rw-trk: rgba(0, 0, 0, .42); --rw-roll: rgba(220, 235, 255, .62);
+  --rw-dot: #eef3ff; --rw-tag: rgba(29, 32, 39, .88); --rw-tag-edge: rgba(255, 255, 255, .12); --rw-tag-ink: #eef1f6; --rw-cup-tag: #5ac8fa; --rw-cup-ink: #04131c;
+  --rw-bsh: rgba(0, 0, 0, .62); --rw-pole: #dfe6f2; --rw-cup: #05080c; --rw-ring: #bfe6ff; --rw-putt: #eef3ff;
+  --rw-mark-1: #9fdcff; --rw-mark-2: #2f7fd0;
+  --l-fw: #4cd97b; --l-gr: #6ff0a0; --l-ro: #c4cf6a; --l-bk: #e3c37a; --l-wa: #6cb4ff; --l-un: #a1aab7;
+}
+/* The scenes have no backing of their own: the green's comes in over the
+   hole's during the dive, and the haze and the vignette over both stay put. */
+.rvs { background: none; }
+.rvs.on .rw-ground { will-change: transform; }
+.rw-sky { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, var(--paper) 0%, color-mix(in srgb, var(--paper) 78%, transparent) 9%, color-mix(in srgb, var(--paper) 36%, transparent) 21%, color-mix(in srgb, var(--paper) 0%, transparent) 35%),
+    radial-gradient(130% 90% at 50% 46%, transparent 55%, color-mix(in srgb, var(--ink) 9%, transparent)); }
+/* The ground (hole metres, scaled by the drawing). */
+.rw-rough { fill: var(--rw-rough); }
+.rw-band { fill: var(--rw-band); }
+.rw-stripe { fill: var(--rw-stripe); }
+.rw-fw { fill: var(--rw-fw); }
+.rw-fw.est { fill-opacity: .7; }
+.rw-tee { fill: var(--rw-tee); }
+.rw-water { fill: var(--rw-water); stroke: var(--rw-water-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rw-sand { fill: var(--rw-sand); stroke: var(--rw-sand-lip); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rw-green2 { fill: var(--rw-green-o); }
+.rw-fringe { fill: var(--rw-fringe); stroke: var(--rw-fringe); stroke-width: 3.6; stroke-linejoin: round; }
+.rw-mown { fill: var(--rw-mown); }
+.rw-gedge { fill: none; stroke: var(--rw-gedge); stroke-width: .9; vector-effect: non-scaling-stroke; }
+.rvs .ht-wood { fill: var(--rw-wood); }
+.rvs .ht-wood-edge { fill: none; stroke: var(--rw-wood-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rvs .ht-wood-edge.ht-edge-under { stroke-width: 2; }
+.rvs .tt-shadow { fill: var(--rw-tsh); fill-opacity: 1; }
+.rvs .tt-crown { fill: var(--rw-crown); }
+.rvs .tt-light { fill: var(--rw-crown-hi); fill-opacity: .85; }
+.rw-relief { opacity: var(--rw-relief); }
+.rw-ct path { fill: none; stroke: var(--rw-ct); stroke-width: .7; stroke-linejoin: round; }
+.rw-ct.ix path { stroke: var(--rw-ct-ix); stroke-width: 1.1; }
+/* What stands up off it (board units). */
+.rw-trk, .rw-roll, .rw-arc, .rw-arc-u, .rw-glow, .rw-cupline, .rw-pl, .rw-pole { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.rw-trk { stroke: var(--rw-trk); stroke-width: 1.3; }
+.rw-roll { stroke: var(--rw-roll); stroke-width: 1.6; }
+.rw-arc-u { stroke: var(--rw-arc-u); stroke-width: 3.8; }
+.rw-glow { stroke: var(--rw-glow); stroke-width: 7; stroke-opacity: .5; }
+.rw-arc { stroke: var(--rw-arc); stroke-width: 1.8; }
+.rw-dot circle { fill: var(--rw-dot); stroke: var(--lc, var(--l-un)); stroke-width: 2.2; }
+.rw-dot.l-fw { --lc: var(--l-fw); } .rw-dot.l-gr { --lc: var(--l-gr); } .rw-dot.l-ro { --lc: var(--l-ro); }
+.rw-dot.l-bk { --lc: var(--l-bk); } .rw-dot.l-wa { --lc: var(--l-wa); } .rw-dot.pen circle { fill: var(--red); stroke: #fff; }
+.rw-tag rect { fill: var(--rw-tag); stroke: var(--rw-tag-edge); stroke-width: .7; }
+.rw-tag text { font: 700 11.5px var(--num); letter-spacing: .3px; fill: var(--rw-tag-ink); text-anchor: middle; }
+.rw-tag.putts rect { fill: var(--rw-cup-tag); stroke: none; }
+.rw-tag.putts text { fill: var(--rw-cup-ink); }
+.rw-cup { fill: var(--rw-cup); }
+.rw-cupline { stroke: var(--rw-putt); stroke-width: 1.3; stroke-opacity: .85; }
+.rw-pole { stroke: var(--rw-pole); stroke-width: 1.4; }
+.rvs-green .rw-pole { stroke-width: 2.4; }
+.rw-ring { fill: none; stroke: var(--rw-ring); stroke-width: 1.4; }
+.rw-bsh, .rw-msh { fill: var(--rw-bsh); }
+.rw-ball { stroke: rgba(0, 0, 0, .22); stroke-width: .5; }
+.rw-pl { stroke: var(--rw-putt); stroke-width: 2.6; stroke-opacity: .92; }
+.rw-pm circle { fill: #fff; stroke: var(--turf-deep); stroke-width: 2.2; }
+.rw-pm text { font: 800 10px var(--num); fill: var(--turf-deep); text-anchor: middle; }
+.rw-pm.sm circle { stroke-width: 1.6; }
+:root[data-theme="dark"] .rw-pm circle { fill: #eef3ff; stroke: #0a84ff; }
+:root[data-theme="dark"] .rw-pm text { fill: #0d1728; }
+
+/* The page. */
+.rv-page { position: relative; padding-top: calc(6px + var(--safe-t)); padding-bottom: calc(40px + var(--safe-b)); }
+.rv-head { position: relative; z-index: 1; transform-origin: 50% 0; padding-top: 8px; }
+.rv-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rv-backs { display: flex; gap: 8px; min-width: 0; }
+.rv-back.alt { padding-left: 15px; }
+.rv-step { display: flex; gap: 8px; }
+.rv-nav, .rv-round { display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; color: var(--ink); text-decoration: none; cursor: pointer;
+  background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); transition: transform .14s ease-out, opacity .2s; }
+.rv-nav .chev { width: 10px; height: 10px; border: solid currentColor; border-width: 0 0 2.6px 2.6px; transform: translateX(2px) rotate(45deg); }
+.rv-nav.nx .chev { transform: translateX(-2px) rotate(-135deg); }
+.rv-nav[aria-disabled="true"] { opacity: .3; pointer-events: none; }
+.rv-nav:active, .rv-round:active, .rv-pill:active, .rv-back:active { transform: scale(.92); }
+.rv-round { width: 36px; height: 36px; }
+.rv-page .ic { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.rv-kicker { margin: 18px 0 0; font: 700 14px/1.25 var(--num); letter-spacing: 2.2px; text-transform: uppercase; color: color-mix(in srgb, var(--turf) 75%, var(--ink)); }
+.rv-kicker span { color: var(--muted); }
+.rv-tl { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.rv-title { margin: 0; padding: 0; border: 0; font: 700 clamp(56px, 17.5vw, 78px)/.86 var(--num); letter-spacing: -1px; color: var(--ink);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.rv-title .ltrs { display: inline; }
+.rv-title .wd { display: inline-block; white-space: nowrap; }
+.rv-title .ltr { display: inline-block; white-space: pre; }
+.rv-sub { margin: 10px 0 0; font-size: 16px; font-weight: 500; color: var(--muted); }
+/* The score: a glass medallion, ringed as on the scorecard. */
+.rv-score { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 1px; }
+.rv-sc { position: relative; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 50%; color: var(--ink);
+  background: radial-gradient(120% 120% at 30% 20%, color-mix(in srgb, var(--card) 88%, transparent), color-mix(in srgb, var(--card) 52%, transparent));
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 12px 26px -14px rgba(8, 28, 16, .45); }
+.rv-sc b { position: relative; font: 700 36px/1 var(--num); letter-spacing: -.5px; }
+.rv-sc.sc-mark { border: 0; box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 12px 26px -14px rgba(8, 28, 16, .45); }
+.rv-sc:is(.bogey, .double) { border-radius: 18px; }
+.rv-sc:is(.birdie, .eagle) { color: var(--red); }
+.rv-sc:is(.bogey, .double) { color: var(--blue); }
+.rv-sc.open b { color: var(--muted); }
+.rv-sc:is(.birdie, .eagle, .bogey, .double)::after, .rv-sc:is(.eagle, .double)::before { content: ''; position: absolute; inset: 9px; border: 2.4px solid currentColor; pointer-events: none;
+  -webkit-mask-image: conic-gradient(from -90deg, #000 var(--sweep), transparent 0); mask-image: conic-gradient(from -90deg, #000 var(--sweep), transparent 0); }
+.rv-sc:is(.eagle, .double)::before { inset: 4px; }
+.rv-sc:is(.birdie, .eagle)::after, .rv-sc.eagle::before { border-radius: 50%; }
+.rv-sc:is(.bogey, .double)::after { border-radius: 10px; }
+.rv-sc.double::before { border-radius: 14px; }
+.rv-score.writing .rv-sc::after { animation: ring-draw .6s cubic-bezier(.5, 0, .3, 1) var(--rv-ring-at, 0ms) both; }
+.rv-score.writing .rv-sc::before { animation: ring-draw .6s cubic-bezier(.5, 0, .3, 1) calc(var(--rv-ring-at, 0ms) + 200ms) both; }
+.rv-sn { font: 700 12px/1 var(--num); letter-spacing: 1.5px; text-transform: uppercase; white-space: nowrap; color: var(--muted); }
+.rv-sc:is(.birdie, .eagle) + .rv-sn { color: var(--red); }
+.rv-sc:is(.bogey, .double) + .rv-sn { color: var(--blue); }
+/* The open ground under the title, where the hole plays out. */
+.rv-gap { height: clamp(290px, 54vh, 470px); }
+.rv-page.no-scene .rv-gap { height: 24px; }
+.rv-gapfoot { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin: -46px 0 12px; }
+.rv-page.no-scene .rv-gapfoot { margin-top: 0; }
+.rv-pill { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 15px 0 12px; border: 0; border-radius: 18px; color: var(--ink); font: 700 16px/1 var(--num); letter-spacing: .2px; cursor: pointer;
+  background: color-mix(in srgb, var(--card) 58%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); transition: transform .14s ease-out; }
+.rv-credit { margin: 0; max-width: 60%; font-size: 11px; line-height: 1.3; text-align: right; color: var(--muted); }
+/* The hole's numbers. */
+.rv-stats { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; }
+.rv-st { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 13px 5px 11px; border-radius: 18px; text-align: center; }
+.rv-st b { display: block; font: 700 30px/1 var(--num); letter-spacing: -.3px; color: var(--ink); }
+.rv-st span { display: block; margin-top: 6px; font: 700 11px/1.1 var(--num); letter-spacing: 1.1px; text-transform: uppercase; color: var(--muted); }
+.rv-st.good b { color: var(--better); }
+.rv-st.bad b { color: var(--red); }
+/* Glass cards. */
+.rv-card { position: relative; margin-top: 12px; padding: 14px 14px 12px; border-radius: 22px; }
+.rv-cap { margin: 2px 4px 10px; padding: 0; border: 0; font: 700 12px/1 var(--num); letter-spacing: 1.8px; text-transform: uppercase; color: var(--muted); }
+.rv-cap .info-btn { margin: -6px 0 -6px 6px; vertical-align: middle; }
+.rv-cap-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
+.rv-cap-row .rv-cap { margin: 2px 4px; }
+.rv-card .info-body { margin: 0 4px 10px; }
+/* Strokes gained: a bar each way from the middle. */
+.rv-sg-tot { display: flex; align-items: baseline; gap: 6px; margin: 0 4px 0 0; font: 600 13px/1 var(--body); color: var(--muted); }
+.rv-sg-tot b { font: 700 26px/1 var(--num); color: var(--ink); }
+.rv-sg-tot.pos b { color: var(--better); }
+.rv-sg-tot.neg b { color: var(--red); }
+.rv-sg-rows { display: grid; gap: 10px; margin: 2px 4px 4px; }
+.rv-sgr { display: grid; grid-template-columns: minmax(0, 7.6em) 1fr 3em; align-items: center; gap: 10px; }
+.rv-sgl { font: 600 14px/1.15 var(--body); color: var(--ink); }
+.rv-sgb { position: relative; display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rv-sgb::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1.5px; margin-left: -.75px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+.rv-sgb b { position: absolute; top: 0; bottom: 0; width: calc(var(--v) * 50%); }
+.rv-sgr.pos .rv-sgb b { left: 50%; border-radius: 0 5px 5px 0; background: linear-gradient(90deg, color-mix(in srgb, var(--better) 55%, transparent), var(--better)); }
+.rv-sgr.neg .rv-sgb b { right: 50%; border-radius: 5px 0 0 5px; background: linear-gradient(270deg, color-mix(in srgb, var(--red) 55%, transparent), var(--red)); }
+.rv-sgr.even .rv-sgb b { left: calc(50% - 3px); width: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.rv-sgr em { font: 700 17px/1 var(--num); font-style: normal; text-align: right; color: var(--ink); }
+.rv-sgr.pos em { color: var(--better); }
+.rv-sgr.neg em { color: var(--red); }
+/* Shot by shot. */
+.rv-list { list-style: none; margin: 0; padding: 0; }
+.rv-shot { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: center; padding: 11px 4px; }
+.rv-shot + .rv-shot { border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.rv-n { grid-row: 1 / span 3; align-self: start; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font: 700 16px/1 var(--num); color: var(--on-turf);
+  background: linear-gradient(160deg, color-mix(in srgb, #fff 16%, var(--turf)), var(--turf)); box-shadow: 0 5px 12px -6px color-mix(in srgb, var(--turf) 90%, transparent), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.rv-n.pen { background: var(--red); color: var(--on-red); }
+.rv-l1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rv-club { display: inline-grid; place-items: center; min-width: 40px; height: 26px; padding: 0 8px; border-radius: 9px; font: 700 15px/1 var(--num); color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.rv-club.unset { color: var(--muted); }
+.rv-dist { font: 600 15px/1 var(--body); color: var(--muted); white-space: nowrap; }
+.rv-dist b { font: 700 26px/1 var(--num); letter-spacing: -.3px; color: var(--ink); }
+.rv-sgc { padding: 5px 8px; border-radius: 9px; font: 700 15px/1 var(--num); }
+.rv-sgc.pos { color: var(--better); background: color-mix(in srgb, var(--better) 13%, transparent); }
+.rv-sgc.neg { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.rv-sgc.even { color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rv-bar { grid-column: 2 / 4; position: relative; display: block; height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rv-bar b { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--w) * 100%); border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--turf) 45%, transparent), var(--turf)); }
+.rv-res { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; font: 500 14px/1.25 var(--body); color: var(--muted); }
+.rv-res:empty { display: none; }
+.rv-lie, .rv-tagc { padding: 4px 7px; border-radius: 7px; font: 700 12px/1 var(--num); font-style: normal; letter-spacing: .8px; text-transform: uppercase; }
+.rv-lie { --lc: var(--l-un); color: var(--lc); background: color-mix(in srgb, var(--lc) 14%, transparent); }
+.rv-page { --l-fw: #1d6b3b; --l-gr: #0d8a3f; --l-ro: #6d7a28; --l-bk: #9a7420; --l-wa: #1f6fb8; --l-un: #5d6b61; }
+:root[data-theme="dark"] .rv-page { --l-fw: #4cd97b; --l-gr: #6ff0a0; --l-ro: #c4cf6a; --l-bk: #e3c37a; --l-wa: #6cb4ff; --l-un: #a1aab7; }
+.rv-lie.lie-fairway, .rv-lie.lie-tee { --lc: var(--l-fw); } .rv-lie.lie-green { --lc: var(--l-gr); } .rv-lie.lie-rough { --lc: var(--l-ro); }
+.rv-lie.lie-bunker { --lc: var(--l-bk); } .rv-lie.lie-water { --lc: var(--l-wa); }
+.rv-tagc { color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.rv-tagc.pen { color: var(--red); background: color-mix(in srgb, var(--red) 13%, transparent); }
+.rv-none { margin: 4px 4px 8px; color: var(--muted); }
+.rv-then { display: flex; align-items: center; gap: 12px; width: 100%; margin: 2px 0 0; padding: 12px 4px 4px; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); background: none; color: var(--ink); font: 600 16px/1.2 var(--body); text-align: left; cursor: pointer; }
+.rv-then[hidden] { display: none; }
+.rv-list + .rv-then, .rv-none + .rv-then { margin-top: 0; }
+.rv-then .rv-n { grid-row: auto; background: linear-gradient(160deg, color-mix(in srgb, #fff 16%, var(--better)), var(--better)); box-shadow: 0 5px 12px -6px color-mix(in srgb, var(--better) 90%, transparent); }
+.rv-then .rv-n .ic { width: 17px; height: 17px; }
+.rv-then-t { flex: 1; }
+.rv-then .chev, .rv-up .chev { flex: none; width: 9px; height: 9px; margin-right: 6px; border: solid var(--muted); border-width: 0 2.4px 2.4px 0; transform: rotate(-45deg); }
+/* The map, still in its card; full screen to look round. */
+.rv-map { position: relative; height: 300px; margin: 0 -4px -2px; border-radius: 16px; overflow: hidden; isolation: isolate; background: #2b3a2f;
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 10px 24px -18px rgba(0, 0, 0, .6); }
+.rv-done { position: absolute; z-index: 1000; right: 12px; top: calc(12px + var(--safe-t)); }
+.rv-done[hidden] { display: none; }
+.rv-mapcard.big { position: fixed; z-index: 60; inset: 0; margin: 0; padding: 0; border: 0; border-radius: 0; }
+.rv-mapcard.big .rv-cap-row { display: none; }
+.rv-mapcard.big .rv-map { position: absolute; inset: 0; height: auto; margin: 0; border-radius: 0; }
+html.rv-lock, html.rv-lock body { overflow: hidden; }
+/* On the green: the course dives in behind a tall opening under the title. */
+.rv-sec { margin-top: 64px; }
+.rv-page .grp-hero .grp-title { position: relative; margin: 0; padding: 0; border: 0; scroll-margin-top: calc(var(--safe-t) + 20px); font: 700 50px/.95 var(--num); letter-spacing: -.6px;
+  text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.rv-page .grp-title .wd { display: inline-block; white-space: nowrap; }
+.rv-page .grp-title .ltr { display: inline-block; white-space: pre; }
+.rv-page .grp-tag { margin: 8px 0 0; font-size: 15px; color: color-mix(in srgb, var(--ink) 62%, var(--muted));
+  text-shadow: 0 0 10px color-mix(in srgb, var(--paper) 92%, transparent), 0 0 3px color-mix(in srgb, var(--paper) 85%, transparent); }
+.rv-ggap { height: clamp(250px, 46vh, 420px); }
+.rv-page.no-scene .rv-ggap { height: 12px; }
+.rv-page.no-scene .grp-hero { padding-bottom: 0; }
+/* The putt tray, as glass. */
+.rv-tray { padding: 14px 12px 12px; }
+.rv-tray .pt-head { align-items: center; margin: 2px 4px 10px; }
+.rv-tray .pt-head h3 { font: 700 12px/1 var(--num); letter-spacing: 1.8px; text-transform: uppercase; color: var(--muted); }
+.rv-tray .pt-head h3 .info-btn { margin: -6px 0 -6px 6px; vertical-align: middle; }
+.rv-tray .pt-sum { display: none; }
+.rv-tray .pt-wrap { margin: 0 0 10px; border-radius: 16px; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .25), 0 10px 24px -16px rgba(0, 0, 0, .6); }
+.rv-tray .pt-zoom button { border-radius: 14px; border-color: rgba(255, 255, 255, .3); background: rgba(14, 33, 22, .5); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.rv-tray :is(.pt-msg, .pt-pinnote, .pt-empty) { margin: 6px 4px; font-size: 14px; }
+.rv-tray .pt-list { gap: 6px; margin: 8px 0; }
+.rv-tray .pt-list li { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px 5px 5px; border-radius: 13px; font-size: 14px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rv-tray .pt-list b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 50%; font: 700 13px/1 var(--num); color: var(--on-turf); background: var(--turf); }
+.rv-tray .pt-bar .btn { min-height: 46px; border-radius: 16px; color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); background: color-mix(in srgb, var(--card) 50%, transparent); }
+.rv-tray .pt-key { margin: 8px 4px 0; font-size: 12px; }
+.rv-tray .sheet-note { margin: 8px 4px 0; }
+/* Up next. */
+.rv-next { margin-top: 14px; }
+.rv-up { display: flex; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; border-radius: 22px; color: var(--ink); text-decoration: none; transition: transform .14s ease-out; }
+.rv-up:active { transform: scale(.98); }
+.rv-up-art { flex: none; width: 66px; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #2f5a37; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 8px 18px -10px rgba(0, 0, 0, .5); }
+:root[data-theme="dark"] .rv-up-art { background: #1d3a2b; }
+.rv-up-art .ht-svg { display: block; width: 100%; height: 100%; }
+.rv-up-art .ht-club { display: none; }
+.rv-up-txt { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.rv-up-txt small { font: 700 12px/1 var(--num); letter-spacing: 1.8px; text-transform: uppercase; color: color-mix(in srgb, var(--turf) 75%, var(--ink)); }
+.rv-up-txt b { font: 700 30px/.95 var(--num); letter-spacing: -.3px; }
+.rv-up-txt span { font-size: 14px; color: var(--muted); }
+.rv-up-sc { flex: none; width: 32px; height: 32px; font: 700 18px/1 var(--num); background: color-mix(in srgb, var(--card) 70%, transparent); }
+.rv-up.end { padding: 18px 16px 18px 20px; }
+.rv-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.rv-btn { display: grid; place-items: center; min-height: 52px; border-radius: 18px; color: var(--ink); font: 700 18px/1 var(--num); letter-spacing: .2px; text-decoration: none; transition: transform .14s ease-out; }
+.rv-btn:active { transform: scale(.97); }
+.rv-credits { margin: 18px 4px 0; font-size: 11px; line-height: 1.35; text-align: center; color: var(--muted); }
+/* Glass, as on the other pages. */
+.fx .rv-page :is(.rv-st, .rv-card, .rv-up, .rv-btn) {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow);
+}
+.fx .rv-page .rv-mapcard.big { background: #2b3a2f; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+/* Text that sits straight on a scene gets a soft halo of the page colour. */
+.fx .rv-page :is(.rv-kicker, .rv-sub, .rv-sn, .grp-tag, .rv-credit, .rv-credits) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  .fx .rv-page :is(.rv-st, .rv-card, .rv-up, .rv-btn, .rv-pill, .rv-nav, .rv-round, .rv-sc) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

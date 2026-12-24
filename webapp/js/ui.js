@@ -44,7 +44,8 @@ export function vibrate(ms = 15) {
 // (0.15.0); closing slides it back down before the dialog closes.
 export function sheet(html, onMount) {
   const d = document.createElement('dialog');
-  d.className = 'sheet';
+  // On the pages that float over a scene, sheets are frosted glass too.
+  d.className = document.body.classList.contains('fx-body') ? 'sheet fx-sheet' : 'sheet';
   d.tabIndex = -1;
   d.innerHTML = `<div class="sheet-grip" aria-hidden="true"></div>${html}`;
   document.body.appendChild(d);

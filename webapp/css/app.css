@@ -2126,3 +2126,451 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   body[data-view="stats"] .tabbar, body[data-view="home"] .tabbar, body.fx-body .tabbar { background: var(--bar); }
   .fx .rounds-page :is(.rounds-sum, .round-card, .rh-add, .rh-resume, .rl-holes, .rl-btn, .rl-chip, .rl-chip-clear, .rounds-empty, .pr-card, .pr-course, .pr-bar-in) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* ---------- a round's own page: the scorecard as glass (0.24.0) ---------- */
+/* The page floats over the round's day (the Rounds scene in the season it
+   was played, in its weather) and then the course from above with the round
+   drawn across it (js/views/cardart.js, moved by js/cardfx.js). */
+
+/* The day's weather. Each condition is a class on the scene, so a change crossfades. */
+.cscn {
+  --tilt: 8deg;
+  --veil-1: rgba(92, 104, 120, .64); --veil-2: rgba(128, 138, 152, .36);
+  --ow-lo: #8b95a4; --ow-md: #b1bac6; --ow-hi: #d5dbe2;
+  --rain-a: .85; --rain-b: .7;
+}
+:root[data-theme="dark"] .cscn {
+  --veil-1: rgba(3, 5, 10, .62); --veil-2: rgba(8, 12, 20, .32);
+  --ow-lo: #0e131c; --ow-md: #161d2b; --ow-hi: #222b3e;
+  --rain-a: .42; --rain-b: .3;
+}
+.cscn .cw { position: absolute; pointer-events: none; opacity: 0; transition: opacity 1.6s cubic-bezier(.4, 0, .2, 1); }
+.cscn :is(.cw-veil, .cw-grade, .cw-tod) { inset: 0; }
+.cscn .cw-veil { background: linear-gradient(180deg, var(--veil-1), var(--veil-2) 36%, rgba(128, 138, 152, 0) 50%); }
+.cscn .cw-deck { animation: cw-drift 80s ease-in-out infinite alternate; }
+.cscn .cw-deck svg { filter: blur(1.2px); }
+.cw-deck svg .lo { fill: var(--ow-lo); } .cw-deck svg .md { fill: var(--ow-md); } .cw-deck svg .hi { fill: var(--ow-hi); }
+@keyframes cw-drift { from { transform: translate3d(-4%, 0, 0); } to { transform: translate3d(4%, 0, 0); } }
+.cscn .cw-rain { transform: rotate(var(--tilt)); transition: opacity 1.6s cubic-bezier(.4, 0, .2, 1), transform 1.4s cubic-bezier(.4, 0, .2, 1); }
+.cscn .cw-rain i { position: absolute; left: -45%; right: -45%; top: -45%; bottom: -45%; background-repeat: repeat; }
+.cscn .cw-rain .r1 { background-size: 150px 240px; opacity: var(--rain-a); animation: cw-fall-1 .42s linear infinite; }
+.cscn .cw-rain .r2 { background-size: 110px 170px; opacity: var(--rain-b); animation: cw-fall-2 .7s linear infinite; }
+@keyframes cw-fall-1 { from { transform: translate3d(0, -240px, 0); } to { transform: none; } }
+@keyframes cw-fall-2 { from { transform: translate3d(0, -170px, 0); } to { transform: none; } }
+.cscn .cw-glare { border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 251, 228, .85), rgba(255, 232, 160, .36) 34%, rgba(255, 214, 130, .1) 62%, rgba(255, 214, 130, 0)); }
+.cscn .cw-haze { border-radius: 50%; }
+.cscn .rs-sun { transition: translate 1.8s cubic-bezier(.4, 0, .2, 1), opacity 1.4s, scale 1.6s cubic-bezier(.4, 0, .2, 1); }
+/* Raining: a lid of grey cloud, the colour drained, rain slanting in on the wind. */
+.cscn.wx-rain :is(.cw-veil, .cw-deck, .cw-rain, .cw-grade, .cw-haze) { opacity: 1; }
+.cscn.wx-rain .cw-grade { background: linear-gradient(180deg, rgba(66, 78, 94, .34), rgba(50, 64, 68, .24) 60%, rgba(40, 52, 56, .3)); }
+.cscn.wx-rain .cw-haze { background: radial-gradient(closest-side, rgba(188, 196, 204, .6), rgba(188, 196, 204, 0)); }
+.cscn.wx-rain .rs-sun, .cscn.wx-rain .rs-stars { opacity: 0; }
+.cscn.wx-rain :is(.ss.rs-puffs, .ss.rs-wisps) { opacity: 0; }
+:root[data-theme="dark"] .cscn.wx-rain .cw-grade { background: linear-gradient(180deg, rgba(3, 5, 10, .44), rgba(5, 9, 13, .3)); }
+:root[data-theme="dark"] .cscn.wx-rain .cw-haze { opacity: .2; }
+/* Hot: a glare round the sun, the light gone gold, a shimmer of haze over the far side. */
+.cscn.wx-hot :is(.cw-glare, .cw-grade, .cw-haze) { opacity: 1; }
+.cscn.wx-hot .cw-grade { background: linear-gradient(180deg, rgba(255, 188, 88, .24), rgba(255, 176, 70, .1) 50%, rgba(255, 160, 60, .15)); }
+.cscn.wx-hot .cw-haze { background: radial-gradient(closest-side, rgba(255, 236, 196, .62), rgba(255, 236, 196, 0)); }
+.cscn.wx-hot .rs-sun { scale: 1.35; }
+:root[data-theme="dark"] .cscn.wx-hot .cw-glare { opacity: .28; }
+:root[data-theme="dark"] .cscn.wx-hot .cw-grade { background: linear-gradient(180deg, rgba(255, 140, 50, .1), rgba(255, 120, 40, .05)); }
+:root[data-theme="dark"] .cscn.wx-hot .cw-haze { opacity: .22; }
+/* Cold: a blue cast, mist lying over the far fairways, a weak sun. */
+.cscn.wx-cold :is(.cw-grade, .cw-haze) { opacity: 1; }
+.cscn.wx-cold .cw-grade { background: linear-gradient(180deg, rgba(166, 196, 234, .32), rgba(196, 214, 234, .16) 55%, rgba(206, 220, 238, .22)); }
+.cscn.wx-cold .cw-haze { background: radial-gradient(closest-side, rgba(244, 248, 252, .82), rgba(244, 248, 252, 0)); }
+.cscn.wx-cold .ss.rs-mist { opacity: 1; }
+.cscn.wx-cold .rs-sun { opacity: .6; }
+:root[data-theme="dark"] .cscn.wx-cold .cw-grade { background: rgba(110, 150, 220, .12); }
+:root[data-theme="dark"] .cscn.wx-cold .cw-haze { opacity: .3; }
+/* Wind: how hard the flag flies, the trees sway and the rain slants. */
+.cscn.w-calm { --tilt: 3deg; } .cscn.w-breezy { --tilt: 15deg; } .cscn.w-strong { --tilt: 27deg; }
+.cscn.w-calm .flag { animation-name: flag-calm; animation-duration: 5s; }
+.cscn.w-breezy .flag { animation-duration: 1.15s; }
+.cscn.w-strong .flag { animation-name: flag-whip; animation-duration: .46s; }
+@keyframes flag-calm { 0% { transform: skewY(-1.4deg) scaleX(.97); } 100% { transform: skewY(1.6deg) scaleX(.99); } }
+@keyframes flag-whip { 0% { transform: skewY(-8deg) scaleX(.9); } 45% { transform: skewY(4deg) scaleX(1.06); } 100% { transform: skewY(7deg) scaleX(.95); } }
+.cscn .jt-sway { transform-origin: 120% 120%; }
+.cscn .pn-sway { transform-origin: 34% 52%; }
+.cscn.w-breezy .jt-sway { animation: sway-jt 5.6s ease-in-out infinite alternate; }
+.cscn.w-strong .jt-sway { animation: sway-jt-hard 2.8s ease-in-out infinite alternate; }
+.cscn.w-breezy .pn-sway { animation: sway-pn 4.2s ease-in-out infinite alternate; }
+.cscn.w-strong .pn-sway { animation: sway-pn-hard 2.1s ease-in-out infinite alternate; }
+@keyframes sway-jt { from { transform: rotate(-.3deg); } to { transform: rotate(.45deg); } }
+@keyframes sway-jt-hard { 0% { transform: rotate(-.8deg); } 30% { transform: rotate(.3deg); } 55% { transform: rotate(-.35deg); } 100% { transform: rotate(1.15deg); } }
+@keyframes sway-pn { from { transform: rotate(-.6deg); } to { transform: rotate(.7deg); } }
+@keyframes sway-pn-hard { 0% { transform: rotate(-1.4deg); } 40% { transform: rotate(.6deg); } 100% { transform: rotate(1.8deg); } }
+.cscn .rs-petals { transition: opacity 1.4s, transform 1.4s cubic-bezier(.4, 0, .2, 1); }
+.cscn.w-breezy .rs-petals { transform: skewX(-12deg); } .cscn.w-strong .rs-petals { transform: skewX(-28deg); }
+.cscn.w-breezy .cw-deck { animation-duration: 44s; } .cscn.w-strong .cw-deck { animation-duration: 24s; }
+/* The light of an early or a late round (Light only: Dark is moonlight). */
+.cscn.tod-late .cw-tod { opacity: 1; background: linear-gradient(180deg, rgba(255, 158, 70, .26), rgba(255, 196, 120, .11) 45%, rgba(255, 138, 62, .2)); }
+.cscn.tod-early .cw-tod { opacity: 1; background: linear-gradient(180deg, rgba(255, 178, 196, .24), rgba(226, 222, 255, .1) 48%, rgba(180, 204, 255, .18)); }
+:root[data-theme="dark"] .cscn .cw-tod { display: none; }
+
+/* The course from above: the round draws in hole by hole; evening comes on further down. */
+.cmap {
+  --scn-bg: linear-gradient(180deg, color-mix(in srgb, var(--turf) 6%, var(--paper)), color-mix(in srgb, var(--turf) 13%, var(--paper)));
+  --cm-topo: color-mix(in srgb, var(--turf-deep) 12%, transparent);
+  --cm-land: color-mix(in srgb, #7fae5c 36%, var(--paper)); --cm-wood: color-mix(in srgb, #2f6a35 50%, var(--paper)); --cm-tree: color-mix(in srgb, #2f6a35 62%, var(--paper));
+  --cm-fw: color-mix(in srgb, #6fb552 62%, var(--paper)); --cm-tee: color-mix(in srgb, #6fb552 76%, var(--paper));
+  --cm-green: #8ed868; --cm-green-edge: rgba(255, 255, 255, .95); --cm-water: color-mix(in srgb, #3d8fd6 58%, var(--paper)); --cm-sand: color-mix(in srgb, var(--sand) 88%, #fff);
+  --cm-route: color-mix(in srgb, var(--ink) 26%, transparent); --cm-n: color-mix(in srgb, var(--ink) 52%, transparent);
+  --cm-play: color-mix(in srgb, var(--ink) 90%, transparent); --cm-play-u: rgba(255, 255, 255, .9);
+  --cm-dusk-1: rgba(34, 36, 88, .58); --cm-dusk-2: rgba(255, 138, 78, .24);
+}
+:root[data-theme="dark"] .cmap {
+  --scn-bg: linear-gradient(180deg, #10151e, #0c1118);
+  --cm-topo: rgba(140, 170, 220, .075);
+  --cm-land: #192d24; --cm-wood: #0f1d17; --cm-tree: #13241c; --cm-fw: #25493a; --cm-tee: #2b5641;
+  --cm-green: #3a7f58; --cm-green-edge: rgba(180, 230, 200, .6); --cm-water: #1f4168; --cm-sand: #77705a;
+  --cm-route: rgba(200, 215, 240, .22); --cm-n: rgba(200, 212, 235, .52);
+  --cm-play: #eef3ff; --cm-play-u: rgba(4, 8, 16, .85);
+  --cm-dusk-1: rgba(2, 4, 12, .62); --cm-dusk-2: rgba(40, 60, 130, .22);
+}
+.cm-topo-l path { fill: none; stroke: var(--cm-topo); stroke-width: 1.1; }
+.cm-land path { fill: none; stroke: var(--cm-land); stroke-linecap: round; stroke-linejoin: round; }
+.cm-wood { fill: var(--cm-wood); }
+.cm-trees circle { fill: var(--cm-tree); }
+.cm-fw { fill: var(--cm-fw); } .cm-tee { fill: var(--cm-tee); } .cm-water { fill: var(--cm-water); } .cm-sand { fill: var(--cm-sand); }
+.cm-green { fill: var(--cm-green); stroke: var(--cm-green-edge); stroke-width: .8; }
+.cm-route path { fill: none; stroke: var(--cm-route); stroke-width: 1; stroke-dasharray: 2 3; }
+.cm-loop { fill: none; stroke: var(--cm-route); stroke-width: 1.4; stroke-dasharray: 1 6; stroke-linecap: round; }
+.cm-n text { font: 700 9px var(--num); fill: var(--cm-n); text-anchor: middle; }
+.cm-north path { fill: var(--cm-n); }
+.cm-north text { font: 700 8px var(--num); fill: var(--cm-n); text-anchor: middle; }
+.cm-play, .cm-play-u { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+.cm-play { stroke: var(--cm-play); stroke-width: 2.1; }
+.cm-play-u { stroke: var(--cm-play-u); stroke-width: 4.6; }
+.cmap.loop .cm-play { stroke-width: 3; } .cmap.loop .cm-play-u { stroke-width: 6; }
+.cm-shot { fill: #fff; stroke: var(--cm-play); stroke-width: 1.1; transform-box: fill-box; transform-origin: center; transition: opacity .25s, transform .4s cubic-bezier(.3, 1.6, .5, 1); }
+.cm-shot.out { opacity: 0; transform: scale(.2); }
+.cm-badge > g { transform-box: fill-box; transform-origin: center; transition: opacity .3s, transform .5s cubic-bezier(.3, 1.6, .5, 1); }
+.cm-badge.out > g { opacity: 0; transform: translate(0, -9px) scale(.3); }
+.cm-badge circle { fill: var(--card); stroke: color-mix(in srgb, var(--ink) 28%, transparent); stroke-width: .8; }
+.cm-badge circle.sh { fill: rgba(0, 0, 0, .22); stroke: none; }
+.cm-badge text { font: 700 11px var(--num); text-anchor: middle; fill: var(--ink); }
+.cm-badge:is(.b-u, .b-u2) circle:not(.sh) { fill: var(--red); stroke: none; }
+.cm-badge.b-u2 circle:not(.sh) { stroke: var(--card); stroke-width: 1.4; }
+.cm-badge:is(.b-u, .b-u2) text { fill: var(--on-red); }
+.cm-badge.b-o circle:not(.sh) { fill: color-mix(in srgb, var(--blue) 22%, var(--card)); stroke: var(--blue); stroke-width: 1; }
+.cm-badge.b-o text { fill: var(--blue); }
+.cm-badge.b-o2 circle:not(.sh) { fill: var(--blue); stroke: none; }
+.cm-badge.b-o2 text { fill: var(--card); }
+.cm-now circle:not(.cn-ring) { fill: var(--flag); stroke: var(--ink); stroke-width: 1; }
+.cm-now .cn-ring { fill: none; stroke: var(--flag); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: cm-ping 1.8s ease-out infinite; }
+@keyframes cm-ping { from { transform: scale(.6); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+.cm-dusk { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(180deg, var(--cm-dusk-1), color-mix(in srgb, var(--cm-dusk-1) 60%, transparent) 55%, var(--cm-dusk-2)); }
+
+/* The page. */
+.card-page { position: relative; padding-top: calc(6px + var(--safe-t)); }
+.cd-head { position: relative; z-index: 1; transform-origin: 50% 0; padding-top: 8px; }
+.cd-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin: 18px 0 0; font: 700 14px/1.25 var(--num); letter-spacing: 2.2px; text-transform: uppercase; color: color-mix(in srgb, var(--turf) 75%, var(--ink)); }
+.cd-kicker .sdot { margin-right: 1px; }
+.cd-season { color: color-mix(in srgb, var(--sc, var(--muted)) 70%, var(--ink)); }
+.cd-kicker:has(.s-summer) .cd-season { --sc: #e0462d; } .cd-kicker:has(.s-autumn) .cd-season { --sc: #d09328; }
+.cd-kicker:has(.s-winter) .cd-season { --sc: #5b8ec6; } .cd-kicker:has(.s-spring) .cd-season { --sc: #8a6fd6; }
+.cd-title { margin: 8px 0 0; padding: 0; border: 0; font: 700 clamp(44px, 13vw, 64px)/.9 var(--num); letter-spacing: -.8px; color: var(--ink);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.cd-title .ltrs { display: inline; }
+.cd-title .wd { display: inline-block; white-space: nowrap; }
+.cd-title .ltr { display: inline-block; white-space: pre; }
+.cd-sub { margin: 10px 0 0; font-size: 16px; font-weight: 500; color: var(--muted); }
+.cd-live { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--better); }
+.cd-live i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: live-dot 2s ease-out infinite; }
+.cd-head .note { margin: 10px 0 0; }
+.fx .card-page :is(.cd-kicker, .cd-sub, .cd-head .note, .cd-h, .grp-tag, .cd-h3, #roundStats > .note, .notes-state) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
+/* The open sky where the day shows before the glass comes up over it. */
+.cd-gap { height: clamp(120px, 21vh, 210px); }
+
+/* The score. */
+.cd-score { position: relative; padding: 16px 18px 14px; border-radius: 24px; }
+.cs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.cs-main small, .cs-side small, .cd-cap { font: 700 12px/1 var(--num); letter-spacing: 1.8px; text-transform: uppercase; color: var(--muted); }
+.cs-main b { display: block; margin-top: 6px; font: 700 92px/.78 var(--num); letter-spacing: -2px; color: var(--ink); }
+.cs-side { display: grid; justify-items: end; gap: 7px; padding-bottom: 2px; }
+.card-page .tp { display: inline-block; padding: 4px 9px; border-radius: 11px; font: 700 26px/1 var(--num); letter-spacing: .2px; }
+.card-page .tp.under { color: var(--red); background: color-mix(in srgb, var(--red) 13%, transparent); }
+.card-page .tp.even { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.card-page .tp.over { color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, transparent); }
+/* A bar for each hole from the par line: up for over par, down for under. */
+.cs-wave { position: relative; display: flex; gap: 3px; height: 56px; margin: 16px 0 4px; }
+.cs-wave::before { content: ''; position: absolute; left: 0; right: 0; top: 60%; height: 1px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.cs-wave i { position: relative; flex: 1; max-width: 18px; }
+.cs-wave i.turn { margin-right: 7px; }
+.cs-wave b { position: absolute; left: 0; right: 0; border-radius: 3px; }
+.cs-wave .w-o b, .cs-wave .w-o2 b { bottom: 40%; height: calc(var(--v) * 10px); transform-origin: 50% 100%; }
+.cs-wave .w-u b { top: 60%; height: calc(var(--v) * 7px); transform-origin: 50% 0; background: var(--red); }
+.cs-wave .w-o b { background: color-mix(in srgb, var(--blue) 50%, transparent); }
+.cs-wave .w-o2 b { background: var(--blue); }
+.cs-wave .w-e b { top: calc(60% - 3px); height: 6px; left: 25%; right: 25%; border-radius: 3px; background: color-mix(in srgb, var(--ink) 40%, transparent); }
+.cs-wave .w-none b { top: calc(60% - 2px); height: 4px; left: 35%; right: 35%; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.cs-wave.long { gap: 2px; }
+.cs-mix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.cs-mix span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 12px; font: 600 14px/1 var(--body); color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.cs-mix b { font: 700 18px/1 var(--num); color: var(--ink); }
+.cs-mix i { width: 9px; height: 9px; border-radius: 50%; background: var(--mc); }
+.cs-mix .m-u2 { --mc: var(--red); } .cs-mix .m-u2 i { box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 30%, transparent); }
+.cs-mix .m-u { --mc: var(--red); } .cs-mix .m-e { --mc: color-mix(in srgb, var(--ink) 40%, transparent); }
+.cs-mix .m-o { --mc: color-mix(in srgb, var(--blue) 50%, transparent); } .cs-mix .m-o2 { --mc: var(--blue); }
+.cs-mix :is(.m-u, .m-u2) b { color: var(--red); } .cs-mix :is(.m-o, .m-o2) b { color: var(--blue); }
+.cs-meta { margin: 12px 0 0; padding-top: 11px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); font: 600 15px/1.2 var(--body); color: var(--muted); }
+.cs-meta b { font: 700 19px/1 var(--num); color: var(--ink); }
+.cd-score .total-cmp { margin: 8px 0 0; font-size: 17px; }
+.cd-score .hc-out { margin: 8px 0 0; }
+
+/* Conditions, the scorecard and the notes: glass cards with a small caption. */
+.cd-cond, .cd-card, .cd-notes { margin-top: 12px; padding: 14px 14px 12px; border-radius: 22px; }
+.cd-cap { margin: 2px 4px 10px; padding: 0; border: 0; }
+.cd-cond .conditions { gap: 9px; margin: 0; }
+.cd-cond .cond-row > span { margin: 0 4px 5px; font-size: 14px; }
+.fx .card-page .seg { padding: 3px; border: 0; border-radius: 15px; overflow: visible; background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent); }
+.fx .card-page .seg button { border-radius: 12px; color: var(--ink); }
+.fx .card-page .seg button + button { border-left: 0; }
+.fx .card-page .seg button.on { background: var(--sel); color: var(--on-sel); box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--sel) 80%, transparent); }
+.fx .card-page .seg .seg-pill { border-radius: 12px; box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--sel) 80%, transparent); }
+.fx .card-page .seg.cond button { min-height: 42px; font-size: 18px; }
+.cd-card .card-scroll { margin: 0 -6px; padding: 0 6px 2px; gap: 10px; }
+.cd-card .legend { margin: 10px 4px 0; font-size: 13px; }
+.fx .card-page .card-table { border: 0; border-collapse: separate; border-spacing: 0; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--card) 55%, transparent); font-size: 17px; }
+.fx .card-page .card-table th, .fx .card-page .card-table td { border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); padding: 6px 1px; }
+.fx .card-page .card-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.fx .card-page .card-table thead th { background: color-mix(in srgb, var(--bar) 92%, transparent); border-bottom: 0; padding: 8px 1px; }
+.fx .card-page .card-table thead th:last-child { background: color-mix(in srgb, var(--bar-ink) 16%, var(--bar)); }
+.fx .card-page .card-table :is(td, th):last-child { background-color: color-mix(in srgb, var(--ink) 5%, transparent); }
+.fx .card-page .card-table thead th:first-child { color: var(--bar-muted); }
+.fx .card-page .card-table tr.sc td { padding: 7px 1px; }
+/* A score written in, then ringed: circles under par, squares over (two for eagles and doubles). */
+.cd-card .sc-mark { position: relative; width: 24px; height: 24px; }
+.fx .card-page .card-table tbody th { padding-right: 6px; }
+.fx .cd-card .sc-mark:is(.birdie, .eagle, .bogey, .double) { border: 0; box-shadow: none; }
+.fx .cd-card .sc-mark:is(.birdie, .eagle, .bogey, .double)::after,
+.fx .cd-card .sc-mark:is(.eagle, .double)::before { content: ''; position: absolute; inset: 0; border: 2px solid currentColor; pointer-events: none;
+  -webkit-mask-image: conic-gradient(from -90deg, #000 var(--sweep), transparent 0); mask-image: conic-gradient(from -90deg, #000 var(--sweep), transparent 0); }
+.fx .cd-card .sc-mark:is(.eagle, .double)::before { inset: -4px; }
+.fx .cd-card .sc-mark:is(.birdie, .eagle)::after, .fx .cd-card .sc-mark.eagle::before { border-radius: 50%; }
+.fx .cd-card .sc-mark:is(.bogey, .double)::after, .fx .cd-card .sc-mark.double::before { border-radius: 3px; }
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 360deg; }
+.cd-card.writing .sc-mark { animation: sc-write .55s cubic-bezier(.2, .8, .25, 1) calc(var(--i) * 45ms + 120ms) both; }
+.cd-card.writing .sc-mark::after { animation: ring-draw .5s cubic-bezier(.5, 0, .3, 1) calc(var(--i) * 45ms + 420ms) both; }
+.cd-card.writing .sc-mark::before { animation: ring-draw .5s cubic-bezier(.5, 0, .3, 1) calc(var(--i) * 45ms + 620ms) both; }
+@keyframes sc-write { from { opacity: 0; transform: translate3d(0, 6px, 0) scale(.7); filter: blur(3px); } }
+@keyframes ring-draw { from { --sweep: 0deg; } to { --sweep: 360deg; } }
+
+/* Hole by hole: the course comes in behind a tall opening under the title. */
+.card-page .grp { position: relative; }
+.card-page .cd-sec { margin-top: 56px; padding-bottom: clamp(250px, 44vh, 400px); }
+.card-page .grp-hero .grp-title { position: relative; margin: 0; padding: 0; border: 0; font: 700 50px/.95 var(--num); letter-spacing: -.6px;
+  text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.card-page .grp-title .wd { display: inline-block; white-space: nowrap; }
+.card-page .grp-title .ltr { display: inline-block; white-space: pre; }
+.card-page .hole-grid { gap: 9px; }
+.fx .card-page .ht { border-radius: 16px; background: #2f5a37; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 12px 26px -14px rgba(0, 0, 0, .55), 0 2px 6px -2px rgba(0, 0, 0, .3); transition: transform .14s ease-out; }
+.fx .card-page .ht:active { transform: scale(.96); }
+.fx .card-page .ht-score { box-shadow: 0 2px 6px rgba(0, 0, 0, .35); background: color-mix(in srgb, var(--card) 92%, transparent); }
+:root[data-theme="dark"] .fx .card-page .ht { background: #1d3a2b; }
+/* This round and the notes. */
+.card-page .cd-h { margin: 34px 4px 10px; padding: 0; border: 0; font: 700 30px/1 var(--num); letter-spacing: -.2px; }
+.card-page .cd-h3 { margin: 22px 4px 10px; font: 700 22px/1.1 var(--num); }
+.card-page .cmp-seg { margin: 0 0 10px; }
+.fx .card-page .cmp-seg { background: color-mix(in srgb, var(--card) 46%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 8px 20px -14px rgba(8, 28, 16, .4); }
+.card-page .cmp-seg button { min-height: 40px; font-size: 17px; }
+.card-page #roundStats > .note { margin: 4px 4px 10px; }
+.fx .card-page .tiles { gap: 9px; }
+.fx .card-page .tile { border-radius: 18px; padding: 13px 15px 12px; }
+.fx .card-page .tile b { font-size: 34px; }
+.cd-notes { margin-top: 34px; }
+.fx .card-page .round-notes { border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--card) 62%, transparent); }
+.fx .card-page .round-notes:focus { border-color: var(--turf); box-shadow: 0 0 0 3px color-mix(in srgb, var(--turf) 22%, transparent); }
+.cd-notes .notes-state { margin: 6px 4px 0; }
+.card-page .cd-actions { margin-top: 18px; }
+.fx .card-page .cd-actions .btn { min-height: 52px; border-radius: 18px; }
+.fx .card-page .cd-actions .btn.ghost { color: var(--ink); background: color-mix(in srgb, var(--card) 55%, transparent); border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); }
+.fx .card-page .cd-actions .btn.danger-text { color: var(--red); }
+.fx .card-page .cd-actions .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 12px 24px -12px color-mix(in srgb, var(--turf) 90%, transparent); }
+/* Glass, as on the other pages. */
+.fx .card-page :is(.cd-score, .cd-cond, .cd-card, .cd-notes, .tile) {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow);
+}
+/* Compared with your average: the glass tinted green, red or blue. */
+.fx .card-page .tile.cmp-better { border-color: color-mix(in srgb, var(--better) 45%, transparent); }
+.fx .card-page .tile.cmp-worse { border-color: color-mix(in srgb, var(--red) 42%, transparent); }
+.fx .card-page .tile.cmp-same { border-color: color-mix(in srgb, var(--blue) 42%, transparent); }
+.fx .card-page .tile.cmp-better { background-image: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%), linear-gradient(155deg, color-mix(in srgb, var(--better) 22%, color-mix(in srgb, var(--card) 62%, transparent)), color-mix(in srgb, var(--better) 10%, color-mix(in srgb, var(--card) 42%, transparent))); }
+.fx .card-page .tile.cmp-worse { background-image: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%), linear-gradient(155deg, color-mix(in srgb, var(--red) 20%, color-mix(in srgb, var(--card) 62%, transparent)), color-mix(in srgb, var(--red) 9%, color-mix(in srgb, var(--card) 42%, transparent))); }
+.fx .card-page .tile.cmp-same { background-image: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%), linear-gradient(155deg, color-mix(in srgb, var(--blue) 20%, color-mix(in srgb, var(--card) 62%, transparent)), color-mix(in srgb, var(--blue) 9%, color-mix(in srgb, var(--card) 42%, transparent))); }
+.fx .card-page .tile:is(.cmp-better, .cmp-worse, .cmp-same) { background-size: 100% 260%, auto; background-position: 0 calc(var(--sheen, .5) * 100%), 0 0; background-repeat: no-repeat; }
+
+@media (prefers-reduced-motion: reduce) { .cscn .cw-rain { display: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  .fx .card-page :is(.cd-score, .cd-cond, .cd-card, .cd-notes, .tile, .cd-actions .btn.ghost, .cmp-seg) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------- the hole screen as glass (0.24.0) ---------- */
+/* A smoked-glass header over a map that runs up under it and stays put, and a
+   frosted sheet (Mark ball, the shots, the hole's stats) that slides up over
+   the map as you scroll (js/views/hole.js; motion in js/holefx.js). --hh is
+   the header's measured height, --lap how far the sheet's rounded top runs
+   over the foot of the map. */
+.hx { --hh: calc(var(--safe-t) + 68px); --lap: 22px;
+  --hx-card: color-mix(in srgb, var(--card) 74%, transparent); --hx-edge: color-mix(in srgb, var(--card) 50%, transparent);
+  --hx-hi: rgba(255, 255, 255, .6); --hx-shadow: 0 8px 18px -14px rgba(8, 24, 14, .55);
+  --hx-chip: color-mix(in srgb, var(--card) 80%, transparent); }
+:root[data-theme="dark"] .hx { --hx-card: color-mix(in srgb, var(--card) 70%, transparent); --hx-edge: rgba(255, 255, 255, .07); --hx-hi: rgba(255, 255, 255, .07);
+  --hx-shadow: 0 8px 18px -12px rgba(0, 0, 0, .7); --hx-chip: color-mix(in srgb, var(--card) 76%, transparent); }
+.hx.map-full { --lap: 0px; }
+
+/* The header: smoked glass, the map showing through. */
+.hole.hx .hole-head { position: fixed; z-index: 910; left: 0; right: 0; top: 0; max-width: 640px; margin: 0 auto; display: block;
+  padding: calc(2px + var(--safe-t)) 2px 2px; color: var(--bar-ink);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bar) 94%, transparent), color-mix(in srgb, var(--bar) 84%, transparent));
+  -webkit-backdrop-filter: blur(24px) saturate(140%); backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .09), 0 14px 30px -18px rgba(0, 0, 0, .6); }
+/* Once the sheet is under it, the header firms up so the sheet's colours don't bleed through. */
+.hole.hx .hole-head::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--bar); opacity: 0; transition: opacity .35s; }
+.hole.hx.covered .hole-head::before { opacity: .82; }
+.hx .hh-row { position: relative; display: flex; align-items: center; gap: 2px; min-height: 64px; }
+.hx .nav-btn { width: 50px; height: 50px; border-radius: 50%; }
+.hx .nav-btn:active { background: rgba(255, 255, 255, .12); }
+.hx .hole-title { transition: transform .45s cubic-bezier(.2, .8, .25, 1); }
+.hx .hole-no { position: relative; display: inline-grid; overflow: hidden; padding: 2px 2px 0; font: 700 58px/.92 var(--num); color: var(--bar-accent); }
+.hx .hole-no > b { grid-area: 1 / 1; font: inherit; }
+.hx .hole-meta span { font-size: 19px; }
+/* With the sheet pulled up over the map, the distance to the green moves into the header. */
+.hd-yd { position: absolute; right: 52px; top: 50%; display: flex; align-items: baseline; gap: 2px; pointer-events: none;
+  font: 700 36px/1 var(--num); color: var(--bar-accent); font-variant-numeric: tabular-nums;
+  opacity: 0; transform: translate3d(10px, -50%, 0) scale(.86); transition: opacity .3s, transform .45s cubic-bezier(.3, 1.4, .5, 1); }
+.hd-yd small { font: 600 16px/1 var(--body); color: var(--bar-muted); }
+.hx.covered .hd-yd:not(.none) { opacity: 1; transform: translate3d(0, -50%, 0); }
+.hx.covered:has(.hd-yd:not(.none)) .hole-title { transform: translate3d(-26px, 0, 0); }
+/* The tracker's line rides in the header. */
+.hx .hole-head .trk-strip { min-height: 0; margin: 0 8px 6px; padding: 5px 6px 5px 11px; border: 0; border-radius: 13px; gap: 8px;
+  background: rgba(255, 255, 255, .09); color: var(--bar-ink); font-size: 14px; line-height: 1.3; }
+.hx .hole-head .trk-strip .dot { width: 8px; height: 8px; }
+.hx .hole-head .trk-strip .dot.on { background: #6cc4ff; box-shadow: 0 0 0 3px rgba(108, 196, 255, .22); }
+.hx .hole-head .trk-strip .dot.off { background: rgba(255, 255, 255, .35); }
+.hx .hole-head .trk-strip .dot.warn, .hx .hole-head .trk-strip .warn { color: #ffd166; }
+.hx .hole-head .trk-strip .dot.warn { background: #ffd166; }
+.hx .hole-head .trk-strip .bad { color: #ff9a8a; }
+.hx .hole-head .trk-strip .btn.small { min-height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .16); color: var(--bar-ink); font-size: 14px; }
+
+/* The map runs up under the header and stays while the sheet slides over it. */
+.hx .map-wrap { position: sticky; top: 0; z-index: 0; height: calc(var(--hh) + 42vh + var(--lap)); height: calc(var(--hh) + 42svh + var(--lap));
+  min-height: calc(var(--hh) + 260px + var(--lap)); }
+.hx .yardage { top: calc(var(--hh) + 10px); right: 66px; align-items: flex-start; gap: 6px; }
+.hx.map-full .map-wrap .yardage, .hx.map-full .map-wrap .map-btn { margin-top: 0; }
+/* One glass bar: front, centre and back. */
+.hx .yd-bar { display: flex; align-items: flex-end; padding: 7px 2px 8px; border-radius: 18px; color: var(--ink);
+  background: color-mix(in srgb, var(--card) 80%, transparent); -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), 0 12px 26px -12px rgba(0, 0, 0, .6); }
+.hx .yd { padding: 0 11px; border-radius: 0; background: none; box-shadow: none; }
+.hx .yd + .yd { border-left: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.hx .yd span { font: 700 50px/.9 var(--num); letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.hx .yd.small { padding-bottom: 1px; }
+.hx .yd.small span { font-size: 27px; letter-spacing: 0; }
+.hx .yd i { margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+.hx .yd-pl { display: block; font-style: normal; }
+.hx .yd-pl:empty { display: none; }
+.hx .yd-acc { margin-top: 2px; padding: 4px 8px; border-radius: 10px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--bar) 62%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.hx .yd-note { border-radius: 16px; border: 1px solid var(--hx-edge); background: color-mix(in srgb, var(--card) 84%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 12px 26px -12px rgba(0, 0, 0, .6); }
+.yd-seek { display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; vertical-align: 1px; background: var(--better); animation: live-dot 1.6s ease-out infinite; }
+/* The map's buttons: a column of small glass keys. */
+.hx .map-tools { position: absolute; z-index: 400; right: 10px; top: calc(var(--hh) + 10px); display: flex; flex-direction: column; gap: 8px; }
+.hx .map-tools .map-btn { position: relative; top: auto; right: auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+  background: color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), 0 8px 20px -10px rgba(0, 0, 0, .65); }
+.hx .map-tools .map-btn[hidden] { display: none; }
+.hx .map-tools [data-a="locate"] { color: #2f80ed; }
+.hx .map-tools .map-btn.fifth.on { color: #0b7fb8; background: color-mix(in srgb, #9be3ff 70%, var(--card)); }
+:root[data-theme="dark"] .hx .map-tools [data-a="locate"] { color: #6cb4ff; }
+:root[data-theme="dark"] .hx .map-tools .map-btn.fifth.on { color: #9be3ff; background: color-mix(in srgb, #0b7fb8 45%, var(--card)); }
+/* Cards on the map: smoked glass, rising in. */
+.hx .aim-card, .hx .measure-card { border-radius: 20px; border: 1px solid rgba(255, 255, 255, .1);
+  background: color-mix(in srgb, var(--bar) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 16px 32px -14px rgba(0, 0, 0, .7); animation: hx-up .45s cubic-bezier(.2, .8, .25, 1) both; }
+.hx .aim-card { bottom: calc(12px + var(--lap)); }
+.hx .measure-card { bottom: calc(16px + var(--lap)); }
+.hx .aim-club { border-radius: 14px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6); }
+.hx .map-chip { bottom: calc(10px + var(--lap)); animation: hx-up .45s cubic-bezier(.2, .8, .25, 1) both; }
+.hx .map-chip:not([hidden]) ~ .aim-card { bottom: calc(64px + var(--lap)); }
+.hx .map-hint { bottom: calc(10px + var(--lap)); border-radius: 16px; animation: hx-up .45s cubic-bezier(.2, .8, .25, 1) both; }
+.hx .measure-tip { bottom: calc(26px + var(--lap)); border-radius: 10px; background: color-mix(in srgb, var(--bar) 62%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.hx .leaflet-bottom { bottom: var(--lap); }
+@keyframes hx-up { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(.97); } }
+
+/* The sheet: frosted glass over the map, with a grip like a sheet's. */
+.hx .hole-sheet { position: relative; z-index: 10; flex: 1; margin-top: calc(-1 * var(--lap)); padding: 14px 0 calc(6px + var(--safe-b));
+  border-radius: 28px 28px 0 0; background: color-mix(in srgb, var(--paper) 88%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--hx-hi), 0 -16px 34px -20px rgba(0, 0, 0, .6); }
+.hx .sheet-grip { display: block; width: 38px; height: 5px; margin: -6px auto 8px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+/* Full-screen map and marking the tee and green: the sheet stops being glass, so
+   Mark ball and the marking tools can sit fixed over the map. */
+.hx.map-full .hole-sheet { z-index: auto; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.hx.map-full .sheet-grip { display: none; }
+.hx.map-full .actions { box-shadow: 0 -10px 24px -16px rgba(0, 0, 0, .5); }
+.hx .mark-tools { border-radius: 24px 24px 0 0; padding-top: 14px; background: color-mix(in srgb, var(--paper) 88%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); box-shadow: inset 0 1px 0 var(--hx-hi), 0 -16px 34px -20px rgba(0, 0, 0, .6); }
+.hx .mark-tools .btn.ghost { background: var(--hx-card); border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); }
+
+/* Mark ball and On green: lit from above; a fill sweeps across as GPS readings come in. */
+.hx .actions { padding: 4px 12px 4px; gap: 10px; }
+.hx .btn.mark, .hx .btn.on-green { position: relative; overflow: hidden; isolation: isolate; border-radius: 22px; }
+.hx .btn.mark { background: linear-gradient(180deg, color-mix(in srgb, #fff 18%, var(--flag)), var(--flag) 58%, color-mix(in srgb, #000 5%, var(--flag)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 3px 0 color-mix(in srgb, var(--flag) 70%, #000), 0 14px 24px -14px color-mix(in srgb, var(--flag) 70%, #000); }
+.hx .btn.on-green { background: linear-gradient(180deg, color-mix(in srgb, #fff 12%, var(--turf)), var(--turf) 62%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 3px 0 color-mix(in srgb, var(--turf) 70%, #000), 0 14px 24px -14px color-mix(in srgb, var(--turf) 85%, #000); }
+.hx .btn.mark.busy { animation: none; }
+.hx .mk-fill { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0;
+  transform-origin: 0 50%; transform: scaleX(var(--prog, 0)); background: linear-gradient(90deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .46)); transition: opacity .3s; }
+.hx .btn.prog .mk-fill { opacity: 1; }
+.hx .mk-done { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; pointer-events: none;
+  background: var(--flag-ink); color: var(--flag); opacity: 0; transform: scale(.2) rotate(-30deg); transition: opacity .2s, transform .5s cubic-bezier(.3, 1.6, .5, 1); }
+.hx .btn.on-green .mk-done { right: 8px; top: 8px; width: 24px; height: 24px; background: var(--on-turf); color: var(--turf); }
+.hx .btn.on-green .mk-done svg { width: 17px; height: 17px; }
+.hx .btn.done .mk-done { opacity: 1; transform: none; }
+.hx .btn.prog:disabled { opacity: 1; }
+
+/* The shots, the counts and the score: glass cards on the sheet. */
+.hx .shot-list { padding: 8px 12px 0; gap: 7px; }
+.hx :is(.shot-row, .stepper, .score-line, .tray-row) { border: 1px solid var(--hx-edge); background: var(--hx-card); box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); }
+.hx .shot-row { border-radius: 16px; }
+.hx .shot-n { box-shadow: 0 2px 6px -2px rgba(0, 0, 0, .4); }
+.hx .hole-stats { padding: 10px 12px; }
+.hx .seg { padding: 3px; border: 0; border-radius: 16px; overflow: visible; background: color-mix(in srgb, var(--ink) 6%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent); }
+.hx .seg button { border-radius: 13px; }
+.hx .seg button + button { border-left: 0; }
+.hx .seg button.on { box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--sel) 90%, transparent); }
+.hx .seg .seg-pill { border-radius: 13px; box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--sel) 90%, transparent); }
+.hx .stepper { border-radius: 18px; }
+.hx .st-val { display: inline-block; }
+.hx .tray-row { border-radius: 18px; }
+.hx .score-line { border-radius: 18px; align-items: center; }
+.hx .sl-num { position: relative; display: inline-block; font-size: 44px; }
+.hx .score-name { display: inline-block; }
+.sparkle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.sparkle i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--red);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--red) 70%, transparent); }
+.sparkle i.big { left: -4px; top: -4px; width: 8px; height: 8px; background: var(--flag); box-shadow: 0 0 10px color-mix(in srgb, var(--flag) 80%, transparent); }
+.hx .hole-foot { padding: 12px 12px calc(14px + var(--safe-b)); }
+.hx .hole-foot .btn { min-height: 58px; border-radius: 18px; }
+.hx .hole-foot .btn.ghost { color: var(--ink); background: var(--hx-card); border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); }
+.hx .hole-foot .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 14px 26px -14px color-mix(in srgb, var(--turf) 90%, #000); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .hole.hx .hole-head { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .hx :is(.hole-sheet, .mark-tools) { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .hx :is(.yd-bar, .yd-note, .map-tools .map-btn, .shot-row, .stepper, .score-line, .tray-row, .hole-foot .btn.ghost) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .hx :is(.aim-card, .measure-card, .yd-acc, .measure-tip) { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

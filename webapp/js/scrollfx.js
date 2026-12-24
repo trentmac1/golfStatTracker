@@ -199,6 +199,9 @@ export function mountScrollFx(root, {
     },
     // A scene layer's move for park(p, rate), as a transform.
     parkT: (p, rate) => `translate3d(0, ${(-park(p, rate) * st.vh).toFixed(1)}px, 0)`,
+    // A scene layer lifted by s screen heights, as a transform.
+    liftT: (s) => `translate3d(0, ${(-s * st.vh).toFixed(1)}px, 0)`,
+    park,
   };
 
   // ---- measuring (layout reads, only here) ----

@@ -166,7 +166,7 @@ function gumLine(y, seed) {
 }
 
 // Puffs of cloud: a shaded base, the body, lit tops.
-function cloud(seed, puffs) {
+export function cloud(seed, puffs) {
   const R = rng(seed);
   const base = puffs.map(([x, y, r]) => ell(x + r * 0.1, y + r * 0.3, r * 1.05, r * 0.78, 'lo')).join('');
   const body = puffs.map(([x, y, r]) => ell(x, y, r, r * 0.86, 'md')).join('');
@@ -332,19 +332,25 @@ function petalsHtml() {
   }).join('');
 }
 
-export function roundsSceneHtml() {
+// extra: layers a page adds between the scene's own (the scorecard's
+// weather, views/cardart.js): sky over the far hills, haze in front of the
+// course, rain and light over everything.
+export function roundsSceneHtml({ sky = '', haze = '', top = '' } = {}) {
   return `
     <div class="ly rs-sky">${skyHtml()}</div>
     <i class="mv rs-sun" style="${at(150, 92, 170, 170)}"></i>
     <div class="ly mv l-back">${backHtml()}</div>
+    ${sky}
     <div class="ly mv l-mid">
       <div class="ly">${svg(courseSvg())}${flagEl(GREEN[0] + 4.5, GREEN[1] - 36, 17)}</div>
       <div class="ly ss winter autumn rs-dry">${svg(`<path d="M-80 ${H}C80 ${H - 4} 260 ${H + 4} 420 ${H - 2}S620 ${H + 2} ${AW + 80} ${H - 2}V${AH + 260}H-80Z"/>`)}</div>
-      ${poincianaHtml()}
+      <div class="ly sway pn-sway">${poincianaHtml()}</div>
       <div class="ly ss winter autumn rs-mist"><i class="m1"></i><i class="m2"></i></div>
     </div>
-    <div class="ly mv l-tree">${jacarandaHtml()}</div>
-    <div class="ly rs-petals">${petalsHtml()}</div>`;
+    ${haze}
+    <div class="ly mv l-tree"><div class="ly sway jt-sway">${jacarandaHtml()}</div></div>
+    <div class="ly rs-petals">${petalsHtml()}</div>
+    ${top}`;
 }
 
 // The stage for the Rounds pages: one scene, in the season given. It opens

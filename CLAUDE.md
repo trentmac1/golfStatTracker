@@ -13,6 +13,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [aim.md](docs/plan/aim.md): the club and aim circle on the hole map (wind, layups, miss size)
   - [stats-motion.md](docs/plan/stats-motion.md): the Stats page's moving scenes, glass tiles and scroll motion
   - [home-motion.md](docs/plan/home-motion.md): the home page's scenes and glass, the shared scroll engine, and the Light and Dark themes
+  - [rounds-page.md](docs/plan/rounds-page.md): the Rounds page's sorting, filters, seasons scene and glass, and Add a past round
   - [native-app.md](docs/plan/native-app.md): optional Phase 7, a native wrapper built with xtool (no Mac)
 - Reference: [docs/ble-protocol.md](docs/ble-protocol.md) (the contract between app and firmware), [docs/tracker-build.md](docs/tracker-build.md) (wiring and flashing), [docs/green-preview.md](docs/green-preview.md) (how the green preview works).
 

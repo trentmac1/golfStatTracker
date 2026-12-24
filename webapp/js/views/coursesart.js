@@ -464,18 +464,21 @@ export function addGround(stage, byId) {
 // The credit line for the plate showing (OpenStreetMap, Queensland heights).
 export const plateCredit = (stage) => stage?.querySelector('.cp-plate:not(.cp-out)')?.dataset.credit ?? '';
 
-// Shows another course on the atlas: its plate fades in over the last one
-// and draws itself in. True if it changed.
-export function showPlate(stage, course, frame = LIST_FRAME) {
+// Shows another course on the atlas (or the same course redrawn, once its
+// map has changed): its plate fades in over the last one and draws itself
+// in. glows: a course's own screen. True if it changed.
+export function showPlate(stage, course, frame = LIST_FRAME, { glows = false } = {}) {
   const wrap = stage?.querySelector('.cp-wrap');
-  if (!wrap || !course || wrap.dataset.cid === course.id) return false;
+  const key = course ? plateKey(course, frame) : '';
+  if (!wrap || !course || wrap.dataset.key === key) return false;
   wrap.dataset.cid = course.id;
+  wrap.dataset.key = key;
   const going = [...wrap.querySelectorAll('.cp-plate:not(.cp-out)')];
   for (const p of going) { p.classList.add('cp-out'); setTimeout(() => p.remove(), 900); }
   // A quick run of changes: no more than one plate leaving at a time.
   const out = [...wrap.querySelectorAll('.cp-plate.cp-out')];
   out.slice(0, -1).forEach((p) => p.remove());
-  wrap.insertAdjacentHTML('beforeend', plateHtml(course, frame, { quick: true }));
+  wrap.insertAdjacentHTML('beforeend', plateHtml(course, frame, { quick: true, glows }));
   return true;
 }
 
@@ -668,12 +671,12 @@ export function showFinds(stage, results = []) {
 // ---------- the stages ----------
 // Your courses (the list): the atlas, opening on `first`, then the chart.
 export function coursesStageHtml({ first = null, chart = null } = {}) {
-  const atlas = first ? `<div class="scn cmap cplate" data-scene="atlas"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(first.id)}">${plateHtml(first, LIST_FRAME)}</div></div><i class="cp-veil"></i></div>` : '';
+  const atlas = first ? `<div class="scn cmap cplate" data-scene="atlas"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(first.id)}" data-key="${esc(plateKey(first, LIST_FRAME))}">${plateHtml(first, LIST_FRAME)}</div></div><i class="cp-veil"></i></div>` : '';
   return `${atlas}<div class="scn chart" data-scene="find"><div class="scn-art">${chartHtml(chart ?? chartLayout())}</div></div><div class="stage-grain"></div>`;
 }
 // A course's own screen: its plate, with a light for each hole.
 export function courseStageHtml(course) {
-  return `<div class="scn cmap cplate big" data-scene="plate"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(course.id)}">${plateHtml(course, COURSE_FRAME, { glows: true })}</div></div><i class="cp-veil"></i></div><div class="stage-grain"></div>`;
+  return `<div class="scn cmap cplate big" data-scene="plate"><div class="scn-art"><div class="ly mv cp-wrap" data-cid="${esc(course.id)}" data-key="${esc(plateKey(course, COURSE_FRAME))}">${plateHtml(course, COURSE_FRAME, { glows: true })}</div></div><i class="cp-veil"></i></div><div class="stage-grain"></div>`;
 }
 // Add a course: the chart, centred where the map starts.
 export function addStageHtml(chart) {

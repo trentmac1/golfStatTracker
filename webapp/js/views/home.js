@@ -2,6 +2,11 @@
 // how you play it: nine averages, best and worst holes, lowest rounds and
 // highlight shots, drawn on the hole with the shots you played. Also the
 // sheet for picking 9 or 18 holes when starting a round.
+//
+// Since 0.22.0 the page floats over moving scenes (homeart.js) like the
+// Stats page: the opening screen is the course's first hole seen from the
+// tee, and each part below has a scene of its own behind frosted glass
+// (homefx.js and the shared scrollfx.js move them with the scroll).
 import * as db from '../db.js';
 import { deriveRound, ninesOf, nineLabel, holeFor, holeLabel, REPEAT } from '../stats.js';
 import { courseStats, pickHomeCourse, byDistance } from '../coursestats.js';
@@ -10,6 +15,9 @@ import { holeThumb } from './review.js';
 import { scoreClass } from '../ui.js';
 import * as gps from '../gps.js';
 import { esc, signed, one, fmtDate, confirmSheet, sheet, titled } from '../ui.js';
+import { mountHomeFx, homeOpening } from '../homefx.js';
+import { reducedMotion } from '../motion.js';
+import { homeStageHtml, HOME_SCENES, holeFrame } from './homeart.js';
 
 export async function startRound(courseId, holeList, useTracker = false, shortGame = false) {
   const round = {
@@ -68,6 +76,7 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
       <div id="lay"></div>
       <div class="sheet-row"><button class="btn ghost" data-l="cancel">Cancel</button><button class="btn primary" data-l="go">Tee off</button></div>`,
     (el, close) => {
+      el.classList.add('fx-sheet');
       draw(el);
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('button');
@@ -145,16 +154,17 @@ function holeCard(title, h, course, playOf) {
   const playHref = h.play ? `#/round/${h.play.roundId}/review/${h.play.hole}?home=home-holes` : null;
   const tiles = [tile(prev.svg, String(h.n), { sub: `Par ${h.par}${ch?.metres ?? prev.length ? ` · ${ch?.metres ?? prev.length} m` : ''}` })];
   if (dh && h.play.shots) tiles.push(tile(holeThumb(dh, holeFor(course, dh.hole)), '', { href: playHref, score: dh.score, toPar: dh.toPar, sub: shortDate(h.play.date) }));
+  const which = title === 'Best hole' ? 'best' : 'worst';
   return `
-    <div class="hm-card">
+    <div class="hm-card hole-card ${which}" data-fx-mark="${which}">
       <div class="hm-tiles${tiles.length > 1 ? ' two' : ''}">${tiles.join('')}</div>
       <div class="hm-text">
         <span class="hm-kicker">${esc(title)}</span>
         <b>Hole ${h.n}</b>
-        <span class="hm-big">${avgSigned(h.avgToPar)}<small> avg to par</small></span>
-        <small>Averages ${one(h.avgScore)} on a par ${h.par} over ${h.plays} ${h.plays === 1 ? 'play' : 'plays'}.</small>
-        ${h.play ? `<a href="${playHref}">${title === 'Best hole' ? 'Best' : 'Worst'} there: ${h.play.score} (${esc(scoreName(h.play.toPar).toLowerCase())}), ${shortDate(h.play.date)}</a>` : ''}
+        <span class="hm-big"><span class="cnt">${avgSigned(h.avgToPar)}</span><small> avg to par</small></span>
       </div>
+      <p class="hm-more"><small>Averages ${one(h.avgScore)} on a par ${h.par} over ${h.plays} ${h.plays === 1 ? 'play' : 'plays'}.</small>
+        ${h.play ? `<a href="${playHref}">${which === 'best' ? 'Best' : 'Worst'} there: ${h.play.score} (${esc(scoreName(h.play.toPar).toLowerCase())}), ${shortDate(h.play.date)}</a>` : ''}</p>
     </div>`;
 }
 
@@ -188,49 +198,143 @@ function holeStrip(st) {
     <span class="hs-cell ${cls(h.avgToPar)}" title="Hole ${h.n}: ${h.plays} plays"><i>${h.n}</i><b>${h.avgToPar == null ? '·' : avgSigned(h.avgToPar)}</b></span>`).join('')}</div>`).join('')}</div>`;
 }
 
-function statsHtml(course, st, playOf) {
+// A title whose letters rise in one by one (screen readers get the plain
+// text). Words stay whole: a line only breaks between them.
+const letters = (t) => `<span class="sr-only">${esc(t)}</span><span class="ltrs" aria-hidden="true">${String(t).split(/(\s+)/).map((w) => (/^\s+$/.test(w) ? ' '
+  : `<span class="wd">${[...w].map((c) => `<span class="ltr">${esc(c)}</span>`).join('')}</span>`)).join('')}</span>`;
+
+// The parts of the page under the opening screen: [id, name, line under it].
+// Each is a section with a scene of its own (homeart.js).
+const GROUPS = {
+  scoring: ['Scoring', 'Your lowest rounds and each nine'],
+  holes: ['Holes', 'Your best and worst, and every hole to par'],
+  highlights: ['Highlights', 'Shots worth remembering'],
+  more: ['More stats', 'Fairways, greens, putts and the score mix'],
+};
+function groupHead(id, num, anchor = '') {
+  const [name, tag] = GROUPS[id];
+  return `${anchor ? `<span class="grp-anchor" id="${anchor}"></span>` : ''}<header class="grp-hero"><div class="grp-hero-in">
+    <span class="grp-num">${String(num).padStart(2, '0')}<i class="grp-rule" aria-hidden="true"></i></span>
+    <h2 class="grp-title">${letters(name)}</h2><p class="grp-tag">${tag}</p></div></header>`;
+}
+
+// A stat tile; its number (and to-par beside it) counts up as it arrives.
+const t = (big, label, sub = '', href = null, tp = null) => `<${href ? `a href="${href}"` : 'div'} class="tile">
+  <b><span class="cnt">${big}</span>${tp != null ? ` <small class="tp">${tp}</small>` : ''}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</${href ? 'a' : 'div'}>`;
+
+function sectionsHtml(course, st, playOf) {
   if (!st.rounds) {
-    return `<p class="note home-empty">Your stats for ${esc(course.name)} show here once you've finished a hole on it. Rounds typed in from a scorecard count too.</p>`;
+    return `<p class="home-note">Your stats for ${esc(course.name)} show here once you've finished a hole on it. Rounds typed in from a scorecard count too.</p>`;
   }
-  const t = (big, label, sub = '', href = null) => `<${href ? `a href="${href}"` : 'div'} class="tile">
-    <b>${big}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</${href ? 'a' : 'div'}>`;
-  const low = (x, len) => x && t(`${x.score} <small class="tp">${signed(x.toPar)}</small>`, `Lowest ${len}`, shortDate(x.date), `#/round/${x.roundId}/card`);
+  const low = (x, len) => x && t(x.score, `Lowest ${len}`, shortDate(x.date), `#/round/${x.roundId}/card`, signed(x.toPar));
   const d = st.scoreDist;
   const mix = [['eagle', 'Eagles+'], ['birdie', 'Birdies'], ['par', 'Pars'], ['bogey', 'Bogeys'], ['double', 'Double+']];
+  let n = 0;
+  const holes = st.bestHole || st.worstHole || st.holeStats.some((h) => h.plays);
   return `
-    <h2>Scoring</h2>
-    <div class="tiles">
-      ${low(st.lowest18, 18) ?? ''}
-      ${st.lowest18 ? t(`${one(st.lowest18.avgScore)} <small class="tp">${avgSigned(st.lowest18.avgToPar)}</small>`, 'Average 18', `${st.lowest18.count} full ${st.lowest18.count === 1 ? 'round' : 'rounds'}`) : ''}
-      ${low(st.lowest9, 9) ?? ''}
-      ${t(st.rounds, st.rounds === 1 ? 'Round' : 'Rounds', `${st.holes} holes finished`)}
-    </div>
+    <section class="grp" data-grp="scoring">
+      ${groupHead('scoring', ++n)}
+      <div class="tiles">
+        ${low(st.lowest18, 18) ?? ''}
+        ${st.lowest18 ? t(one(st.lowest18.avgScore), 'Average 18', `${st.lowest18.count} full ${st.lowest18.count === 1 ? 'round' : 'rounds'}`, null, avgSigned(st.lowest18.avgToPar)) : ''}
+        ${low(st.lowest9, 9) ?? ''}
+        ${t(st.rounds, st.rounds === 1 ? 'Round' : 'Rounds', `${st.holes} holes finished`)}
+      </div>
+      <h3>Each nine</h3>
+      <div class="tiles">${st.nines.map((nn) => t(
+        nn.avgScore == null ? '–' : one(nn.avgScore),
+        `Holes ${nn.label}`,
+        nn.rounds ? `Par ${nn.par} · ${nn.rounds} ${nn.rounds === 1 ? 'time' : 'times'}${nn.best ? ` · best ${nn.best.score}` : ''}` : `Par ${nn.par} · not played in full yet`,
+        null, nn.avgScore == null ? null : avgSigned(nn.avgToPar),
+      )).join('')}</div>
+    </section>
 
-    <h2>Each nine</h2>
-    <div class="tiles">${st.nines.map((n) => t(
-      n.avgScore == null ? '–' : `${one(n.avgScore)} <small class="tp">${avgSigned(n.avgToPar)}</small>`,
-      `Holes ${n.label}`,
-      n.rounds ? `Par ${n.par} · ${n.rounds} ${n.rounds === 1 ? 'time' : 'times'}${n.best ? ` · best ${n.best.score}` : ''}` : `Par ${n.par} · not played in full yet`,
-    )).join('')}</div>
+    ${holes ? `<section class="grp" data-grp="holes">
+      ${groupHead('holes', ++n, 'home-holes')}
+      ${holeCard('Best hole', st.bestHole, course, playOf)}
+      ${holeCard('Worst hole', st.worstHole, course, playOf)}
+      ${titled('h3', 'Hole by hole', 'home-strip', 'Average score to par on each hole. Red is under par, blue over.', 'data-fx-mark="strip"')}
+      ${holeStrip(st)}
+    </section>` : ''}
 
-    ${st.bestHole || st.worstHole ? `<h2 id="home-holes">Best and worst holes</h2>
-    ${holeCard('Best hole', st.bestHole, course, playOf)}
-    ${holeCard('Worst hole', st.worstHole, course, playOf)}` : ''}
-    ${titled('h2', 'Hole by hole', 'home-strip', 'Average score to par on each hole. Red is under par, blue over.')}
-    ${holeStrip(st)}
+    ${st.highlights.length ? `<section class="grp" data-grp="highlights">
+      ${groupHead('highlights', ++n, 'home-highlights')}
+      ${st.highlights.map((h) => highlightCard(h, course, playOf)).join('')}
+    </section>` : ''}
 
-    ${st.highlights.length ? `<h2 id="home-highlights">Highlights</h2>${st.highlights.map((h) => highlightCard(h, course, playOf)).join('')}` : ''}
+    <section class="grp" data-grp="more">
+      ${groupHead('more', ++n)}
+      <div class="tiles">
+        ${t(st.fairwayPct == null ? '–' : `${st.fairwayPct}%`, 'Fairways hit')}
+        ${t(st.girPct == null ? '–' : `${st.girPct}%`, 'Greens in regulation')}
+        ${t(st.puttsPerHole == null ? '–' : one(st.puttsPerHole * 18), 'Putts per 18', st.threePutts ? `${st.threePutts} three-putt${st.threePutts === 1 ? '' : 's'}` : '')}
+        ${t(st.scramblePct == null ? '–' : `${st.scramblePct}%`, 'Scrambling', 'Par or better after missing the green')}
+        ${t([3, 4, 5].map((p) => one(st.avgByPar[p])).join(' / '), 'Par 3 / 4 / 5', 'Average score')}
+        ${st.drivingDistance != null ? t(`${Math.round(st.drivingDistance)} m`, 'Driving distance', 'Average') : ''}
+      </div>
+      <h3>Score mix</h3>
+      <div class="score-mix">${mix.map(([k, label]) => `<span class="${k}"><b>${d[k]}</b>${label}</span>`).join('')}</div>
+    </section>`;
+}
 
-    <h2>More stats</h2>
-    <div class="tiles">
-      ${t(st.fairwayPct == null ? '–' : `${st.fairwayPct}%`, 'Fairways hit')}
-      ${t(st.girPct == null ? '–' : `${st.girPct}%`, 'Greens in regulation')}
-      ${t(st.puttsPerHole == null ? '–' : one(st.puttsPerHole * 18), 'Putts per 18', st.threePutts ? `${st.threePutts} three-putt${st.threePutts === 1 ? '' : 's'}` : '')}
-      ${t(st.scramblePct == null ? '–' : `${st.scramblePct}%`, 'Scrambling', 'Par or better after missing the green')}
-      ${t([3, 4, 5].map((p) => one(st.avgByPar[p])).join(' / '), 'Par 3 / 4 / 5', 'Average score')}
-      ${st.drivingDistance != null ? t(`${Math.round(st.drivingDistance)} m`, 'Driving distance', 'Average') : ''}
-    </div>
-    <div class="score-mix">${mix.map(([k, label]) => `<span class="${k}"><b>${d[k]}</b>${label}</span>`).join('')}</div>`;
+// The lowest whole rounds here (18s first, then 9s), for the honour board.
+export function bestRounds(items, max = 5) {
+  const full = items.filter((x) => x.r.holesPlayed > 0 && x.r.holesPlayed === x.r.holes.length);
+  const by = (len) => full.filter((x) => x.r.holes.length === len)
+    .sort((a, b) => a.r.toPar - b.r.toPar || a.r.score - b.r.score || b.round.date.localeCompare(a.round.date));
+  return [...by(18), ...by(9)].slice(0, max).map((x) => ({ date: shortDate(x.round.date), score: x.r.score, toPar: x.r.toPar, holes: x.r.holes.length }));
+}
+
+// What the scenes draw: the opening hole (the first with a map), your best
+// rounds, and your best and worst holes.
+function stageData(course, st, items) {
+  if (!course) return { hole: null, board: [], book: [] };
+  const frame = (n) => { try { return holeFrame(course.holes[n - 1]); } catch { return null; } };
+  let hole = null;
+  for (const h of course.holes) { hole = frame(h.n); if (hole) break; }
+  const page = (h, which) => h && {
+    which, n: h.n, par: h.par, metres: course.holes[h.n - 1]?.metres ?? null, avg: h.avgToPar,
+    score: h.play?.score ?? null, toPar: h.play?.toPar ?? null, frame: frame(h.n),
+  };
+  return {
+    name: course.name, hole,
+    board: st?.rounds ? bestRounds(items) : [],
+    book: [page(st?.bestHole, 'best'), page(st?.worstHole, 'worst')].filter(Boolean),
+    last: course.holes.at(-1)?.n ?? 18,
+  };
+}
+
+function heroHtml({ course, kicker, par, st, active, activeLine, pick }) {
+  const resume = active && activeLine ? `
+    <a class="hero-resume" href="#/round/${active.id}/hole/${active.currentHole ?? 1}">
+      <i class="live" aria-hidden="true"></i><span><b>Continue round</b><small>${activeLine}</small></span><i class="chev" aria-hidden="true"></i></a>` : '';
+  if (!course) {
+    return `
+    <section class="grp home-hero" data-grp="course">
+      <div class="hero-copy">
+        <p class="hero-brand"><i aria-hidden="true"></i>Golf Tracker</p>
+        <span class="hero-eyebrow">Get started</span>
+        <h1 class="hero-name">${letters('Add your course')}</h1>
+        <p class="hero-sub">Find it by name or draw it on the map, then start a round here.</p>
+      </div>
+      <div class="hero-actions one"><a class="btn hero-start" href="#/courses"><span>Add a course</span></a></div>
+    </section>`;
+  }
+  return `
+    <section class="grp home-hero" data-grp="course">
+      <div class="hero-copy">
+        <p class="hero-brand"><i aria-hidden="true"></i>Golf Tracker</p>
+        ${resume}
+        <span class="hero-eyebrow">${esc(kicker)}</span>
+        <h1 class="hero-name">${letters(course.name)}</h1>
+        <p class="hero-sub">${course.holes.length} holes · par ${par}${st.rounds ? ` · ${st.rounds} ${st.rounds === 1 ? 'round' : 'rounds'} played` : ''}</p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn hero-start" data-start="${course.id}"><span>${active ? 'New round' : 'Start round'}</span></button>
+        <button class="btn hero-other" data-a="other"><span>Another course</span></button>
+        ${pick.why !== 'home' ? '<button class="link-btn hero-link" data-a="home">Make this my home course</button>' : ''}
+      </div>
+    </section>`;
 }
 
 export async function homeView(root) {
@@ -261,6 +365,14 @@ export async function homeView(root) {
     return derived.get(course.id);
   }
 
+  // The page floats over a stage of moving scenes (homefx.js, homeart.js);
+  // a slim glass bar with Start round comes down once the big button has
+  // scrolled away.
+  root.innerHTML = `<div class="fx-stage" aria-hidden="true"></div><div class="fx-cap" aria-hidden="true"></div>
+    <div class="home-mini" inert aria-hidden="true"><div class="mini-in"></div></div><div class="home-body"></div>`;
+  const stage = root.querySelector('.fx-stage'), content = root.querySelector('.home-body'), mini = root.querySelector('.mini-in');
+  let fx = null, stageKey = null, opened = false;
+
   async function draw() {
     const course = pick.course;
     const items = course ? await itemsFor(course) : [];
@@ -268,25 +380,25 @@ export async function homeView(root) {
     const playOf = (roundId, hole) => items.find((x) => x.round.id === roundId)?.r.holes.find((h) => h.hole === hole);
     const kicker = { home: 'Home course', nearest: `Nearest course${pick.km != null ? ` · ${pick.km < 10 ? pick.km.toFixed(1) : Math.round(pick.km)} km` : ''}`, 'most-played': 'Your most played course' }[pick.why] ?? 'Choose a home course in Courses';
     const par = course ? course.holes.reduce((a, h) => a + h.par, 0) : 0;
-    root.innerHTML = `
-    <section class="page home">
-      <header class="brand"><h1>Golf Tracker</h1></header>
-      ${active && activeLine ? `
-        <a class="resume" href="#/round/${active.id}/hole/${active.currentHole ?? 1}">
-          <span>Continue round</span><small>${activeLine}</small></a>` : ''}
-      ${course ? `
-      <div class="home-course">
-        <span class="hm-eyebrow">${esc(kicker)}</span>
-        <h2>${esc(course.name)}</h2>
-        <p>${course.holes.length} holes · par ${par}${st.rounds ? ` · ${st.rounds} ${st.rounds === 1 ? 'round' : 'rounds'} played` : ''}</p>
-        <button class="btn primary wide" data-start="${course.id}">${active ? 'Start a new round' : 'Start round'}</button>
-        ${pick.why !== 'home' ? `<button class="link-btn" data-a="home">Make this my home course</button>` : ''}
-      </div>
-      <button class="btn ghost wide" data-a="other">Start a round at another course</button>
-      ${statsHtml(course, st, playOf)}`
-      : `<p class="empty">No courses yet. <a href="#/courses">Add your course</a> to start a round.</p>`}
+    const data = stageData(course, st, items);
+    const key = JSON.stringify([course?.id ?? null, course?.updatedAt ?? null, data.board, data.book.map((b) => [b.which, b.n, b.score]), !!data.hole]);
+    if (key !== stageKey) { stageKey = key; stage.innerHTML = homeStageHtml(data); }
+    fx?.before();
+    content.innerHTML = `
+    <section class="page home home-page">
+      ${heroHtml({ course, kicker, par, st, active, activeLine, pick })}
+      ${course ? sectionsHtml(course, st, playOf) : ''}
       ${unsaved ? `<a class="backup-nag" href="#/settings">${unsaved} ${unsaved === 1 ? 'round isn\'t' : 'rounds aren\'t'} in a backup yet. Export one.</a>` : ''}
     </section>`;
+    mini.innerHTML = course
+      ? `<span class="mini-name">${esc(course.name)}</span><button class="mini-start" data-start="${course.id}">${active ? 'New round' : 'Start round'}</button>`
+      : '<span class="mini-name">Golf Tracker</span><a class="mini-start" href="#/courses">Add a course</a>';
+    if (!opened) {
+      opened = true;
+      if (!reducedMotion()) { try { homeOpening(content); } catch { /* decoration only */ } }
+    }
+    if (fx) fx.refresh();
+    else fx = mountHomeFx(root, { scenes: HOME_SCENES });
   }
 
   await draw();
@@ -325,6 +437,7 @@ export async function homeView(root) {
         : '<p class="sheet-note">No other courses on this phone yet.</p>'}
       <a class="btn ghost wide" href="#/courses">Find or add a course</a>`,
     (el, close) => {
+      el.classList.add('fx-sheet');
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-pick]');
         if (b) { close(); start(courseById.get(b.dataset.pick)); return; }
@@ -344,5 +457,5 @@ export async function homeView(root) {
       draw();
     }
   });
-  return { destroy() { gone = true; } };
+  return { destroy() { gone = true; fx?.destroy(); } };
 }

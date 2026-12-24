@@ -53,6 +53,10 @@ const ICON = {
   gauge: svgIc('<path d="M3.4 14.2a6.6 6.6 0 1 1 13.2 0"/><path d="M10 14.2l3.2-4.4"/>'),
 };
 
+// Where an element sits on the page by layout, so a card still sliding in
+// (its reveal) is measured where it will settle.
+const pageTop = (el) => { let y = 0; for (let n = el; n; n = n.offsetParent) y += n.offsetTop; return y; };
+
 const SOURCE_LABEL = { osm: 'OpenStreetMap', shared: 'Added by players', gca: 'GolfCourseAPI · not on the map yet' };
 const KICKER_SOURCE = { osm: 'From OpenStreetMap', shared: 'From other players', gca: 'From GolfCourseAPI', manual: 'Added by you' };
 
@@ -230,8 +234,8 @@ export async function coursesView(root) {
   // The atlas shows the plate of the course whose card is in the middle of
   // the screen. A change waits a moment, so a fling past a card doesn't flicker.
   let tops = [], shown = first?.id ?? null, pending = null, plateTimer = 0;
-  const onMeasure = ({ page: p, sy }) => {
-    tops = [...p.querySelectorAll('.course-card')].map((el) => [el.getBoundingClientRect().top + sy, el.dataset.cid]);
+  const onMeasure = ({ page: p }) => {
+    tops = [...p.querySelectorAll('.course-card')].map((el) => [pageTop(el), el.dataset.cid]);
   };
   const onFrame = ({ raw, vh }) => {
     if (!tops.length) return;
@@ -719,12 +723,11 @@ export async function courseEditView(root, { courseId }) {
 
   // The holes whose tiles are in the middle of the screen light up on the plate.
   let rows = [], lit = '';
-  const onMeasure = ({ page: p, sy }) => {
+  const onMeasure = ({ page: p }) => {
     const by = new Map();
     for (const t of p.querySelectorAll('.ce-holes .ht')) {
-      const r = t.getBoundingClientRect();
-      const top = Math.round(r.top + sy);
-      if (!by.has(top)) by.set(top, { top, bottom: r.bottom + sy, ns: [] });
+      const top = Math.round(pageTop(t));
+      if (!by.has(top)) by.set(top, { top, bottom: top + t.offsetHeight, ns: [] });
       by.get(top).ns.push(t.dataset.n);
     }
     rows = [...by.values()].sort((a, b) => a.top - b.top);

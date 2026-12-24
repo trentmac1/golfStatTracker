@@ -55,7 +55,7 @@ export function courseFacts(course, rounds = []) {
 }
 
 // A course's name without the words every club has, for the chart's flags.
-const FILLER = /\b(golf|country|club|course|links|resort|public|the|and|&|inc\.?|ltd\.?|association|assoc\.?)\b/gi;
+const FILLER = /\b(golf|country|club|course|links|resort|public|the|and|inc|ltd|association|assoc)\b\.?|&/gi;
 export function shortName(name) {
   const s = String(name ?? '').replace(FILLER, ' ').replace(/[\s,–-]+$/g, '').replace(/^\s*[,–-]+/, '').replace(/\s+/g, ' ').trim();
   return s || String(name ?? '').trim();
@@ -534,6 +534,7 @@ const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const CHART_MINI = { cx: 300, cy: 520, R: 118 };
 const IN = 0.56;     // the share of the radius that's true to scale
 const RIM_KM = 3000; // what reaches the rim
+const LOCAL_KM = 60; // courses this near set the scale
 // The range drawn true to scale: a round number of km past your farthest course.
 export function chartRange(farKm) {
   return [3, 5, 10, 15, 20, 30, 40, 60, 100, 150, 200, 300].find((v) => v >= farKm * 1.2) ?? 300;
@@ -608,7 +609,12 @@ export function chartLayout({ centre, courses = [], homeId = null, you = false, 
     if (!p || !centre) continue;
     items.push({ id: x.id, name: x.name, short: shortName(x.name), p, km: distance(centre, p) / 1000, home: x.id === homeId });
   }
-  const L = chartRange(Math.max(0, ...items.map((x) => (x.km < RIM_KM ? x.km : 0))));
+  // To scale: the courses round about (within 60 km), so one far away (a
+  // holiday course) doesn't crowd the rest into the middle; it goes out on the
+  // squeezed band. With none near, the nearest group sets it.
+  const kms = items.map((x) => x.km).filter((k) => k < RIM_KM);
+  const local = kms.filter((k) => k <= LOCAL_KM);
+  const L = chartRange(Math.max(0, ...(local.length ? local : kms)));
   const flags = items.map((x) => ({ ...x, at: chartXY(centre, x.p, L, geo) }));
   const boxes = placeLabels(flags, geo);
   return { centre, L, rings: placeRingLabels(chartRings(L), boxes, geo), flags, you, geo };

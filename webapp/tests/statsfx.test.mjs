@@ -76,6 +76,14 @@ test('statsfx: numbers count up in the format they are shown in', () => {
   assert.equal(countText(numberParts('−2.6'), 0.5), '−1.3');
   // Nothing to count in a dash.
   assert.equal(hasNumbers(numberParts('–')), false);
+  // Thousands separators: one number, separators kept on the way (a course's length).
+  for (const text of ['6,012 m', '12,345', '1,000,000', '6,012.5']) assert.equal(countText(numberParts(text), 1), text, `${text} ends as written`);
+  assert.equal(countText(numberParts('6,012 m'), 0.5), '3,006 m');
+  assert.equal(countText(numberParts('6,012 m'), 0), '0 m');
+  assert.equal(countText(numberParts('6,012'), 1, numberParts('5,800')), '6,012');
+  assert.equal(countText(numberParts('6,012'), 0, numberParts('5,800')), '5,800');
+  // A list separated by commas without spaces still reads as a list ("1,2" is not a thousand).
+  assert.equal(numberParts('1,2').filter((x) => typeof x === 'object').length, 2);
 });
 
 test('statsfx: a redrawn number moves from its old value to its new one', () => {

@@ -72,14 +72,18 @@ export function navSpot(mixes) {
 // The numbers in a stat's text, so it can count up: "33 · 39 · 60%" →
 // ['', {v:33,d:0}, ' · ', {v:39,d:0}, ' · ', {v:60,d:0}, '%']. Signs stay
 // with their number ("−2.6", "+8"); decimals are kept as written.
-const NUM = /([+−-]?)(\d+(?:\.\d+)?)/g;
+// A number written with thousands separators ("6,012 m") counts as one,
+// and keeps its separators on the way up.
+const NUM = /([+−-]?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/g;
 export function numberParts(text) {
   const parts = [];
   let at = 0;
   for (const m of String(text).matchAll(NUM)) {
     parts.push(text.slice(at, m.index));
     const neg = m[1] === '−' || m[1] === '-';
-    parts.push({ v: Number(m[2]) * (neg ? -1 : 1), d: (m[2].split('.')[1] ?? '').length, sign: m[1] });
+    const grouped = m[2].includes(',');
+    const digits = m[2].replace(/,/g, '');
+    parts.push({ v: Number(digits) * (neg ? -1 : 1), d: (digits.split('.')[1] ?? '').length, sign: m[1], ...(grouped ? { g: true } : {}) });
     at = m.index + m[0].length;
   }
   parts.push(String(text).slice(at));
@@ -96,7 +100,8 @@ export function countText(parts, f, from = null) {
     const a = fromVals ? fromVals[n] : 0;
     n += 1;
     const v = f >= 1 ? p.v : a + (p.v - a) * f;
-    const abs = Math.abs(v).toFixed(p.d);
+    const fixed = Math.abs(v).toFixed(p.d);
+    const abs = p.g ? fixed.replace(/^\d+/, (w) => w.replace(/\B(?=(\d{3})+$)/g, ',')) : fixed;
     // Keep the sign as written; a value counting through zero shows its final sign.
     const sign = p.sign === '+' ? '+' : p.v < 0 || (p.sign && v < 0) ? (p.sign === '-' ? '-' : '−') : '';
     return `${sign}${abs}`;

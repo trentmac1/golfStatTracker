@@ -17,9 +17,9 @@
 import { AW, f1, svg, smoothPath, rng, at, $ } from './statsart.js';
 import { roundsSceneHtml, cloud, ROUNDS_SCENES } from './roundsart.js';
 import { SEASONS } from '../roundlist.js';
-import { toLocal } from '../geo.js';
-import { holeLine, estimateFairway, ringPts } from '../holemap.js';
-import { greenRadius, holeFor } from '../stats.js';
+import { holeLine } from '../holemap.js';
+import { holeFor } from '../stats.js';
+import { mappedHoles, canDraw, fitCourse, courseMap, flatMap } from './coursemap.js';
 
 // ---------- weather ----------
 const WEATHERS = ['hot', 'cold', 'rain'];
@@ -92,9 +92,6 @@ function weatherLayers() {
 // in the gap before the hole tiles come up (and inside what a phone shows of
 // the board's width).
 export const FRAME = { x: 128, y: 432, w: 344, h: 318 };
-const avg = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
-const ll = (p) => (Array.isArray(p) ? { lat: p[0], lon: p[1] } : p);
-const okRing = (r) => Array.isArray(r) && r.length >= 3;
 const scoreCls = (v) => (v == null ? '' : v <= -2 ? 'b-u2' : v < 0 ? 'b-u' : v === 0 ? 'b-e' : v === 1 ? 'b-o' : 'b-o2');
 
 // Where each shot of a hole was played from, then where the last one finished.
@@ -114,80 +111,19 @@ function along(pts) {
 }
 
 // What the map shows for a round: the course's holes from their map, turned
-// to fit the frame (north up if that fits nearly as well), and the round's
-// holes in the order played, each with its path (shots, or tee to green), its
-// score and where it lands. kind 'loop' (a plain ring of the round's holes)
-// when too few holes have a tee and green on the map.
+// to fit the frame (north up if that fits nearly as well; coursemap.js), and
+// the round's holes in the order played, each with its path (shots, or tee to
+// green), its score and where it lands. kind 'loop' (a plain ring of the
+// round's holes) when too few holes have a tee and green on the map.
 // current: the hole being played (a round in progress), marked on the map.
 export function routing(course, r, { current = null } = {}) {
-  const holes = course?.holes ?? [];
-  const geo = holes.map((h) => ({ h, line: holeLine(h) })).filter((x) => x.line?.length >= 2);
+  const geo = mappedHoles(course);
   const played = (r?.holes ?? []).filter((dh) => dh.complete || dh.started || dh.hole === current);
-  if (geo.length < Math.max(3, Math.ceil(holes.length / 2))) return loopRouting(r?.holes ?? [], current);
-
-  const all = geo.flatMap((x) => x.line);
-  const O = { lat: avg(all.map((p) => p.lat)), lon: avg(all.map((p) => p.lon)) };
-  const local = (p) => { const q = toLocal(O, ll(p)); return [q.x, -q.y]; };
-  // What has to fit: the lines of play and the round's shots.
-  const pts = geo.flatMap((x) => x.line.map(local));
-  for (const dh of played) for (const p of shotPath(dh)) pts.push(local(p));
-  const fitAt = (deg) => {
-    const t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const [x, y] of pts) {
-      const u = x * c - y * s, v = x * s + y * c;
-      if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v;
-    }
-    return { deg, c, s, k: Math.min(FRAME.w / Math.max(1, x1 - x0), FRAME.h / Math.max(1, y1 - y0)), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
-  };
-  const north = fitAt(0);
-  let best = north;
-  for (let d = 3; d < 180; d += 3) { const f = fitAt(d); if (f.k > best.k) best = f; }
-  if (north.k >= best.k * 0.9) best = north;
-  // A small course isn't blown up past about 0.6 board units a metre.
-  const k = Math.min(best.k, 0.6);
-  const P = (p) => {
-    const [x, y] = local(p);
-    const u = x * best.c - y * best.s, v = x * best.s + y * best.c;
-    return [FRAME.x + FRAME.w / 2 + (u - best.cx) * k, FRAME.y + FRAME.h / 2 + (v - best.cy) * k];
-  };
-  const ring = (r) => ringPts(r).map(P);
-
-  const map = { land: [], woods: [], trees: [], fairways: [], water: [], tees: [], bunkers: [], greens: [], routes: [], numbers: [] };
-  let osm = false;
-  for (const { h, line } of geo) {
-    const fe = h.features ?? {};
-    const lp = line.map(P);
-    map.land.push(lp);
-    map.routes.push(lp);
-    if (['fairways', 'trees', 'treeRows', 'tees', 'bunkers', 'water', 'woods', 'clearings'].some((key) => fe[key]?.length > 0)
-      || (okRing(h.shape?.polygon) && h.shape.source !== 'estimate')) osm = true;
-    if (fe.woods?.length) map.woods.push({ rings: fe.woods.filter(okRing).map(ring), holes: (fe.clearings ?? []).filter(okRing).map(ring) });
-    for (const t of fe.trees ?? []) map.trees.push(P(ll(t)));
-    for (const row of fe.treeRows ?? []) {
-      const p = ringPts(row).map(P);
-      for (let i = 0; i + 1 < p.length; i++) {
-        const n = Math.max(1, Math.round(Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) / Math.max(1.5, 7 * k)));
-        for (let j = 0; j < n; j++) map.trees.push([p[i][0] + ((p[i + 1][0] - p[i][0]) * j) / n, p[i][1] + ((p[i + 1][1] - p[i][1]) * j) / n]);
-      }
-    }
-    const fws = (fe.fairways ?? []).filter(okRing);
-    if (fws.length) map.fairways.push(...fws.map(ring));
-    else { const est = estimateFairway(h); if (okRing(est)) map.fairways.push(ring(est)); }
-    for (const w of (fe.water ?? []).filter(okRing)) map.water.push(ring(w));
-    const tees = (fe.tees ?? []).filter(okRing);
-    if (tees.length) map.tees.push(...tees.map((t) => ({ ring: ring(t) })));
-    else map.tees.push({ at: lp[0] });
-    for (const b of (fe.bunkers ?? h.shape?.bunkers ?? []).filter(okRing)) map.bunkers.push(ring(b));
-    if (okRing(h.shape?.polygon)) map.greens.push({ ring: ring(h.shape.polygon) });
-    else if (h.green) map.greens.push({ at: P(h.green), r: Math.max(2.2, greenRadius(h) * k) });
-    // The hole's number, just behind its tee.
-    const [tx, ty] = lp[0], [nx, ny] = lp[1];
-    const d = Math.hypot(nx - tx, ny - ty) || 1;
-    map.numbers.push({ n: h.n, at: [tx - ((nx - tx) / d) * 9, ty - ((ny - ty) / d) * 9 + 3] });
-  }
-  // Too many trees to draw: keep an even spread of them.
-  if (map.trees.length > 700) { const step = map.trees.length / 700; map.trees = Array.from({ length: 700 }, (_, i) => map.trees[Math.floor(i * step)]); }
+  if (!canDraw(course, geo)) return loopRouting(r?.holes ?? [], current);
+  // The lines of play and the round's shots have to fit.
+  const fit = fitCourse(course, FRAME, { extra: played.flatMap(shotPath), geo });
+  const { P, k } = fit;
+  const cm = courseMap(course, fit);
 
   const plays = [];
   r?.holes?.forEach((dh, i) => {
@@ -208,7 +144,7 @@ export function routing(course, r, { current = null } = {}) {
       now: isNow ? (shots.length ? P(shots.at(-1)) : line ? P(line[0]) : null) : null,
     });
   });
-  return { kind: 'map', deg: best.deg, k, osm, map, plays };
+  return { kind: 'map', deg: fit.deg, k, osm: cm.osm, map: flatMap(cm), plays };
 }
 
 // A round on a course with no map: its holes round a plain loop, out up the

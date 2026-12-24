@@ -428,9 +428,9 @@ const ROLL = { p0: [104, 530], c: [226, 540], p1: [309, 581] };
 function cupScene() {
   const { x: cx, y: cy, rx, ry } = CUP;
   const G = 446;
-  const ground = `M-60 ${G}C120 ${G - 6} 460 ${G - 8} 660 ${G + 2}V${AH + 80}H-60Z`;
+  const ground = `M-60 ${G}C120 ${G - 6} 460 ${G - 8} 660 ${G + 2}V${AH + 260}H-60Z`;
   // The green in front of the cup, drawn again over the ball so it can drop out of sight.
-  const front = `M-60 ${cy}H${cx - rx}A${rx} ${ry} 0 0 0 ${cx + rx} ${cy}H660V${AH + 80}H-60Z`;
+  const front = `M-60 ${cy}H${cx - rx}A${rx} ${ry} 0 0 0 ${cx + rx} ${cy}H660V${AH + 260}H-60Z`;
   const R = rng(9);
   const bokeh = Array.from({ length: 11 }, (_, i) => {
     const r = 16 + R() * 46, x = R() * 600, y = 120 + R() * 330;
@@ -498,23 +498,31 @@ function duskScene() {
   ].map(([x, y, w, h], i) => `<rect class="dk-win" data-o="${(0.18 + R() * 0.3).toFixed(3)}" x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5"/>`).join('');
   const lamps = [[392, 628], [424, 646], [458, 666]].map(([x, y], i) => `<path class="dk-post" d="M${x} ${y}V${y - 24}"/><circle class="dk-lamp" data-o="${(0.22 + i * 0.07).toFixed(2)}" cx="${x}" cy="${y - 26}" r="3.4"/>`).join('');
   const flies = Array.from({ length: 9 }, (_, i) => `<i class="ffly" style="${at(60 + R() * 480, 560 + R() * 200, 6, 6)};animation-delay:${f1(-R() * 9)}s;animation-duration:${f1(7 + R() * 6)}s"></i>`).join('');
+  // The sky stays put while the clubhouse and its land ride up with the page,
+  // so the sky layer carries on down to the foot of the screen (glow, then
+  // ground) to show behind them as they come up; the land runs on past the
+  // foot so it never lifts clear of it.
   return `
     <div class="ly">${svg(`
-      <defs>${vgrad('dk-sky', 0, H0, [[0, 'var(--dk-sky-1)'], [0.45, 'var(--dk-sky-2)'], [0.78, 'var(--dk-sky-3)'], [1, 'var(--dk-sky-4)']])}</defs>
-      <rect x="-60" y="-10" width="720" height="${H0 + 40}" fill="url(#dk-sky)"/>`)}</div>
+      <defs>
+        ${vgrad('dk-sky', 0, H0, [[0, 'var(--dk-sky-1)'], [0.45, 'var(--dk-sky-2)'], [0.78, 'var(--dk-sky-3)'], [1, 'var(--dk-sky-4)']])}
+        ${vgrad('dk-below', H0 + 20, AH, [[0, 'var(--dk-sky-4)'], [0.4, 'var(--dk-land-1)'], [1, 'var(--dk-land-2)']])}
+      </defs>
+      <rect x="-60" y="-10" width="720" height="${H0 + 40}" fill="url(#dk-sky)"/>
+      <rect x="-60" y="${H0 + 20}" width="720" height="${AH - H0 + 240}" fill="url(#dk-below)"/>`)}</div>
     <i class="dk-night"></i>
     <i class="dk-stars"></i>
     <div class="ly mv l-sky"><i class="dk-sun" style="${at(400, 440, 130, 130)}"></i></div>
     <i class="dk-glow" style="${at(90, 420, 330, 260)}"></i>
     <div class="ly mv l-house">${svg(`
       ${treeLine(H0 - 2, 22, 8).replaceAll('class="trees', 'class="dk-trees')}
-      <path class="dk-hill" d="M-60 ${H0 + 4}C80 ${H0 - 10} 200 ${H0 - 8} 300 ${H0 - 2}S520 ${H0 + 8} 660 ${H0 - 6}V${AH + 60}H-60Z"/>
+      <path class="dk-hill" d="M-60 ${H0 + 4}C80 ${H0 - 10} 200 ${H0 - 8} 300 ${H0 - 2}S520 ${H0 + 8} 660 ${H0 - 6}V${AH + 260}H-60Z"/>
       ${house}${wins}`)}
       ${flagEl(241, 405, 26)}
     </div>
     <div class="ly mv l-land">${svg(`
       <defs>${vgrad('dk-land', H0, AH, [[0, 'var(--dk-land-1)'], [1, 'var(--dk-land-2)']])}</defs>
-      <path d="M-60 ${H0 + 30}C120 ${H0 + 18} 380 ${H0 + 26} 660 ${H0 + 14}V${AH + 60}H-60Z" fill="url(#dk-land)"/>
+      <path d="M-60 ${H0 + 30}C120 ${H0 + 18} 380 ${H0 + 26} 660 ${H0 + 14}V${AH + 260}H-60Z" fill="url(#dk-land)"/>
       <path class="dk-path" d="M300 ${H0 + 26}C340 ${H0 + 60} 420 ${H0 + 70} 470 ${AH + 10}"/>
       <ellipse class="dk-green" cx="452" cy="708" rx="118" ry="28"/>
       <path class="dk-shadow" d="M462 708L250 760L258 765Z"/>

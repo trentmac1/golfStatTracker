@@ -123,8 +123,8 @@ export async function statsView(root) {
   }
   let range = Number(await db.getSetting('statsRange', 10));
   // The page floats over a stage of moving backgrounds (statsfx.js, statsart.js).
-  root.innerHTML = '<div class="stats-stage" aria-hidden="true"></div><div class="stats-cap" aria-hidden="true"></div><div class="stats-body"></div>';
-  const stage = root.querySelector('.stats-stage'), content = root.querySelector('.stats-body');
+  root.innerHTML = '<div class="fx-stage" aria-hidden="true"></div><div class="fx-cap" aria-hidden="true"></div><div class="stats-body"></div>';
+  const stage = root.querySelector('.fx-stage'), content = root.querySelector('.stats-body');
   let fx = null, stageKey = '';
 
   function draw() {

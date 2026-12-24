@@ -1,4 +1,4 @@
-# Status (updated 23 Dec 2026)
+# Status (updated 24 Dec 2026)
 
 Where the build stands. Update this file at the end of each piece of work: what was built (with versions), decisions Trent made, rounds and sessions he sent data from, and what's next.
 
@@ -6,6 +6,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Decisions
 
+- 24 Dec: the rest of the app is to match the Stats page's look, starting with the home page: it opens on the course's first hole seen from the tee and flies down it as you scroll, then a scene for each part (an honour board of best rounds, a yardage book that turns from your best hole to your worst, a putt dropping at golden hour, the clubhouse at dusk) behind frosted-glass cards. Themes cut to two: Light (the original Golf Tracker colours) and Dark (dark grey and blue); the ten older themes land on whichever of the two matches. Other screens later ([home-motion.md](home-motion.md)).
 - 23 Dec: the Stats page scrolls like a high-end website: each category has its own moving scene (a scorecard the pencil marks, the tee box and drive, approaches landing, a bunker splash, a putt, the bag of clubs) behind frosted-glass tiles. Reduce Motion turns the motion off ([stats-motion.md](stats-motion.md)).
 - 21 Dec: the round's Wind fills itself in from the live readings (average over the round); choosing it by hand stops that. Club distances count each shot as it would have gone on the flat on courses with heights.
 - 21 Dec: Refresh hole maps (and Get heights) turns into a progress bar while it runs.
@@ -15,7 +16,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 17 Dec: a cleaner look: long explanations and references sit behind a small blue circled i (info button) beside their heading; tap to open, tap again to close. Status lines, warnings and data attributions (OpenStreetMap, QldDem, Esri) stay visible.
 - 17 Dec: switching holes in a round (and in a past round's hole review) slides the way you moved; tapping a hole on the scorecard, or a hole preview on Home, opens it with a genie out of the tapped hole (the reverse genie of 0.15.1 was changed to this the same day).
 - 17 Dec: animations across the app: trays slide up with a small bounce and always open at the top; bottom tabs slide the way the tab moved; a round's scorecard opens with a genie from the Scorecard button; selectors (Last 5 / Last 10 / All and the others) slide their highlight. All off when iOS Reduce Motion is on.
-- 17 Dec: colour themes in Settings (drop-down, max 10, named after VS Code/Linux themes, light and dark). Course drawings (satellite, fairways, greens, bunkers, water, trees) keep real-world colours in every theme.
+- 17 Dec: colour themes in Settings (drop-down, max 10, named after VS Code/Linux themes, light and dark). Replaced on 24 Dec by Light and Dark. Course drawings (satellite, fairways, greens, bunkers, water, trees) keep real-world colours in every theme.
 - 17 Dec: all of the 17 Dec architecture review's fixes go ahead, including the ones that change behaviour: app updates wait for "Update ready" between rounds (M2), a checked erase and fresh-sector writes in firmware 0.8.0 (M5, C4), "Delete exported data" for training data (M1), the round session that syncs off the hole screen (M3), and Bluetooth pairing (firmware 0.8.0).
 
 - 10 Dec: Best 18 means closest to par, not lowest total score.
@@ -35,6 +36,8 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 - 30 Nov: course search also uses the course server and GolfCourseAPI, plus "Not listed? Add it yourself" ([course-search.md](course-search.md)).
 
 ## Built (on main)
+
+- App 0.22.0 (24 Dec, PR open): home page scenes and glass; two themes. The scroll engine moved to `js/scrollfx.js` for both pages (`statsfx.js` and the new `homefx.js` hold each page's settings), with `firstFrom` (hold the opening scene longer), `sinks: false` and `onMeasure`. `js/views/homeart.js`: the course's first mapped hole drawn from the tee in perspective (`holeFrame`, `camera`, trees on a jittered grid in the woods; a made-up par 4 without a map) that flies towards the green as you scroll, an honour board of your best rounds (`bestRounds`: full rounds, 18s first, closest to par), a yardage book that turns from your best to your worst hole, a putt that drops at golden hour, the clubhouse at dusk with lights coming on and the page ending at night. Each scene's moment is timed to play in the open gap under its title (taller gaps than the Stats page). The home page (`js/views/home.js`): big course title that rises letter by letter, glass cards (best/worst hole cards relaid: the hole and numbers side by side, details across the foot), counting numbers, a slim glass bar with Start round once the big buttons scroll away, "© OpenStreetMap contributors (ODbL)" on the opening hole when it's drawn from the map. Themes: Light (original) and Dark (dark grey and blue: `#131519` page, `#1d2027` cards, `#0a84ff` / `#5ac8fa` blues); a picker of two drawn phone cards in Backup › Appearance; old themes mapped on load and in `theme-boot.js`. `tests/homeart.test.mjs`, `tests/theme.test.mjs`. Checked in Chromium (both themes, Reduce Motion, no course, no rounds, a course without hole maps, a round in play, the Stats page again; slow-motion scroll video frame by frame); not yet on the iPhone in Safari or Bluefy. Details in [home-motion.md](home-motion.md).
 
 - App 0.21.0 (23 Dec, PR open): Stats page scenes and glass. `js/statsfx.js` (scroll engine: one frame loop while anything moves, scenes that ride in with their title then park so the tiles slide over them, crossfades, reveals, count-ups, the category bar's sliding highlight) and `js/views/statsart.js` (the six scenes as inline SVG on one fixed stage, coloured from the theme). Tiles, charts, the category bar, the selector, the tab bar and the trend sheet are frosted glass. Idle and background pauses, and a lite mode if frames run slow. Reduce Motion: still scenes and fades only. `tests/statsfx.test.mjs`. Checked in Chromium (light and dark themes, Reduce Motion, Last 5/10/All, trend sheet, jumping between categories, the empty page); not yet on the iPhone in Safari or Bluefy. Details in [stats-motion.md](stats-motion.md).
 
@@ -126,6 +129,7 @@ Phase 2 signed off. Battery 1100 mAh; percentage curve (firmware 0.3.1+) fitted 
 
 ## Next
 
+- Trent: try the new home page and the Light/Dark themes (0.22.0) on the iPhone, in Safari and in Bluefy: checklist in the handover. Say if anything stutters, looks wrong in either theme, or the phone warms up. Then: which screen gets the treatment next (Rounds, a round's scorecard, Courses, the hole screen).
 - Trent: try the new Stats page (0.21.0) on the iPhone, in Safari and in Bluefy: checklist in the handover. Say if anything stutters, looks wrong in a theme, or the phone warms up.
 - Trent: 0.18.0 confirmed at Ashgrove (21 Dec). After 0.19.1: Courses › Keperra › Get heights, then check *plays …* and ↑/↓ on a Keperra hole.
 - Trent: try the aim circle (0.17.0) at the range or on the course: checklist in the handover. Then Claude: compare circle sizes with where shots finished (`aims` vs shots).

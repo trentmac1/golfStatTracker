@@ -19,7 +19,7 @@ import { coursesView, courseEditView, courseMapView, addCourseView } from './vie
 import { $, esc, signed, fmtDate, toast, saveFile, pickFile, sheet, titled, initInfoButtons, closeAllInfo } from './ui.js';
 import { countText } from './merge.js';
 import { enterView, placeTabInk } from './motion.js';
-import { applyTheme, themeOptions, DEFAULT_THEME, THEME_KEY } from './theme.js';
+import { applyTheme, switchTheme, themeId, themePicker, DEFAULT_THEME, THEME_KEY } from './theme.js';
 
 const ALL_CLUBS = ['Dr', '2W', '3W', '4W', '5W', '7W', '2H', '3H', '4H', '5H', '6H', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', '50°', '52°', '54°', '56°', '58°', '60°'];
 
@@ -120,16 +120,15 @@ async function roundsView(root) {
 
 async function settingsView(root) {
   let [bag, lastBackup, gcaKey, shareServer, lastShare, theme] = await Promise.all([db.getSetting('bag', DEFAULT_BAG), db.getSetting('lastBackup', null), db.getSetting('gcaKey', ''), db.getSetting('shareServer', ''), db.getSetting('lastShare', null), db.getSetting('theme', DEFAULT_THEME)]);
+  theme = themeId(theme);
   const persisted = await navigator.storage?.persisted?.();
   let clubs = [...bag];
   const draw = () => {
     root.innerHTML = `
     <section class="page">
       <header class="page-head"><h1>Backup & settings</h1></header>
-      ${titled('h2', 'Appearance', 'set-theme', 'Changes the app\'s colours straight away. Course maps and drawings keep their real colours.')}
-      <label class="field">Colour theme
-        <span class="select"><select id="theme" aria-label="Colour theme">${themeOptions(theme)}</select></span>
-      </label>
+      ${titled('h2', 'Appearance', 'set-theme', 'Light is the original Golf Tracker colours; Dark is dark grey and blue. Course maps and drawings keep their real colours in both.')}
+      ${themePicker(theme)}
       ${titled('h2', 'Backup', 'set-backup', 'Rounds live only on this phone. Export a backup after each round and keep it in Files or iCloud Drive. Importing adds what\'s new and keeps the newer copy of anything already here; nothing is deleted.')}
       <div class="btn-col">
         <button class="btn primary" data-a="export">Export backup (JSON)</button>
@@ -160,15 +159,19 @@ async function settingsView(root) {
     </section>`;
   };
   draw();
-  root.addEventListener('change', async (e) => {
-    if (e.target.id !== 'theme') return;
-    theme = applyTheme(e.target.value);
-    await db.setSetting('theme', theme);
-  });
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.club) {
+    if (b.dataset.themePick) {
+      if (themeId(b.dataset.themePick) === theme) return;
+      for (const c of root.querySelectorAll('[data-theme-pick]')) {
+        const on = c === b;
+        c.classList.toggle('on', on);
+        c.setAttribute('aria-checked', String(on));
+      }
+      theme = await switchTheme(b.dataset.themePick);
+      await db.setSetting('theme', theme);
+    } else if (b.dataset.club) {
       const c = b.dataset.club;
       clubs = clubs.includes(c) ? clubs.filter((x) => x !== c) : ALL_CLUBS.filter((x) => clubs.includes(x) || x === c);
       await db.setSetting('bag', clubs);
@@ -351,7 +354,10 @@ async function setupUpdates() {
   // localStorage only gets the first paint right.
   let saved = null;
   try { saved = localStorage.getItem(THEME_KEY); } catch { /* fine */ }
-  applyTheme(await db.getSetting('theme', saved ?? DEFAULT_THEME));
+  const chosen = await db.getSetting('theme', saved ?? DEFAULT_THEME);
+  const theme = applyTheme(chosen);
+  // One of the ten themes before 0.22.0: keep the Light or Dark it became.
+  if (chosen !== theme) await db.setSetting('theme', theme);
   await seed();
   db.requestPersistence();
   route();

@@ -18,29 +18,29 @@
 // move all the time (the flag, ripples, clouds, glows) are plain elements so
 // the phone's compositor moves them; lines that draw in are SVG.
 
-const AW = 600, AH = 844;
+export const AW = 600, AH = 844;
 export const SCENE_IDS = ['scoring', 'tee', 'approach', 'short', 'putting', 'clubs'];
 
 const pc = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
-const X = (x) => pc(x, AW);
-const Y = (y) => pc(y, AH);
-const f1 = (v) => (Math.round(v * 10) / 10).toString();
-const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const X = (x) => pc(x, AW);
+export const Y = (y) => pc(y, AH);
+export const f1 = (v) => (Math.round(v * 10) / 10).toString();
+export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // A board-sized drawing.
-const svg = (body) => `<svg viewBox="0 0 ${AW} ${AH}" aria-hidden="true" focusable="false">${body}</svg>`;
+export const svg = (body) => `<svg viewBox="0 0 ${AW} ${AH}" aria-hidden="true" focusable="false">${body}</svg>`;
 // A soft glow (a radial gradient, not a blur): centre x, y and radius r on the board.
-const orb = (cls, x, y, r) => `<i class="orb ${cls}" style="left:${X(x)};top:${Y(y)};width:${X(2 * r)};margin:${X(-r)} 0 0 ${X(-r)}"></i>`;
+export const orb = (cls, x, y, r) => `<i class="orb ${cls}" style="left:${X(x)};top:${Y(y)};width:${X(2 * r)};margin:${X(-r)} 0 0 ${X(-r)}"></i>`;
 // Something placed on the board by its box.
-const at = (x, y, w, h) => `left:${X(x)};top:${Y(y)};width:${X(w)};height:${Y(h)}`;
+export const at = (x, y, w, h) => `left:${X(x)};top:${Y(y)};width:${X(w)};height:${Y(h)}`;
 // Gradient stops coloured from the theme: [offset, colour, opacity].
-const stops = (list) => list.map(([o, c, a = 1]) => `<stop offset="${o}" style="stop-color:${c};stop-opacity:${a}"/>`).join('');
-const tint = (v, pct, base = 'var(--paper)') => `color-mix(in srgb, ${v} ${pct}%, ${base})`;
+export const stops = (list) => list.map(([o, c, a = 1]) => `<stop offset="${o}" style="stop-color:${c};stop-opacity:${a}"/>`).join('');
+export const tint = (v, pct, base = 'var(--paper)') => `color-mix(in srgb, ${v} ${pct}%, ${base})`;
 // A vertical gradient between two heights on the board.
-const vgrad = (id, y1, y2, list) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}">${stops(list)}</linearGradient>`;
-const ballGrad = (id) => `<radialGradient id="${id}" cx=".36" cy=".32" r=".75">${stops([[0, '#fff'], [0.6, '#f1f3ee'], [1, '#c9cfc4']])}</radialGradient>`;
+export const vgrad = (id, y1, y2, list) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}">${stops(list)}</linearGradient>`;
+export const ballGrad = (id) => `<radialGradient id="${id}" cx=".36" cy=".32" r=".75">${stops([[0, '#fff'], [0.6, '#f1f3ee'], [1, '#c9cfc4']])}</radialGradient>`;
 // A flag that waves (moved by the compositor), its pole's top at x, y.
-const flagEl = (x, y, w) => `<i class="flag" style="${at(x, y, w, w * 0.62)}"><svg viewBox="0 0 46 28" aria-hidden="true"><path d="M0 1C10 -1 18 5 28 3S40 2 46 4L44 23C36 21 28 25 18 24S6 21 0 23Z"/></svg></i>`;
+export const flagEl = (x, y, w) => `<i class="flag" style="${at(x, y, w, w * 0.62)}"><svg viewBox="0 0 46 28" aria-hidden="true"><path d="M0 1C10 -1 18 5 28 3S40 2 46 4L44 23C36 21 28 25 18 24S6 21 0 23Z"/></svg></i>`;
 
 // A smooth path through points (Catmull-Rom as cubic Béziers).
 export function smoothPath(pts, closed = false) {
@@ -71,7 +71,7 @@ export function flight(p0, p1, h, k = 0.6, n = 40) {
 
 // A small seeded random generator (mulberry32), so each scene draws the same
 // every time; nearby seeds give unrelated numbers.
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -99,7 +99,7 @@ function penBox(x, y, h, seed) {
 }
 
 // Two rows of trees along the skyline at y.
-function treeLine(y, amp, seed) {
+export function treeLine(y, amp, seed) {
   const R = rng(seed);
   const row = (yy, a, cls) => {
     const pts = [[-30, yy + 30]];
@@ -494,17 +494,17 @@ export function stageHtml(data = {}) {
 // update returns true while the scene is still playing by itself (the
 // scorecard's pencil), so the page keeps drawing frames until it's done.
 const cache = new WeakMap();
-const memo = (root) => {
+export const memo = (root) => {
   let m = cache.get(root);
   if (!m) { m = new Map(); cache.set(root, m); }
   return m;
 };
-const $ = (root, sel) => {
+export const $ = (root, sel) => {
   const m = memo(root);
   if (!m.has(sel)) m.set(sel, root.querySelector(sel));
   return m.get(sel);
 };
-const $$ = (root, sel) => {
+export const $$ = (root, sel) => {
   const m = memo(root), k = `*${sel}`;
   if (!m.has(k)) m.set(k, [...root.querySelectorAll(sel)]);
   return m.get(k);

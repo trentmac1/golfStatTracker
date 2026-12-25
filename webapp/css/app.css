@@ -2660,11 +2660,65 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 .hx .hole-foot .btn.ghost { color: var(--ink); background: var(--hx-card); border: 1px solid var(--hx-edge); box-shadow: inset 0 1px 0 var(--hx-hi), var(--hx-shadow); }
 .hx .hole-foot .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 14px 26px -14px color-mix(in srgb, var(--turf) 90%, #000); }
 
+/* ---------- which hole (0.32.0) ---------- */
+/* A shot that could be either hole: a dashed ring on the hole it counts on,
+   "or hole 6?" in its row, and a dashed ? on the other hole's map and list. */
+.pin.shot.maybe { border-style: dashed; }
+.pin.shot.maybe-here { background: color-mix(in srgb, var(--card) 70%, transparent); color: var(--flag-ink); border: 3px dashed var(--flag); }
+:root[data-theme="dark"] .pin.shot.maybe-here { color: var(--flag); }
+.shot-n.maybe { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 2.5px var(--ink); outline: 2px dashed var(--flag); outline-offset: 1px; }
+.shot-n.trk.maybe { box-shadow: inset 0 0 0 2.5px var(--blue); color: var(--blue); }
+.shot-res em.or-hole { background: color-mix(in srgb, var(--flag) 30%, var(--card)); color: var(--ink); font-weight: 700; }
+.shot-row.maybe-row { grid-template-columns: 34px 1fr auto; }
+.mr-text { display: grid; gap: 1px; min-width: 0; }
+.mr-text b { font-size: 16px; }
+.mr-text small { font-size: 13px; color: var(--muted); }
+.mr-go { font: 700 22px/1 var(--num); color: var(--muted); }
+.shot-n.maybe:not(.trk) { font-size: 18px; }
+/* Which hole was this shot on? Two big choices. */
+.either-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 12px; }
+.either-btn { min-height: 86px; flex-direction: column; gap: 4px; border-radius: 18px; background: var(--card); color: var(--ink); border: 1.5px solid var(--line); }
+.either-btn b { font: 700 28px/1 var(--num); }
+.either-btn small { font-size: 13px; color: var(--muted); font-weight: 600; }
+.either-btn.counted { border: 2px dashed var(--flag); }
+/* The shot sheet's Hole row. */
+.chips.holes button { min-width: 64px; font: 700 18px/1 var(--num); }
+/* Moved on by itself: a glass note at the foot of the map, with the way
+   back; the aim card steps aside while it shows. */
+.adv-note { position: absolute; z-index: 470; left: 50%; bottom: calc(14px + var(--lap, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 16px; border-radius: 22px; white-space: nowrap;
+  color: var(--bar-ink); background: color-mix(in srgb, var(--bar) 74%, transparent); -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 16px 32px -14px rgba(0, 0, 0, .7);
+  font-size: 16px; animation: adv-in .5s cubic-bezier(.2, .9, .25, 1.15) both; transition: opacity .35s, transform .35s; }
+.adv-note[hidden] { display: none; }
+.adv-note b { font: 700 20px/1 var(--num); color: var(--bar-accent, var(--flag)); }
+.adv-note.going { opacity: 0; transform: translate(-50%, 10px); }
+.hx .map-wrap :is(.aim-card, .measure-card) { transition: opacity .25s; }
+.hx .map-wrap.adv-on :is(.aim-card, .measure-card) { opacity: 0; pointer-events: none; }
+.adv-back { min-height: 36px; padding: 0 14px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, .16); color: var(--bar-ink); font: 600 15px/1 var(--body); cursor: pointer; }
+@keyframes adv-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .adv-note { animation: none; transition: none; } }
+/* The scorecard's shots that could be either hole: dashed-edged glass under
+   the title, a row per shot that opens the hole it counts on. */
+.card-page .cd-head .either-note { margin: 14px 0 0; padding: 12px 12px 4px; border-radius: 18px; text-shadow: none;
+  background: var(--card); border: 1.5px dashed color-mix(in srgb, var(--flag) 75%, transparent); }
+.fx .card-page .cd-head .either-note { background: color-mix(in srgb, var(--card) var(--gl-a), transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), var(--gl-shadow); }
+.either-note p { margin: 0 2px 8px; line-height: 1.35; color: var(--ink); }
+.either-link { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 2px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; font: 700 18px/1 var(--num); }
+.either-link small { margin-left: auto; font: 600 14px/1 var(--body); color: var(--muted); }
+.either-link .chev, .moved-list .chev { flex: none; width: 9px; height: 9px; margin-right: 4px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+/* What the round check moved, earliest first. */
+.moved-list { list-style: none; margin: -6px 0 14px; padding: 0; }
+.moved-list li { display: flex; align-items: center; gap: 10px; min-height: 42px; border-top: 1px solid var(--line); font: 700 18px/1 var(--num); }
+.moved-list small { margin-left: auto; font: 600 14px/1 var(--body); color: var(--muted); }
+
 @media (prefers-reduced-transparency: reduce) {
   .hole.hx .hole-head { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .hx :is(.hole-sheet, .mark-tools) { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .hx :is(.yd-bar, .yd-note, .map-tools .map-btn, .shot-row, .stepper, .score-line, .tray-row, .hole-foot .btn.ghost) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .hx :is(.aim-card, .measure-card, .yd-acc, .measure-tip) { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .hx :is(.aim-card, .measure-card, .yd-acc, .measure-tip), .adv-note { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fx .card-page .cd-head .either-note { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* ---------- courses: the atlas, the chart and glass (0.25.0) ---------- */

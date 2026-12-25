@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { holeFor, planTrackerShots, roundTrackerData, shotId } from '../js/trackerround.js';
+import { planTrackerShots, roundTrackerData, shotId } from '../js/trackerround.js';
 import { encodeLogStart, encodeSession, encodeSwing, encodeLabel, decodeRecord } from '../js/capturelog.js';
 import { fromLocal } from '../js/geo.js';
 import { sortShots } from '../js/stats.js';
@@ -32,35 +32,89 @@ test('nothing on a green is a shot or a possible shot', async () => {
   assert.equal(plan.possible.length, 0);
 });
 
-test('a swing goes to the hole on screen, wherever it was hit from', () => {
-  assert.equal(holeFor(course, round, at(2, 5), t0 + 60000), 1);          // tee shot on 1
-  assert.equal(holeFor(course, round, at(0, 330), t0 + 600000), 1);       // chip near 1's green
-  assert.equal(holeFor(course, round, at(58, 200), t0 + 300000), 1);      // sliced onto 2's fairway: still hole 1
-  assert.equal(holeFor(course, round, null, t0 + 900000), 1);             // no position: the hole on screen
-  // On hole 2, hooked back onto 1's fairway (the hole just played) or pushed towards 3.
-  const on2 = { ...round, holeLog: [{ hole: 1, at: t0 }, { hole: 2, at: t0 + 900000 }] };
-  assert.equal(holeFor(course, on2, at(3, 200), t0 + 1200000), 2);
-  assert.equal(holeFor(course, on2, at(120, 45), t0 + 1200000), 2);
+// The hole rules themselves are tested in holeplay.test.mjs; these check
+// the planner uses them.
+const putt = (seq, ms, p) => ({ logId: 7, seq, time: Math.floor((t0 + ms) / 1000), deviceMs: ms, pos: p, hdop: 1, peak: 40, area: 20, pre: 2, durMs: 600, other: 4, neg: 0, high: 4 });
+
+test('planning: each shot goes on the hole the whole round says, wherever it was hit from', () => {
+  const swings = [
+    swing(7, 2, 60000, at(0, 2)),           // tee shot on 1
+    swing(7, 3, 300000, at(58, 200)),       // sliced onto 2's fairway: still hole 1
+    swing(7, 4, 600000, at(25, 345)),       // chip from beside 1's green, 15 m from 2's tee: hole 1
+    swing(7, 5, 1000000, at(41, 358)),      // off 2's tee after putting out on 1, the app still on 1
+    swing(7, 6, 1300000, at(5, 150)),       // hooked back onto 1's fairway: hole 2
+  ];
+  const strokes = [putt(20, 700000, at(3, 348)), putt(21, 730000, at(1, 350))];
+  const plan = planTrackerShots({ round, course, shots: [], swings, presses: [], strokes });
+  assert.deepEqual(plan.add.map((s) => [s.tracker.seq, s.hole, s.maybeHole ?? null]), [[2, 1, null], [3, 1, null], [4, 1, null], [5, 2, null], [6, 2, null]]);
+  assert.deepEqual(plan.add.map((s) => s.lie), ['tee', null, null, 'tee', null]);
+  assert.equal(plan.play.current.hole, 2);
 });
 
-test('teeing off on the next hole before moving the app on moves play to that hole', () => {
-  assert.equal(holeFor(course, round, at(41, 355), t0 + 900000), 2);      // off 2's tee, app still on 1
-  assert.equal(holeFor(course, round, at(25, 350), t0 + 700000), 1);      // chip beside 1's green, 18 m from 2's tee
-  // The shots after that tee shot are on 2 as well, even from 1's fairway.
-  const tee2 = { pos: at(41, 355), time: t0 + 900000 };
-  assert.equal(holeFor(course, round, at(5, 150), t0 + 1100000, [tee2]), 2);
-  assert.equal(holeFor(course, round, at(5, 150), t0 + 800000, [tee2]), 1);   // before it: still hole 1
-  // Once the app is moved on, the hole on screen decides again.
-  const on2 = { ...round, holeLog: [{ hole: 1, at: t0 }, { hole: 2, at: t0 + 1000000 }] };
-  assert.equal(holeFor(course, on2, at(5, 150), t0 + 1100000, [tee2]), 2);
-  // Mapped tee boxes are used instead of the tee point: on or within 5 m of one.
-  const box = [at(36, 352), at(46, 352), at(46, 372), at(36, 372)].map((p) => [p.lat, p.lon]);
-  const mapped = { holes: course.holes.map((h) => (h.n === 2 ? { ...h, features: { tees: [box] } } : h)) };
-  assert.equal(holeFor(mapped, round, at(44, 370), t0 + 900000), 2);
-  assert.equal(holeFor(mapped, round, at(30, 355), t0 + 900000), 1);
-  // The last hole has no next hole.
-  const on3 = { ...round, holeLog: [{ hole: 3, at: t0 }] };
-  assert.equal(holeFor(course, on3, at(2, 5), t0 + 60000), 3);
+test('planning: a tracker shot moves to its hole as the round goes on, and one the player chose stays', () => {
+  const swings = [swing(7, 2, 60000, at(0, 2)), swing(7, 3, 300000, at(2, 210)), swing(7, 4, 600000, at(25, 352))];
+  // Before 0.32.0 the third swing (by the 2nd tee) went on hole 2 as its tee shot.
+  const old = (seq, hole, extra = {}) => { const w = swings.find((x) => x.seq === seq); return { id: shotId(7, seq), roundId: 'r1', hole, seq, lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000, source: 'tracker', lie: seq === 2 || hole === 2 ? 'tee' : null, ...extra }; };
+  const shots = [old(2, 1), old(3, 1), old(4, 2)];
+  const strokes = [putt(20, 700000, at(3, 348)), putt(21, 730000, at(1, 350))];
+  const plan = planTrackerShots({ round, course, shots, swings, presses: [], strokes });
+  assert.deepEqual(plan.remove, []);
+  assert.equal(plan.moved, 1);
+  assert.deepEqual(plan.update.map((s) => [s.id, s.hole, s.lie]), [[shotId(7, 4), 1, null]]);
+  // What moved, for the scorecard's "Check shots are on the right holes".
+  assert.deepEqual(plan.moves, [{ id: shotId(7, 4), from: 2, to: 1, time: shots[2].time }]);
+  // Chosen by hand on hole 2: left there.
+  const mine = [old(2, 1), old(3, 1), old(4, 2, { holeByHand: true })];
+  const plan2 = planTrackerShots({ round, course, shots: mine, swings, presses: [], strokes });
+  assert.equal(plan2.moved, 0);
+  assert.equal(mine[2].hole, 2);
+});
+
+test('planning: a shot that could be either hole is on both until later shots settle it', () => {
+  // No putts or track: the swing by the 2nd tee could be a chip on 1 or the tee shot on 2.
+  const swings = [swing(7, 2, 60000, at(0, 2)), swing(7, 3, 300000, at(2, 210)), swing(7, 4, 480000, at(36, 357))];
+  const plan = planTrackerShots({ round, course, shots: [], swings, presses: [] });
+  const s4 = plan.add.find((s) => s.tracker.seq === 4);
+  assert.ok(s4.maybeHole != null, `on ${s4.hole} only`);
+  assert.deepEqual([s4.hole, s4.maybeHole].sort(), [1, 2]);
+  // The next swing is down 2's fairway: the one by the tee was 2's tee shot.
+  const later = [...swings, swing(7, 5, 700000, at(52, 200))];
+  const shots = plan.add;
+  const plan2 = planTrackerShots({ round, course, shots, swings: later, presses: [] });
+  const moved = shots.find((s) => s.tracker.seq === 4);
+  assert.equal(moved.hole, 2);
+  assert.equal(moved.maybeHole, undefined);
+  assert.equal(plan2.add[0].hole, 2);
+});
+
+test('the CSV gives a shot that could be either hole its other hole', async () => {
+  const { roundCsv } = await import('../js/export.js');
+  const swings = [swing(7, 2, 60000, at(0, 2)), swing(7, 3, 300000, at(2, 210)), swing(7, 4, 480000, at(36, 357))];
+  const plan = planTrackerShots({ round, course, shots: [], swings, presses: [] });
+  const csv = roundCsv(course, round, plan.add).split('\n');
+  const head = csv.findIndex((l) => l.startsWith('date,course,round_id,hole,shot'));
+  const cols = csv[head].split(',');
+  assert.equal(cols.at(-1), 'maybe_hole');
+  const rows = csv.slice(head + 1).map((l) => l.split(','));
+  const s4 = plan.add.find((s) => s.tracker.seq === 4);
+  assert.equal(rows.length, 3);
+  // One row names the other hole; it's on the hole it counts on.
+  const either = rows.filter((r) => r.at(-1) !== '');
+  assert.equal(either.length, 1);
+  assert.deepEqual([either[0][3], either[0].at(-1)], [String(s4.hole), String(s4.maybeHole)]);
+});
+
+test('planning: in a finished round, the last hole\'s tee shot by the green before stays on it (its score was entered)', () => {
+  // Hole 3's tee is 28 m from hole 2's green. No putts or track: the scores
+  // entered by hand say hole 3 was played, so its one shot is its tee shot.
+  const swings = [swing(7, 2, 60000, at(0, 2)), swing(7, 3, 300000, at(2, 210)), swing(7, 5, 840000, at(40, 362)),
+    swing(7, 6, 1080000, at(52, 150)), swing(7, 7, 1680000, at(80, 40))];
+  const hole = (putts, score) => ({ putts, score, chips: 0, bunker: 0, penalties: 0, fairway: null, greenPos: null });
+  const done = { ...round, status: 'done', finishedAt: new Date(t0 + 2280000).toISOString(), holes: { 1: hole(2, 5), 2: hole(2, 4), 3: hole(1, 3) } };
+  const plan = planTrackerShots({ round: done, course, shots: [], swings, presses: [] });
+  const s7 = plan.add.find((s) => s.tracker.seq === 7);
+  assert.equal(s7.hole, 3);
+  assert.equal(s7.maybeHole, undefined);
 });
 
 test('planning: a shot from the next fairway stays on the hole in play', () => {

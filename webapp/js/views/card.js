@@ -15,8 +15,9 @@ import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
 import { CONDITIONS, setCondition, autoWind } from '../conditions.js';
 import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
-import { esc, m, one, signed, pctText, toast, confirmSheet, saveFile, scoreClass, info, titled } from '../ui.js';
+import { esc, m, one, signed, pctText, toast, confirmSheet, saveFile, scoreClass, info, titled, sheet } from '../ui.js';
 import { finishRound } from '../roundend.js';
+import { reconcileTrackerShots } from '../trackerround.js';
 import { seasonOf, courseLat, SEASON_NAMES } from '../roundlist.js';
 import { reducedMotion } from '../motion.js';
 import { bloom } from './roundsart.js';
@@ -109,6 +110,67 @@ function scoreCard(r, round, active, nines) {
       <p id="totalCmp" class="total-cmp" hidden></p>
       ${round.noHandicap ? '<p class="note hc-out">Removed from the handicap estimate.</p>' : ''}
     </div>`;
+}
+
+// Shots the app couldn't place (0.32.0, holeplay.js): each counts once, on
+// the likelier hole, and opens on it to choose.
+function eitherNote(round, shots) {
+  const list = shots.filter((s) => s.maybeHole != null).sort((a, b) => a.time - b.time);
+  if (!list.length) return '';
+  const at = (t) => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+  return `<div class="note cd-note either-note"><p><b>${list.length === 1 ? 'A shot' : `${list.length} shots`} could be either hole.</b> ${list.length === 1 ? 'It counts' : 'Each counts'} once, on the likelier hole. Tap to choose.</p>
+    ${list.map((s) => `<a class="either-link" href="#/round/${round.id}/hole/${s.hole}">Hole ${holeLabel(s.hole)} or ${holeLabel(s.maybeHole)}<small>${esc(at(s.time))}</small><i class="chev" aria-hidden="true"></i></a>`).join('')}</div>`;
+}
+
+// A finished tracker round through the hole rules again (0.32.0), for
+// rounds played before them: each tracker shot goes on the hole the whole
+// round points to. Shots put on a hole by hand stay. What moved is listed,
+// with a way to put it all back (those shots then stay where they were).
+async function recheck(round, course) {
+  if (!(await confirmSheet('Check that each tracker shot in this round is on the right hole? Shots you put on a hole yourself stay where they are.', 'Check shots', false))) return;
+  const before = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, { hole: s.hole, lie: s.lie ?? null }]));
+  const res = await reconcileTrackerShots(round, course);
+  const moves = res.moves ?? [];
+  const now = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, s]));
+  const either = res.either ?? 0;
+  const at = (t) => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+  const head = moves.length ? `${moves.length} shot${moves.length === 1 ? '' : 's'} moved to another hole.` : 'Every shot was already on the right hole.';
+  const eitherText = either ? `<p class="sheet-sub">${either === 1 ? 'One shot' : `${either} shots`} could be either hole. ${either === 1 ? 'It counts' : 'Each counts'} once, on the likelier hole, and ${either === 1 ? 'is' : 'they\'re'} listed at the top of the round to choose.</p>` : '';
+  let undone = false;
+  await new Promise((resolve) => {
+    sheet(`
+      <h3 class="sheet-title">Shots checked</h3>
+      <p class="sheet-msg">${head}</p>
+      ${moves.length ? `<ul class="moved-list">${moves.sort((a, b) => a.time - b.time).map((x) => `<li><b>Hole ${holeLabel(x.from)}</b><i class="chev" aria-hidden="true"></i><b>${holeLabel(x.to)}</b><small>${esc(at(x.time))}${now.get(x.id)?.maybeHole != null ? ' · could be either' : ''}</small></li>`).join('')}</ul>` : ''}
+      ${eitherText}
+      <div class="sheet-row">${moves.length ? '<button class="btn ghost" data-a="undo">Put them back</button>' : ''}<button class="btn primary" data-a="ok">Done</button></div>`,
+    (el, close) => {
+      el.addEventListener('click', async (e) => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (!a) return;
+        if (a === 'undo') { undone = true; await putBack(round, before, moves); }
+        close();
+      });
+      el.addEventListener('close', resolve);
+    });
+  });
+  if (undone) toast(moves.length === 1 ? 'Shot put back' : 'Shots put back');
+  // The card, tiles and stats as they are now.
+  if (moves.length || res.added || res.removed || res.changed || res.holesChanged) window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+// Undoes the check's moves: each moved shot goes back to its hole and stays
+// there (as if put there by hand), and tee lies go back as they were.
+async function putBack(round, before, moves) {
+  const ids = new Set(moves.map((x) => x.id));
+  for (const s of await db.shotsForRound(round.id)) {
+    const b = before.get(s.id);
+    if (!b || (!ids.has(s.id) && (s.lie ?? null) === b.lie)) continue;
+    await db.update('shots', s.id, (x) => {
+      if (ids.has(s.id)) { x.hole = b.hole; x.holeByHand = true; delete x.maybeHole; delete x.holeAuto; }
+      if (b.lie == null) delete x.lie; else x.lie = b.lie;
+    });
+  }
 }
 
 export async function cardView(root, { roundId }) {
@@ -207,6 +269,7 @@ export async function cardView(root, { roundId }) {
           <h1 class="cd-title">${letters(course.name)}</h1>
           <p class="cd-sub">${esc(layoutLabel(course, round))}${round.tee?.name ? ` · ${esc(round.tee.name)} tees` : ''}${active ? ' · <b class="cd-live"><i aria-hidden="true"></i>in progress</b>' : ''}</p>
           ${round.syncPending ? '<p class="note warn-note">Some of this round\'s shots may still be on the tracker. They\'re added the next time it connects to the app.</p>' : ''}
+          ${eitherNote(round, shots)}
           ${round.entered ? `<p class="note cd-note">Added from a scorecard${round.tee?.rating && round.tee?.slope ? `, rating ${round.tee.rating} and slope ${round.tee.slope}` : ''}.</p>` : ''}
         </header>
         <div class="cd-gap" aria-hidden="true"></div>
@@ -242,6 +305,7 @@ export async function cardView(root, { roundId }) {
         <div class="btn-col cd-actions">
           <button class="btn ghost" data-a="hc">${round.noHandicap ? 'Add back to handicap estimate' : 'Remove from handicap estimate'}</button>
           ${active ? `<button class="btn primary" data-a="finish">Finish round</button>` : round.entered ? '' : `<button class="btn ghost" data-a="reopen">Reopen round</button>`}
+          ${round.tracker && !active ? '<button class="btn ghost" data-a="recheck">Check shots are on the right holes</button>' : ''}
           <button class="btn ghost" data-a="csv">Export round (CSV)</button>
           <button class="btn ghost danger-text" data-a="delete">Delete round</button>
         </div>
@@ -317,6 +381,8 @@ export async function cardView(root, { roundId }) {
       const head = root.querySelector('.hc-out');
       if (round.noHandicap && !head) root.querySelector('#totalCmp').insertAdjacentHTML('afterend', '<p class="note hc-out">Removed from the handicap estimate.</p>');
       if (!round.noHandicap) head?.remove();
+    } else if (a === 'recheck') {
+      await recheck(round, course);
     } else if (a === 'csv') {
       await saveFile(`round-${round.date.slice(0, 10)}.csv`, roundCsv(course, round, shots), 'text/csv');
     } else if (a === 'delete') {

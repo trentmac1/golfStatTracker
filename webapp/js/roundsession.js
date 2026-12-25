@@ -10,6 +10,7 @@ import * as db from './db.js';
 import { tracker, canRecord } from './transport.js';
 import { syncCaptures, endTrackerRound, prepareTracker, reconcileTrackerShots, noteRoundLog, clearTrackerForRound, clearTrackerNow, storageNearlyFull } from './trackerround.js';
 import { toast, vibrate } from './ui.js';
+import { trail } from './trail.js';
 
 const RECONNECT_MS = 20000;
 // A sync every minute while connected, whatever the tracker's status says,
@@ -22,8 +23,12 @@ const CLEAR_RETRY_MS = 30000;
 export const session = {
   roundId: null,
   // What screens show: possible shots and presses per hole from the last
-  // sync, sync state and the last error.
-  possible: [], presses: {}, shortGame: null, busy: false, lastSync: null, error: null,
+  // sync, sync state and the last error. evidence: what the tracker's
+  // records say about which hole is being played (holeplay.js), for the hole
+  // screen's own runs of the hole rules between syncs. changes: how many
+  // passes have changed the round or its shots (a screen that read them
+  // before a pass finished reads them again).
+  possible: [], presses: {}, shortGame: null, evidence: null, busy: false, lastSync: null, error: null, changes: 0,
   listeners: new Set(),
   _again: false, _quiet: true, _prepared: false, _needPrepare: false, _seen: null, _off: null, _retry: null, _tick: null, _clearAfter: 0,
 
@@ -38,7 +43,7 @@ export const session = {
     if (!round?.tracker || round.status === 'done') return;
     this.stop();
     this.roundId = roundId;
-    this.possible = []; this.presses = {}; this.shortGame = null; this.error = null; this.lastSync = null;
+    this.possible = []; this.presses = {}; this.shortGame = null; this.evidence = null; this.error = null; this.lastSync = null;
     this._prepared = false; this._needPrepare = false; this._seen = null; this._clearAfter = 0;
     this._off = tracker.on((t) => this._onTracker(t));
     // A dropped connection comes back by itself (the phone remembers the tracker).
@@ -141,13 +146,15 @@ export const session = {
         if (!round || this.roundId !== roundId) break;
         const course = await db.get('courses', round.courseId);
         if (synced) await noteRoundLog(round, tracker.capture?.logId);
-        const res = await reconcileTrackerShots(round, course);
+        const res = await reconcileTrackerShots(round, course, { phone: trail(roundId) });
         this.presses = res.presses;
         this.possible = res.possible ?? [];
         this.shortGame = res.shortGame ?? null;
+        this.evidence = res.evidence ?? null;
         this.error = null;
+        if (res.added || res.removed || res.moved || res.changed || res.holesChanged) this.changes++;
         if (!this._quiet && res.added) { vibrate(); toast(res.added === 1 ? 'Shot added from the tracker' : `${res.added} shots added from the tracker`); }
-        this.emit({ roundId, added: res.added, removed: res.removed, holesChanged: res.holesChanged, possible: true });
+        this.emit({ roundId, added: res.added, removed: res.removed, moved: res.moved, changed: res.changed, holesChanged: res.holesChanged, possible: true });
         if (synced) await finishPending();
       } while (this._again);
     } catch (e) {

@@ -17,6 +17,8 @@ import { coursesView, courseEditView, courseMapView, addCourseView } from './vie
 import { $, esc, initInfoButtons, closeAllInfo } from './ui.js';
 import { enterView, placeTabInk } from './motion.js';
 import { applyTheme, DEFAULT_THEME, THEME_KEY } from './theme.js';
+import { initHaptics, followLink } from './haptics.js';
+import { endLaunch } from './launch.js';
 
 async function seed() {
   let courses = await db.all('courses');
@@ -86,7 +88,10 @@ async function route() {
   el.className = 'view';
   $('#main').replaceChildren(el);
   document.body.dataset.view = tab ?? 'full';
-  for (const a of document.querySelectorAll('.tabbar a')) a.classList.toggle('on', a.dataset.tab === tab);
+  for (const a of document.querySelectorAll('.tabbar a')) {
+    a.classList.toggle('on', a.dataset.tab === tab);
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
   placeTabInk(tab);
   try {
     current = await view(el, params(hash.match(re) ?? []));
@@ -105,6 +110,11 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 initInfoButtons();
+// A light tap you can feel on the tab bar, choices and the main buttons
+// (haptics.js). Its label over a link takes the tap first, so links with one
+// (the tabs, the hole review's arrows) are followed here.
+initHaptics();
+document.addEventListener('click', (e) => followLink(e));
 
 // A save that failed even after reopening the database (db.js): say so, as
 // the screen may already show the change (architecture review C2).
@@ -181,13 +191,16 @@ async function setupUpdates() {
   // localStorage only gets the first paint right.
   let saved = null;
   try { saved = localStorage.getItem(THEME_KEY); } catch { /* fine */ }
-  const chosen = await db.getSetting('theme', saved ?? DEFAULT_THEME);
-  const theme = applyTheme(chosen);
-  // One of the ten themes before 0.22.0: keep the Light or Dark it became.
-  if (chosen !== theme) await db.setSetting('theme', theme);
-  await seed();
+  try {
+    const chosen = await db.getSetting('theme', saved ?? DEFAULT_THEME);
+    const theme = applyTheme(chosen);
+    // One of the ten themes before 0.22.0: keep the Light or Dark it became.
+    if (chosen !== theme) await db.setSetting('theme', theme);
+    await seed();
+  } catch (e) { console.error('boot', e); }
   db.requestPersistence();
-  route();
+  // The launch screen clears once the first screen has drawn (launch.js).
+  route().finally(() => endLaunch());
   // A tracker round in play keeps syncing whichever screen is open (M3), and
   // rounds finished before their last sync catch up when the tracker connects (M4).
   resumeLatest().catch((e) => console.warn('round session', e));

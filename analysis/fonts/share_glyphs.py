@@ -1,7 +1,7 @@
 """Glyph outlines for the round's share picture (app 0.30.0).
 
 The share picture (webapp/js/views/shareart.js) is an SVG that the phone
-turns into a PNG by drawing it onto a canvas. An SVG drawn as an image can't
+turns into a JPEG by drawing it onto a canvas. An SVG drawn as an image can't
 use the page's web fonts, and Safari can draw one before a font embedded in
 it has loaded (WebKit bug 219770), so the picture's words are drawn as
 outlines of the app's own font, Barlow Condensed, from the table this script

@@ -19,7 +19,7 @@
 // The picture is one self-contained SVG: no fonts (every word is outlines
 // of Barlow Condensed, sharetext.js), no pictures inside it, nothing from the
 // page's CSS, every id its own (`id`), so it draws the same inline in the
-// share sheet (where parts of it move) as on the canvas that makes the PNG
+// share sheet (where parts of it move) as on the canvas that makes the JPEG
 // (js/roundshare.js). Parts the sheet animates carry a data-sx attribute.
 import { textSvg, arcTextSvg, measure, fitSize, clip, capHeight } from './sharetext.js';
 import { C, cardLayout, hand, rings, sigPaths, seedOf, toParWord, ringName, star } from './finishart.js';
@@ -811,7 +811,7 @@ function cardLayoutPic(D, P, F, id, theme) {
 // The whole picture. opts: format ('story' | 'post'), look ('course' |
 // 'card'), theme ('light' | 'dark'), id (unique in the page: the share sheet
 // shows several at once). Returns { w, h, svg (the whole picture, for the
-// PNG), base (all but what moves in), overlay (what moves in, in its final
+// JPEG), base (all but what moves in), overlay (what moves in, in its final
 // place, the same size) }.
 export function shareSvg(D, { format = 'story', look = 'course', theme = 'light', id = 'shr' } = {}) {
   const F = FORMATS[format] ?? FORMATS.story;

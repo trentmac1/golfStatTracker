@@ -186,43 +186,72 @@ async function runSheet(roundId, given) {
     return e.file;
   };
   // A layer of the frame: an image, or the base and the overlay for a build.
+  // It comes in hidden and stays so until swapIn shows it, so a picture that
+  // loads before its fade has begun never flashes up whole.
   const layer = (frame, html) => {
     const lay = document.createElement('div');
     lay.className = 'shr-lay';
+    lay.style.opacity = '0';
     lay.innerHTML = html;
     frame.insertBefore(lay, frame.querySelector('.shr-sheen'));
     return lay;
   };
   const decoded = async (lay) => { for (const img of lay.querySelectorAll('img')) { try { await img.decode(); } catch { /* shown when it loads */ } } };
-  // Swaps in a new layer over the old ones, fading it in (or round from a
-  // corner, for a new theme), then drops the old.
+  // Story or Post, as a camera changes shape: the old picture goes first
+  // (setFormat), then the new one comes up in the new shape, settling from a
+  // touch larger, so the two never show over each other.
+  let shapeAt = 0;
+  const shapeIn = (lay) => {
+    const delay = Math.max(0, shapeAt + 130 - performance.now());
+    lay.animate([{ transform: 'scale(1.045)' }, { transform: 'none' }], { duration: 700, easing: OUT, delay, fill: 'backwards' });
+    return lay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out', delay, fill: 'backwards' });
+  };
+  // Swaps in a new layer over the old ones, fading it in (round from a
+  // corner, for a new theme; settling into the new shape, for Story or
+  // Post), then drops the old.
   const swapIn = async (frame, lay, how = 'fade') => {
     const old = [...frame.querySelectorAll('.shr-lay')].filter((l) => l !== lay);
     const skel = frame.querySelector('.shr-skel');
     if (canMove() && how !== 'cut') {
       const a = how === 'reveal'
         ? lay.animate([{ clipPath: 'circle(0% at 100% 0%)' }, { clipPath: 'circle(150% at 100% 0%)' }], { duration: 720, easing: 'cubic-bezier(.6,.05,.25,1)' })
-        : lay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: how === 'slow' ? 420 : 200, easing: 'ease-out' });
+        : how === 'shape' ? shapeIn(lay)
+          : lay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: how === 'slow' ? 420 : 200, easing: 'ease-out' });
+      lay.style.opacity = '';
       if (skel) skel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' });
       try { await a.finished; } catch { /* cut short */ }
     }
+    lay.style.opacity = '';
     old.forEach((l) => l.remove());
     skel?.remove();
   };
   // The picture as it is, or (for a look not built yet, off to the side)
   // only its base, so its parts can still come in when it's brought round.
+  // it.shown says what the frame shows or is about to; a later call that
+  // wants something else wins, and an earlier one still loading drops out.
   const showStill = async (it, how = 'fade', { base = false } = {}) => {
     const e = entry(it.look);
+    const want = `${e.key}${base ? '|base' : ''}`;
+    it.shown = want;
     let src;
     if (base) {
       if (!e.baseUrl) e.baseUrl = track1((await svgImage(e.pic.base)).url);
       src = e.baseUrl;
     } else src = e.jpegUrl ?? await fullImg(e);
-    if (closed) return;
+    if (closed || it.shown !== want) return;
     const lay = layer(it.frame, `<img class="shr-pic" alt="" src="${src}">`);
-    it.shown = `${e.key}${base ? '|base' : ''}`;
     await decoded(lay);
+    if (closed || it.shown !== want) { lay.remove(); return; }
     await swapIn(it.frame, lay, how);
+  };
+  // The other look, made ready behind the one in front: its base if it
+  // hasn't built yet (its parts still to come in), else as it is.
+  const readyOthers = async (it, my) => {
+    for (const other of items) {
+      if (other === it || closed || my !== gen) continue;
+      const k = keyOf(other.look), want = seen.has(other.look) ? k : `${k}|base`;
+      if (other.shown !== want && other.shown !== `${k}|jpeg`) await showStill(other, 'slow', { base: !seen.has(other.look) });
+    }
   };
   const sheen = (it) => {
     if (!canMove()) return;
@@ -244,26 +273,27 @@ async function runSheet(roundId, given) {
       if (!e.baseUrl) e.baseUrl = track1((await svgImage(e.pic.base)).url);
       if (closed || my !== gen) return;
       const lay = layer(it.frame, `<img class="shr-base" alt="" src="${e.baseUrl}">${e.pic.overlay}`);
-      lay.style.opacity = '0';
       const svg = lay.querySelector('svg');
       svg.removeAttribute('width');
       svg.removeAttribute('height');
       svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
       svg.classList.add('shr-over');
+      it.shown = e.key;
       await decoded(lay);
       if (closed || my !== gen) { lay.remove(); return; }
-      it.shown = e.key;
       build = playBuild(svg, it.look, {
         onImpact: () => {
           vibrate(18);
           if (canMove()) it.frame.animate([{ transform: 'none' }, { transform: 'translate3d(0, 3px, 0) scale(.995)' }, { transform: 'translate3d(0, -1px, 0)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
         },
       });
-      lay.style.opacity = '';
       swapIn(it.frame, lay, 'fast');
       await build.done;
       if (closed || my !== gen) return;
       sheen(it);
+      // The other look comes ready now (not after the file is made), so a
+      // swipe straight after the build brings in a picture, not an empty pane.
+      readyOthers(it, my);
       await new Promise((r) => setTimeout(r, 1150));
       if (closed || my !== gen) return;
     }
@@ -272,13 +302,13 @@ async function runSheet(roundId, given) {
     try {
       await jpeg(e);
       if (closed || my !== gen) return;
-      if (it.shown !== `${e.key}|jpeg`) { await showStill(it, 'cut'); it.shown = `${e.key}|jpeg`; }
+      if (it.shown !== `${e.key}|jpeg`) {
+        await showStill(it, 'cut');
+        if (closed || my !== gen) return;
+        it.shown = `${e.key}|jpeg`;
+      }
     } catch { /* made again when Share is tapped */ }
-    for (const other of items) {
-      if (other === it || closed || my !== gen) continue;
-      const k = keyOf(other.look), want = seen.has(other.look) ? k : `${k}|base`;
-      if (other.shown !== want && other.shown !== `${k}|jpeg`) await showStill(other, 'slow', { base: !seen.has(other.look) });
-    }
+    await readyOthers(it, my);
   };
   const front = () => items[idxOf(S.look)];
 
@@ -368,12 +398,15 @@ async function runSheet(roundId, given) {
     measure();
     x = slotX(idxOf(S.look));
     place();
-    // The frames change shape (the pictures inside cross over), not jump.
+    // The frames change shape, not jump; the picture in front dips out as
+    // they go and the new one settles in (shapeIn).
     if (canMove()) {
+      shapeAt = performance.now();
+      for (const l of front().frame.querySelectorAll('.shr-lay')) l.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
       for (const it of items) it.el.animate([{ width: `${from.w}px`, height: `${from.h}px` }, { width: `${fw}px`, height: `${fh}px` }], { duration: 460, easing: OUT });
       track.animate([{ transform: `translate3d(${(stageW / 2 - from.w / 2 - idxOf(S.look) * (from.w + GAP)).toFixed(1)}px, 0, 0)` }, { transform: track.style.transform }], { duration: 460, easing: OUT });
     }
-    await restyle('slow');
+    await restyle('shape');
   };
   const setTheme = async () => {
     if (!D) return;
@@ -395,9 +428,14 @@ async function runSheet(roundId, given) {
     go.querySelector('.shr-go-t').textContent = label ?? (shareable ? 'Share picture' : 'Save picture');
     if (state === 'done') goTimer = setTimeout(() => goState('idle'), 2200);
   };
-  const doShare = async () => {
+  const doShare = async (ev) => {
     if (sharing || !D) return;
     sharing = true;
+    // The green comes from where the button was tapped (its middle, from a key).
+    const box = go.getBoundingClientRect();
+    const tap = ev?.detail > 0 && ev.clientX ? [ev.clientX - box.left, ev.clientY - box.top] : [box.width / 2, box.height / 2];
+    go.style.setProperty('--tx', `${tap[0].toFixed(0)}px`);
+    go.style.setProperty('--ty', `${tap[1].toFixed(0)}px`);
     try {
       build?.skip();
       const e = entry(S.look);
@@ -463,7 +501,7 @@ async function runSheet(roundId, given) {
   d.addEventListener('click', (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'close') close();
-    else if (a === 'share') doShare();
+    else if (a === 'share') doShare(e);
     else if (a === 'theme') setTheme();
     const lk = e.target.closest('.shr-look');
     if (lk) setLook(lk.dataset.look);

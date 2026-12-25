@@ -1,5 +1,6 @@
 // The round's share picture (0.30.0): turning the picture's SVG into the
-// PNG that's shared, and sharing it. The drawings are views/shareart.js; the
+// JPEG that's shared (quality 0.95: a PNG of a picture this busy is 1.7 to
+// 2.4 MB, slow to send), and sharing it. The drawings are views/shareart.js; the
 // share sheet is views/sharesheet.js.
 //
 // The SVG is self-contained (no fonts, no pictures, nothing from the page),
@@ -35,7 +36,7 @@ function blank(ctx, w, h) {
   } catch { return false; }
 }
 
-// The picture as a PNG (or JPEG) Blob, w × h pixels.
+// The picture as a PNG or JPEG Blob, w × h pixels.
 export async function svgToBlob(svg, w, h, { type = 'image/png', quality = 0.92 } = {}) {
   const { img, url } = await svgImage(svg);
   const canvas = document.createElement('canvas');

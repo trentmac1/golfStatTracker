@@ -1,12 +1,12 @@
 // Words for the share picture (0.30.0), drawn as outlines of the app's font.
 //
-// The picture is an SVG that the phone draws onto a canvas to make the PNG
+// The picture is an SVG that the phone draws onto a canvas to make the JPEG
 // it shares (js/roundshare.js). An SVG drawn as an image can't see the
 // page's web fonts, and Safari can draw one before a font embedded in it has
 // loaded (WebKit bug 219770), so every word in the picture is a path made
 // from Barlow Condensed's own outlines (views/sharefont.js). The picture
 // then looks the same on any phone, with or without signal, and the same in
-// the preview as in the PNG.
+// the preview as in the file.
 //
 // A character the table doesn't have is drawn as its plain letter (é as e,
 // by Unicode decomposition), or left out.

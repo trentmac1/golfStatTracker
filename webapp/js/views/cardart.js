@@ -116,12 +116,14 @@ function along(pts) {
 // green), its score and where it lands. kind 'loop' (a plain ring of the
 // round's holes) when too few holes have a tee and green on the map.
 // current: the hole being played (a round in progress), marked on the map.
-export function routing(course, r, { current = null } = {}) {
+// frame and maxK: where it's fitted and how big it may be drawn (the share
+// picture, views/shareart.js, fits it into its own frame).
+export function routing(course, r, { current = null, frame = FRAME, maxK = 0.6 } = {}) {
   const geo = mappedHoles(course);
   const played = (r?.holes ?? []).filter((dh) => dh.complete || dh.started || dh.hole === current);
-  if (!canDraw(course, geo)) return loopRouting(r?.holes ?? [], current);
+  if (!canDraw(course, geo)) return loopRouting(r?.holes ?? [], current, frame);
   // The lines of play and the round's shots have to fit.
-  const fit = fitCourse(course, FRAME, { extra: played.flatMap(shotPath), geo });
+  const fit = fitCourse(course, frame, { extra: played.flatMap(shotPath), geo, maxK });
   const { P, k } = fit;
   const cm = courseMap(course, fit);
 
@@ -149,9 +151,9 @@ export function routing(course, r, { current = null } = {}) {
 
 // A round on a course with no map: its holes round a plain loop, out up the
 // left and home down the right, each with its score.
-export function loopRouting(holes, current = null) {
+export function loopRouting(holes, current = null, frame = FRAME) {
   const n = Math.max(1, holes.length);
-  const cx = FRAME.x + FRAME.w / 2, cy = FRAME.y + FRAME.h / 2, rx = FRAME.w * 0.43, ry = FRAME.h * 0.41;
+  const cx = frame.x + frame.w / 2, cy = frame.y + frame.h / 2, rx = frame.w * 0.43, ry = frame.h * 0.41;
   // A rounded square (a superellipse), from the bottom middle, clockwise on screen.
   const pt = (t) => {
     const a = Math.PI / 2 + t * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);

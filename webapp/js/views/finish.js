@@ -73,7 +73,7 @@ function practiceHtml(plan) {
   const lines = plan.lines.length ? `<ul class="fin-lines">${plan.lines.map((l) => `<li class="fin-line fin-l-${l.kind}"><i aria-hidden="true"></i><span>${esc(l.text)}</span></li>`).join('')}</ul>` : '';
   const f = plan.focus;
   const kind = f ? PRACTICE_SCENE[f.k] ?? 'putting' : null;
-  const ic = { tee: MEDAL_ICONS.drive, approach: MEDAL_ICONS.flag, short: MEDAL_ICONS.holeout, putting: MEDAL_ICONS.putt }[kind] ?? MEDAL_ICONS.flag;
+  const ic = { tee: MEDAL_ICONS.drive, approach: MEDAL_ICONS.flag, short: MEDAL_ICONS.holeout, putting: MEDAL_ICONS.putter }[kind] ?? MEDAL_ICONS.flag;
   const drill = f ? `<div class="fin-drill" data-fx-id="drill">
       <span class="fin-drill-ic" aria-hidden="true">${ic}</span>
       <p class="fin-cap">Practise next</p>
@@ -236,9 +236,11 @@ export async function finishView(root, { roundId }) {
 
   const onClick = (e) => {
     if (e.target.closest('[data-a="sign"]')) { e.preventDefault(); sign(); return; }
-    // A tap on the card: skip to the end while it plays; play it again once it's over.
+    // A tap on the card: skip to the end while it plays; sign it while the
+    // pencil waits; play it all again once it's over.
     if (e.target.closest('.fin-stage')) {
       if (cer.state === 'playing') cer.skip();
+      else if (cer.state === 'waiting') sign();
       else if (cer.state === 'done') cer.replay();
     }
   };

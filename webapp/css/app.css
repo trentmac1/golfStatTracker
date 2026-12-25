@@ -4181,6 +4181,8 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
 
 /* The sections below: a tall opening for each scene under its title. */
 .fin-page .grp-hero.fin-sec { margin-top: 60px; }
+/* The honour board stands in the bests' opening, its lines in view. */
+.fin-page .fin-grp[data-grp="bests"] .grp-hero { padding-bottom: clamp(220px, 40vh, 360px); }
 .fin-page .grp-hero .grp-title { position: relative; margin: 0; padding: 0; border: 0; font: 700 50px/.95 var(--num); letter-spacing: -.6px;
   text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
 .fin-page .grp-title .wd { display: inline-block; white-space: nowrap; }
@@ -4198,7 +4200,7 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
   background: radial-gradient(circle at 34% 28%, var(--m-hi), var(--m-1) 30%, var(--m-2) 64%, var(--m-3));
   box-shadow: inset 0 0 0 2px var(--m-rim), inset 0 -3px 6px rgba(0, 0, 0, .2), inset 0 3px 5px rgba(255, 255, 255, .55), 0 9px 16px -8px var(--m-sh), 0 2px 4px -2px rgba(0, 0, 0, .3); }
 .fin-rim { position: absolute; inset: 5px; border-radius: 50%; border: 1px solid var(--m-line); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .12), 0 1px 0 rgba(255, 255, 255, .45); }
-.fin-coin .fin-mic { position: relative; width: 27px; height: 27px; stroke-width: 2; }
+.fin-coin .fin-mic { position: relative; width: 31px; height: 31px; stroke-width: 2.1; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .55)); }
 .fin-glyph { position: relative; font: 700 26px/1 var(--num); letter-spacing: -.5px; color: var(--m-ink); text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
 .fin-glyph.sm { font-size: 19px; }
 .fin-glint { position: absolute; top: -25%; bottom: -25%; left: 30%; width: 40%; pointer-events: none; transform: translate3d(-130%, 0, 0) rotate(20deg);

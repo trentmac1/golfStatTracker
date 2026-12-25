@@ -140,7 +140,7 @@ export function personalBests(item, others = []) {
     const word = h.toPar <= -3 ? 'Albatross' : 'Eagle';
     add({ kind: 'eagle', rank: first ? 66 : 52, tier: first ? 'gold' : 'silver', title: first ? `Your first ${word.toLowerCase()}` : `${word} on the ${nth(baseHoleN(h.hole))}`,
       detail: `${first ? `On the ${nth(baseHoleN(h.hole))}: ` : ''}a ${h.score} on the par ${h.par}${eagles.length > 1 ? `, and ${eagles.length - 1} more` : ''}.`,
-      short: word.toUpperCase(), value: nth(baseHoleN(h.hole)).toUpperCase(), icon: 'eagle', hole: h.hole });
+      short: word.toUpperCase(), value: nth(baseHoleN(h.hole)).toUpperCase(), icon: 'eagle', glyph: toParShort(h.toPar), hole: h.hole });
   }
   const outs = holeOuts(item);
   if (outs.length) {
@@ -182,7 +182,7 @@ export function personalBests(item, others = []) {
     } else if (isLowHere) {
       const name = placeName(course.name);
       add({ kind: 'course', rank: 70, title: name ? `Your lowest at ${name}` : 'Your lowest here', detail: `${r.score}, beating ${hereLow.r.score} on ${shortDate(hereLow.round.date, round.date)}${here.length > 1 ? ` (${here.length} rounds before)` : ''}.`,
-        short: 'LOWEST HERE', value: String(r.score), icon: 'flag' });
+        short: 'LOWEST HERE', value: String(r.score), icon: 'flag', glyph: String(r.score) });
     } else if (sameLen.length >= MIN_EARLIER && bestTp && r.toPar === bestTp.r.toPar) {
       add({ kind: 'equal', rank: 20, tier: 'silver', title: 'Equals your best round', detail: `${toParText(r.toPar)}, as ${where(bestTp, item)}.`, short: 'EQUAL BEST', value: toParShort(r.toPar), icon: 'trophy' });
     }
@@ -210,7 +210,7 @@ export function personalBests(item, others = []) {
     const prev = Math.max(...oldDrives.map((d) => d.dist));
     if (Math.round(myDrive.dist) > Math.round(prev)) {
       add({ kind: 'drive', rank: 60, title: `Longest drive: ${metres(myDrive.dist)}`, detail: `On the ${nth(baseHoleN(myDrive.hole))}${myDrive.club ? ` with the ${myDrive.club}` : ''}, beating ${metres(prev)}.`,
-        short: 'LONGEST DRIVE', value: `${Math.round(myDrive.dist)} M`, icon: 'drive', hole: myDrive.hole });
+        short: 'LONGEST DRIVE', value: `${Math.round(myDrive.dist)} M`, icon: 'drive', glyph: String(Math.round(myDrive.dist)), hole: myDrive.hole });
     }
   }
   const myPutt = maxBy(holedPutts(item), (p) => p.len);
@@ -219,7 +219,7 @@ export function personalBests(item, others = []) {
     const prev = Math.max(...oldPutts.map((p) => p.len));
     if (Math.round(myPutt.len * 10) > Math.round(prev * 10)) {
       add({ kind: 'putt', rank: 56, title: `Longest putt holed: ${metres(myPutt.len, 1)}`, detail: `On the ${nth(baseHoleN(myPutt.hole))}, beating ${metres(prev, 1)}.`,
-        short: 'LONGEST PUTT', value: `${myPutt.len.toFixed(1)} M`, icon: 'putt', hole: myPutt.hole });
+        short: 'LONGEST PUTT', value: `${myPutt.len.toFixed(1)} M`, icon: 'putt', glyph: myPutt.len.toFixed(1), hole: myPutt.hole });
     }
   }
 
@@ -229,9 +229,9 @@ export function personalBests(item, others = []) {
     const withPutts = sameLen.filter(putted);
     if (putted(item) && withPutts.length >= MIN_EARLIER) {
       const fewest = minBy(withPutts, (x) => x.r.putts);
-      if (r.putts < fewest.r.putts) add({ kind: 'putts', rank: 50, title: `Fewest putts: ${r.putts}`, detail: `Beating ${fewest.r.putts}, ${where(fewest, item)}.`, short: 'FEWEST PUTTS', value: String(r.putts), icon: 'putter' });
+      if (r.putts < fewest.r.putts) add({ kind: 'putts', rank: 50, title: `Fewest putts: ${r.putts}`, detail: `Beating ${fewest.r.putts}, ${where(fewest, item)}.`, short: 'FEWEST PUTTS', value: String(r.putts), icon: 'putter', glyph: String(r.putts) });
       if (len === 18 && r.threePutts === 0 && withPutts.every((x) => x.r.threePutts > 0)) {
-        add({ kind: 'nothree', rank: 28, title: 'No three-putts', detail: `Your first ${len}-hole round without one.`, short: 'NO 3-PUTTS', value: '0', icon: 'putter' });
+        add({ kind: 'nothree', rank: 28, title: 'No three-putts', detail: `Your first ${len}-hole round without one.`, short: 'NO 3-PUTTS', value: '0', icon: 'putter', glyph: '0' });
       }
     }
     if (sameLen.length >= MIN_EARLIER) {
@@ -240,12 +240,12 @@ export function personalBests(item, others = []) {
       const gir = sameLen.filter((x) => x.r.girChances >= x.r.holesPlayed - 1);
       if (r.girChances >= r.holesPlayed - 1 && gir.length >= MIN_EARLIER) {
         const g = Math.max(...gir.map((x) => x.r.gir));
-        if (r.gir > g && r.gir >= 3) add({ kind: 'gir', rank: 34, title: `Most greens in regulation: ${r.gir}`, detail: `Of ${r.girChances}, beating ${g}.`, short: 'GREENS', value: String(r.gir), icon: 'green' });
+        if (r.gir > g && r.gir >= 3) add({ kind: 'gir', rank: 34, title: `Most greens in regulation: ${r.gir}`, detail: `Of ${r.girChances}, beating ${g}.`, short: 'GREENS', value: String(r.gir), icon: 'green', glyph: String(r.gir) });
       }
       const fw = sameLen.filter((x) => x.r.fairwayChances >= 3);
       if (r.fairwayChances >= 3 && fw.length >= MIN_EARLIER) {
         const f = Math.max(...fw.map((x) => x.r.fairwaysHit));
-        if (r.fairwaysHit > f) add({ kind: 'fairways', rank: 32, title: `Most fairways: ${r.fairwaysHit}`, detail: `Of ${r.fairwayChances}, beating ${f}.`, short: 'FAIRWAYS', value: String(r.fairwaysHit), icon: 'fairway' });
+        if (r.fairwaysHit > f) add({ kind: 'fairways', rank: 32, title: `Most fairways: ${r.fairwaysHit}`, detail: `Of ${r.fairwayChances}, beating ${f}.`, short: 'FAIRWAYS', value: String(r.fairwaysHit), icon: 'fairway', glyph: String(r.fairwaysHit) });
       }
     }
   }
@@ -256,10 +256,12 @@ export function personalBests(item, others = []) {
       add({ kind: 'run', rank: 30, title: `${run.len} holes in a row at par or better`, detail: `The ${nth(baseHoleN(run.from))} to the ${nth(baseHoleN(run.to))}, your longest run, beating ${prev}.`, short: 'PAR RUN', value: String(run.len), icon: 'run', glyph: String(run.len) });
     }
   }
-  // Your best on a hole you've played often here.
+  // Your best on a hole you've played often here (not one already above
+  // for an eagle or a hole-out).
   let hb = null;
+  const shown = new Set(out.map((b) => b.hole).filter((n) => n != null));
   for (const h of done(item)) {
-    if (h.score <= 1) continue;
+    if (h.score <= 1 || shown.has(h.hole)) continue;
     const n = baseHoleN(h.hole);
     const prev = earlier.filter((x) => x.round.courseId === round.courseId)
       .flatMap((x) => done(x).filter((y) => baseHoleN(y.hole) === n));

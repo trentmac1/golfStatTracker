@@ -315,8 +315,8 @@ export const MEDAL_ICONS = {
   putter: mic('<path d="M14.6 3.4 9.4 17.4"/><path d="M5.2 17.4h7.6a1.5 1.5 0 0 1 0 3H5.2Z"/><circle cx="17.4" cy="19" r="1.6"/>'),
   eagle: mic('<path d="M2.6 10.6c3.4-.2 5.8-2.6 9.4-2.6s6 2.4 9.4 2.6c-2.6 1.8-4.8 2.2-6.8 2.2l-2.6 3.4-2.6-3.4c-2 0-4.2-.4-6.8-2.2Z"/><circle cx="12" cy="5.8" r="1.4"/>'),
   bird: mic('<path d="M3.4 12.8c2.8-3.6 5.8-3.6 8.6-.4 2.8-3.2 5.8-3.2 8.6.4"/><path d="M12 12.4v3.2"/>'),
-  holeout: mic('<ellipse cx="16" cy="18.4" rx="4.8" ry="1.4"/><circle cx="5.6" cy="16.4" r="1.7"/><path d="M5.6 14.2C7 7.4 12.4 5.8 15.8 13.6" stroke-dasharray="1.3 1.9"/>'),
-  ace: mic('<ellipse cx="12" cy="18.2" rx="6" ry="1.7"/><circle cx="12" cy="15.4" r="2.1"/><path d="M12 3.4l1.1 2.6 2.8.3-2.1 1.9.6 2.7L12 9.5l-2.4 1.4.6-2.7-2.1-1.9 2.8-.3Z"/>'),
+  holeout: mic('<path d="M5 18.6h14"/><path d="M9.2 18.6v-1.2a2.8 1 0 0 1 5.6 0v1.2"/><circle cx="12" cy="9.6" r="2.4"/><path d="M5.4 4.6c1.6 1.2 2.8 2.6 3.6 4.4M3.4 9c1.4.2 2.6.6 3.8 1.4"/>'),
+  ace: mic('<path d="M5 19h14"/><path d="M9.2 19v-1.2a2.8 1 0 0 1 5.6 0V19"/><circle cx="12" cy="13.8" r="2.3"/><path d="M12 2.8l1.2 2.5 2.7.3-2 1.9.5 2.7L12 8.9l-2.4 1.3.5-2.7-2-1.9 2.7-.3Z"/>'),
   green: mic('<ellipse cx="12" cy="16" rx="8.4" ry="3.8"/><path d="M12 16V4.4l5 1.9-5 2"/>'),
   fairway: mic('<path d="M7.4 20.4c-1-5 4.2-7.6 2.4-12.2-.6-1.6-.6-3 .2-4M16.6 20.4c1-4.4-1.8-7.4.4-11.4.8-1.6.8-3.2 0-4.6"/>'),
   run: mic('<path d="M4 18h3.2v-3.4H4ZM10.4 18h3.2v-6.8h-3.2ZM16.8 18H20V6.4h-3.2Z"/>'),
@@ -336,7 +336,9 @@ export function medalHtml(b) {
 // classes and its motion: HOME_SCENES.scoring).
 export function boardArt(bests, clubName) {
   const rows = bests.slice(0, 5);
-  const W = 330, H = 372, y0 = 186, step = 33;
+  // As tall as its lines need (five fill it), standing just under the
+  // section's title so they're seen going up before the medals come over.
+  const W = 330, y0 = 186, step = 33, H = y0 + Math.max(0, rows.length - 1) * step + 56;
   const name = String(clubName ?? 'Your course').toUpperCase();
   const club = name.length > 24 ? `${name.slice(0, 23).trim()}…` : name;
   const leaf = (txt, x, y, cls, anchor = 'start') => `<text class="hb-t ${cls} cut" x="${x}" y="${f1(y + 1.3)}" text-anchor="${anchor}">${txt}</text><text class="hb-t ${cls}" x="${x}" y="${f1(y)}" text-anchor="${anchor}" fill="url(#hb-leaf)">${txt}</text>`;
@@ -359,7 +361,7 @@ export function boardArt(bests, clubName) {
     ${orb('o1', 300, 380, 300)}${orb('o2', 70, 700, 240)}${orb('o3', 560, 640, 200)}
     <i class="hb-spot" style="${at(60, 250, 480, 420)}"></i>
     <div class="ly mv l-board">
-      <div class="hb" style="${at(135, 400, W, H)}">
+      <div class="hb" style="${at(135, 352, W, H)}">
         <svg viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false">
           <defs>
             <linearGradient id="hb-leaf" x1="0" y1="0" x2="0" y2="1">${stops([[0, 'var(--leaf-1)'], [0.48, 'var(--leaf-2)'], [0.52, 'var(--leaf-3)'], [1, 'var(--leaf-2)']])}</linearGradient>

@@ -11,6 +11,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [green-preview.md](docs/plan/green-preview.md): green outlines, LiDAR slopes and the 3D view
   - [course-sharing.md](docs/plan/course-sharing.md) and [course-search.md](docs/plan/course-search.md): the course server on the Pi and finding courses
   - [aim.md](docs/plan/aim.md): the club and aim circle on the hole map (wind, layups, miss size)
+  - [shot-spread.md](docs/plan/shot-spread.md): each club's shot spread on Stats › Clubs and in a club's sheet (which shots, the line each was hit along, wild shots, the 4-in-5 oval)
   - [hole-tracking.md](docs/plan/hole-tracking.md): which hole each shot is on (the whole-round rules in `js/holeplay.js`), shots that could be either hole, and moving on to the next hole by itself
   - [stats-motion.md](docs/plan/stats-motion.md): the Stats page's moving scenes, glass tiles and scroll motion
   - [home-motion.md](docs/plan/home-motion.md): the home page's scenes and glass, the shared scroll engine, and the Light and Dark themes

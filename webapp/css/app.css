@@ -1054,6 +1054,74 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .cr-labels { display: flex; justify-content: space-between; margin-top: 2px; color: var(--muted); }
 .cr-labels small { font-size: 12px; }
 
+/* ---------- each club's shot spread (0.33.0): js/spread.js, js/views/spreadart.js ----------
+   A mown range seen from above, chalk lines, the ovals in the aim circle's
+   blue. Stats › Clubs draws every club at its usual distance (spr-range); a
+   club's sheet draws its shots round the spot each was meant to finish
+   (spr-plot). The range's greens are dark enough for the orange of a miss. */
+:root { --spr-g1: #27603f; --spr-g2: #1c4d32; --spr-band: rgba(255, 255, 255, .045); --spr-oval: #9be3ff; --spr-miss: #ff9a52; --spr-chalk: rgba(255, 255, 255, .9); }
+:root[data-theme="dark"] { --spr-g1: #1d4a30; --spr-g2: #153a25; --spr-band: rgba(255, 255, 255, .035); }
+.spr-card { margin: 0 0 8px; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+.spr-panel { overflow: hidden; border-radius: 14px; background: var(--spr-g2); color: var(--spr-chalk); }
+.spr-range, .spr-plot { display: block; width: 100%; height: auto; }
+.spr-s1 { stop-color: var(--spr-g1); }
+.spr-s2 { stop-color: var(--spr-g2); }
+.spr-band { fill: var(--spr-band); }
+.spr-teebox { fill: rgba(255, 255, 255, .06); }
+.spr-tee { stroke: rgba(255, 255, 255, .34); stroke-width: 1; }
+.spr-shade { fill: rgba(0, 0, 0, .3); }
+.spr-ball { fill: #fff; }
+.spr-dl { stroke: rgba(255, 255, 255, .2); stroke-width: 1; }
+.spr-dt { font: 600 11px var(--num); letter-spacing: .3px; fill: rgba(255, 255, 255, .62); }
+.spr-cl, .spr-axis { stroke: rgba(255, 255, 255, .3); stroke-width: 1; stroke-dasharray: 3 5; }
+.spr-oval { fill: color-mix(in srgb, var(--spr-oval) 17%, transparent); stroke: var(--spr-oval); stroke-width: 1.7; }
+.spr-club.thin .spr-oval, .spr-oval.thin { stroke-dasharray: 5 3.5; }
+.spr-mid { fill: var(--spr-oval); }
+.spr-ov { transform-box: fill-box; transform-origin: center; }
+.spr-wait :is(.spr-ov, .spr-mid, .spr-tag) { opacity: 0; }
+.spr-club, .spr-tag, .spr-pt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.spr-club:active .spr-oval { fill: color-mix(in srgb, var(--spr-oval) 42%, transparent); }
+.spr-lead { fill: none; stroke: rgba(255, 255, 255, .5); stroke-width: 1; }
+.spr-tag rect { fill: rgba(6, 24, 14, .5); stroke: rgba(255, 255, 255, .34); stroke-width: .8; }
+.spr-tag text { font: 700 13px var(--num); letter-spacing: .2px; fill: #fff; }
+.spr-tag:active rect { fill: rgba(255, 255, 255, .22); }
+.spr-cap { margin: 8px 4px 2px; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.spr-cap > span { display: block; margin-top: 7px; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.spr-best { font-size: 15px; color: var(--ink); }
+/* A club's own: rings round the cross, its shots as dots. */
+.spr-ring { fill: none; stroke: rgba(255, 255, 255, .2); stroke-width: 1; stroke-dasharray: 2 4; }
+.spr-rt { font: 600 10px var(--num); fill: rgba(255, 255, 255, .6); paint-order: stroke; stroke: var(--spr-g2); stroke-width: 3px; stroke-linejoin: round; }
+.spr-aim circle, .spr-aim path { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
+.spr-edge { font: 700 12px var(--num); letter-spacing: .5px; fill: rgba(255, 255, 255, .7); }
+.spr-edge .spr-n { font-size: 14px; fill: #fff; }
+.spr-hit { fill: transparent; pointer-events: all; }
+.spr-pt.on .spr-hit { fill: rgba(255, 255, 255, .16); stroke: #fff; stroke-width: 1.5; }
+.spr-dot { stroke-width: 1.5; }
+.spr-dot.safe { fill: #fff; stroke: #123d25; }
+.spr-dot.off { fill: var(--spr-miss); stroke: #fff; }
+.spr-dot.unknown { fill: #b5c2ba; stroke: #fff; }
+.spr-dot.far { fill: none; stroke-width: 2; }
+.spr-dot.far.safe { stroke: #fff; }
+.spr-dot.far.off { stroke: var(--spr-miss); }
+.spr-dot.far.unknown { stroke: #b5c2ba; }
+.spr-pt.wild .spr-dot { opacity: .42; }
+.spr-plot .spr-dot { transform-box: fill-box; transform-origin: center; }
+.spr-pick { min-height: 2.7em; margin: 0; padding: 4px 12px 0; font-size: 14px; line-height: 1.35; text-align: center; color: rgba(255, 255, 255, .88); }
+.spr-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 0; padding: 6px 10px 10px; font-size: 13px; color: rgba(255, 255, 255, .78); }
+.spr-key span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spr-k { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.spr-k.safe { background: #fff; border: 1.5px solid #123d25; }
+.spr-k.off { background: var(--spr-miss); border: 1.5px solid #fff; }
+.spr-k.unknown { background: #b5c2ba; border: 1.5px solid #fff; }
+.spr-k.wild { background: #fff; opacity: .42; }
+.spr-k.oval { width: 20px; height: 12px; border: 1.7px solid var(--spr-oval); background: color-mix(in srgb, var(--spr-oval) 17%, transparent); }
+.spr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 6px; margin: 10px 0 0; }
+.spr-stats > span { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 9px 4px 8px; border-radius: 12px; background: var(--soft); text-align: center; }
+.spr-stats b { font: 700 22px/1 var(--num); white-space: nowrap; }
+.spr-stats small { margin-top: 4px; font-size: 12px; line-height: 1.15; color: var(--muted); }
+.spr-say { margin: 10px 2px 0; font-size: 15px; line-height: 1.4; }
+.trend-h + .sheet-sub { margin: -4px 0 10px; }
+
 /* Putt tray (0.11.0): putts on the green, numbered, to the pin. */
 .putt-tray { margin: 14px 0 6px; }
 .pt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -1388,7 +1456,7 @@ i.flag path { fill: var(--red); }
   --gl-a: 64%; --gl-b: 42%; --gl-hi: rgba(255, 255, 255, .7); --gl-rim: rgba(255, 255, 255, .45); --gl-sheen: rgba(255, 255, 255, .3);
   --gl-shadow: 0 12px 30px -14px rgba(8, 28, 16, .3), 0 2px 6px -3px rgba(8, 28, 16, .16);
   --gl-blur: blur(20px) saturate(175%); }
-.fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .work-list > li, .putt-sum > span, .score-mix > span),
+.fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .spr-card, .work-list > li, .putt-sum > span, .score-mix > span),
 .fx .home-page :is(.tile, .hm-card, .hole-strip, .score-mix > span, .home-note, .hero-other, .hero-resume) {
   --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
   background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
@@ -1500,6 +1568,7 @@ dialog.sheet.fx-sheet { background: color-mix(in srgb, var(--paper) 80%, transpa
   box-shadow: 0 60px 0 0 color-mix(in srgb, var(--paper) 80%, transparent), inset 0 1px 0 var(--gl-hi); }
 dialog.sheet.fx-sheet::backdrop { background: rgba(10, 25, 15, .38); }
 dialog.sheet.fx-sheet .tchart { background: color-mix(in srgb, var(--card) 70%, transparent); }
+dialog.sheet.fx-sheet .spr-stats > span { background: color-mix(in srgb, var(--card) 66%, transparent); box-shadow: inset 0 1px 0 var(--gl-hi); }
 
 /* ---------- home page: the opening hole, scenes and glass (0.22.0) ---------- */
 /* Home floats over a stage of scenes like the Stats page (js/views/homeart.js,
@@ -2214,7 +2283,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 22px -10px color-mix(in srgb, var(--turf) 90%, transparent); }
 
 @media (prefers-reduced-transparency: reduce) {
-  .fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .work-list > li, .putt-sum > span, .score-mix > span),
+  .fx .stats-page :is(.tile, .trend, .sg-chart, .miss-grid, .putt-table, .club-list, .spr-card, .work-list > li, .putt-sum > span, .score-mix > span),
   .fx .home-page :is(.tile, .hm-card, .hole-strip, .score-mix > span, .home-note, .hero-other, .hero-resume) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .fx-sheen { display: none; }
   .fx .stat-nav, .home-mini, .fx-cap, body[data-view="stats"] .tabbar, body[data-view="home"] .tabbar, dialog.sheet.fx-sheet, .fx-stuck .rl-bar, body.fx-body .tabbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }

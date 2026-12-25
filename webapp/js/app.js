@@ -4,6 +4,7 @@ import { BUILT_IN_COURSES, newCourse } from './config.js';
 import { holeView } from './views/hole.js';
 import { homeView } from './views/home.js';
 import { cardView } from './views/card.js';
+import { finishView } from './views/finish.js';
 import { reviewView } from './views/review.js';
 import { pastRoundView, roundRating } from './views/pastround.js';
 import { roundsView } from './views/rounds.js';
@@ -60,6 +61,7 @@ const routes = [
   [/^#?\/?$/, homeView, () => ({}), 'home'],
   [/^#\/round\/([^/]+)\/hole\/(\d+)$/, holeView, (m) => ({ roundId: m[1], hole: Number(m[2]) }), null],
   [/^#\/round\/([^/]+)\/card$/, cardView, (m) => ({ roundId: m[1] }), 'rounds'],
+  [/^#\/round\/([^/]+)\/finish$/, finishView, (m) => ({ roundId: m[1] }), null],
   [/^#\/round\/([^/]+)\/review\/(\d+)(?:\?home=([\w-]*))?$/, reviewView, (m) => ({ roundId: m[1], hole: Number(m[2]), home: m[3] }), null],
   [/^#\/rounds$/, roundsView, () => ({}), 'rounds'],
   [/^#\/rounds\/add$/, pastRoundView, () => ({}), 'rounds'],

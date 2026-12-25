@@ -16,9 +16,7 @@ import { holeGrid } from './review.js';
 import { CONDITIONS, setCondition, autoWind } from '../conditions.js';
 import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
 import { esc, m, one, signed, pctText, toast, confirmSheet, saveFile, scoreClass, info, titled } from '../ui.js';
-import { syncCaptures, reconcileTrackerShots, endTrackerRound } from '../trackerround.js';
-import { tracker } from '../transport.js';
-import { session } from '../roundsession.js';
+import { finishRound } from '../roundend.js';
 import { seasonOf, courseLat, SEASON_NAMES } from '../roundlist.js';
 import { reducedMotion } from '../motion.js';
 import { bloom } from './roundsart.js';
@@ -217,6 +215,7 @@ export async function cardView(root, { roundId }) {
           <h2 class="cd-cap">Scorecard</h2>
           <div class="card-scroll">${nines.map((x) => x.html).join('')}</div>
           <p class="legend"><span class="sc-mark birdie">3</span> birdie or better <span class="sc-mark bogey">5</span> bogey <span class="sc-mark double">6</span> double+ · tap a hole number to open it</p>
+          ${active ? '' : `<a class="cd-sum" href="#/round/${roundId}/finish"><i class="cd-sum-st" aria-hidden="true"><svg viewBox="-50 -50 100 100"><circle r="44" stroke-width="5"/><circle r="36" stroke-width="2"/><path d="M-4 18V-20l20 7-20 7"/></svg></i><span><b>Round summary</b><small>The signed card, personal bests and what to practise</small></span><i class="chev" aria-hidden="true"></i></a>`}
         </div>
       </div>
       <div class="cd-grp" data-grp="course">
@@ -293,28 +292,10 @@ export async function cardView(root, { roundId }) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
     if (a === 'finish') {
-      const unfinished = r.holes.filter((h) => !h.complete).length;
-      if (unfinished && !(await confirmSheet(`${unfinished} ${unfinished === 1 ? 'hole has' : 'holes have'} no putts or score. Finish anyway?`, 'Finish round', false))) return;
-      let pending = false;
-      if (round.tracker) {
-        // Last swings from the tracker, then close its round. If they can't be
-        // fetched now, the round says so and they're added after the next
-        // sync (roundsession.js finishPending, review M4).
-        if (session.roundId === round.id) session.stop();
-        try {
-          if (tracker.state !== 'connected' || !tracker.hasCapture) throw new Error('Tracker not connected');
-          await syncCaptures();
-          round.finishedAt = new Date().toISOString();
-          await reconcileTrackerShots(round, course);
-        } catch { pending = true; }
-        await endTrackerRound();
-      }
-      round.status = 'done';
-      round.finishedAt = new Date().toISOString();
-      if (pending) round.syncPending = true; else delete round.syncPending;
-      await db.put('rounds', round);
-      toast(pending ? "Round finished. Its last shots are still on the tracker; they're added the next time it connects." : 'Round finished', pending ? 'warn' : '');
-      location.hash = '#/rounds';
+      // Notes typed just now go with it; then the card is totalled, signed
+      // and stamped (views/finish.js).
+      await saveNotes();
+      await finishRound(roundId, e.target.closest('[data-a]'));
     } else if (a === 'reopen') {
       round.status = 'active';
       await db.put('rounds', round);

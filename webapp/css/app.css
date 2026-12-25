@@ -4042,3 +4042,239 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
 @media (prefers-reduced-transparency: reduce) {
   .fx .rv-page :is(.rv-st, .rv-card, .rv-up, .rv-btn, .rv-pill, .rv-nav, .rv-round, .rv-sc) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* ---------- the round's finish: the card signed and stamped (0.29.0) ---------- */
+/* What Finish round opens (js/views/finish.js; drawings js/views/finishart.js;
+   motion js/finishfx.js): the round's paper card over its day, totalled,
+   signed in the player's hand and stamped by the club; then the bests on an
+   honour board and what to practise over the Stats scene for it. Its class
+   names are its own (fin-, sig-, fscn-). */
+.fin-page { position: relative; overflow-x: clip; padding-top: calc(6px + var(--safe-t)); padding-bottom: calc(30px + var(--safe-b)); }
+.fin-grp { position: relative; }
+.fin-head { position: relative; z-index: 2; transform-origin: 50% 0; padding-top: 8px; }
+.fin-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fin-done { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border-radius: 20px; color: var(--turf-deep); font: 700 17px/1 var(--num); letter-spacing: .3px; text-decoration: none;
+  background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); }
+.fin-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin: 18px 0 0; font: 700 14px/1.25 var(--num); letter-spacing: 2.2px; text-transform: uppercase; color: color-mix(in srgb, var(--turf) 75%, var(--ink)); }
+.fin-kicker .sdot { margin-right: 1px; }
+.fin-when { color: var(--muted); }
+.fin-title { margin: 8px 0 0; padding: 0; border: 0; font: 700 clamp(44px, 13vw, 62px)/.9 var(--num); letter-spacing: -.8px; color: var(--ink);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.fin-title .ltrs { display: inline; }
+.fin-title .wd { display: inline-block; white-space: nowrap; }
+.fin-title .ltr { display: inline-block; white-space: pre; }
+.fin-sub { margin: 10px 0 0; font-size: 16px; font-weight: 500; color: var(--muted); }
+.fx .fin-page :is(.fin-kicker, .fin-sub, .grp-tag) { text-shadow: 0 0 12px var(--paper), 0 0 3px color-mix(in srgb, var(--paper) 70%, transparent); }
+
+/* The card: paper printed in the club's colour, filled in in pencil. */
+.fin-stage { position: relative; margin: 22px -2px 0; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.fin-card {
+  --fin-paper-1: #fffdf8; --fin-paper-2: #f8f3e4; --fin-paper-3: #efe6cc; --fin-edge: #cdbd94;
+  --fin-print: var(--turf-deep); --fin-print-2: color-mix(in srgb, var(--turf-deep) 62%, #f8f3e4); --fin-line: color-mix(in srgb, var(--turf-deep) 22%, transparent);
+  --fin-band: var(--bar); --fin-band-ink: #fff; --fin-band-muted: var(--bar-muted);
+  --fin-lead: #26292d; --fin-stamp: #b42d18; --fin-gold: #a26a00;
+  position: relative; width: 100%; border-radius: 11px; transform-origin: 50% 80%;
+  box-shadow: 0 36px 46px -28px rgba(24, 30, 14, .62), 0 12px 20px -10px rgba(24, 30, 14, .3), 0 1px 2px rgba(24, 30, 14, .22);
+}
+:root[data-theme="dark"] .fin-card {
+  --fin-paper-1: #2b3039; --fin-paper-2: #23272f; --fin-paper-3: #1d2027; --fin-edge: #0b0d11;
+  --fin-print: #c9d6e8; --fin-print-2: #8b98ad; --fin-line: rgba(201, 214, 232, .15);
+  --fin-lead: #eef2f8; --fin-stamp: #ff6961; --fin-gold: #ecc75f;
+  box-shadow: 0 36px 50px -26px rgba(0, 0, 0, .8), 0 12px 22px -10px rgba(0, 0, 0, .55), inset 0 0 0 .5px rgba(255, 255, 255, .07);
+}
+.fin-card > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.fin-stage.fin-playing .fin-card, .fin-stage.fin-playing :is(.fin-ink, .fin-sigsvg) { will-change: transform; }
+.fin-grain { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: .16; background-size: 140px 140px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] .fin-grain { opacity: .1; }
+.fin-sheet { stroke: color-mix(in srgb, var(--fin-edge) 70%, transparent); stroke-width: .6; }
+.fin-frame { fill: none; stroke: var(--fin-line); stroke-width: .8; }
+.fin-crest circle { fill: none; stroke: var(--fin-print); stroke-width: 1.1; }
+.fin-crest path { fill: none; stroke: var(--fin-print); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.fin-club { font: 700 12.5px var(--num); letter-spacing: 2.1px; fill: var(--fin-print); }
+.fin-date { font: 700 10.5px var(--num); letter-spacing: 1.5px; fill: var(--fin-print); }
+.fin-small { font: 600 7.6px var(--num); letter-spacing: 1.5px; fill: var(--fin-print-2); }
+.fin-c { text-anchor: middle; }
+.fin-e { text-anchor: end; }
+.fin-band { fill: var(--fin-band); }
+.fin-lab { font: 700 7.4px var(--num); letter-spacing: 1.2px; fill: var(--fin-print-2); }
+.fin-lab.fin-hd { fill: var(--fin-band-muted); }
+.fin-hn { font: 700 10.5px var(--num); fill: var(--fin-band-ink); }
+.fin-hn.tot { font-size: 9px; letter-spacing: 1px; fill: var(--fin-band-muted); }
+.fin-par { font: 600 10.5px var(--num); fill: var(--fin-print-2); }
+.fin-grid { fill: none; stroke: var(--fin-line); stroke-width: .7; }
+.fin-box { fill: none; stroke: color-mix(in srgb, var(--fin-print) 38%, transparent); stroke-width: .9; }
+.fin-totcol { fill: color-mix(in srgb, var(--fin-print) 6%, transparent); }
+.fin-void { fill: color-mix(in srgb, var(--fin-print) 5%, transparent); }
+.fin-sigln { fill: none; stroke: color-mix(in srgb, var(--fin-print) 50%, transparent); stroke-width: .8; }
+.fin-cross { fill: none; stroke: var(--fin-print-2); stroke-width: .9; stroke-linecap: round; }
+.fin-totbox { fill: color-mix(in srgb, var(--fin-print) 4%, transparent); stroke: color-mix(in srgb, var(--fin-print) 40%, transparent); stroke-width: .9; }
+/* The pencil's ink. */
+.fin-sc text { font: 700 21px var(--num); fill: var(--fin-lead); transform-box: fill-box; transform-origin: 50% 60%; }
+.fin-mk { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+.fin-mk.under { stroke: var(--red); }
+.fin-mk.over { stroke: var(--blue); }
+.fin-pt { font: 600 10.5px var(--num); fill: color-mix(in srgb, var(--fin-lead) 70%, transparent); }
+.fin-bt text { font: 700 18px var(--num); fill: var(--fin-lead); }
+.fin-total text { font: 700 34px var(--num); letter-spacing: -.4px; fill: var(--fin-lead); }
+.fin-tp { font: 700 8.6px var(--num); letter-spacing: 1.3px; transform-box: fill-box; transform-origin: center; }
+.fin-tp.under { fill: var(--red); }
+.fin-tp.over { fill: var(--blue); }
+.fin-tp.even { fill: var(--fin-print); }
+.fin-ul { fill: none; stroke: var(--fin-lead); stroke-width: 1.2; stroke-linecap: round; stroke-dasharray: 1 1; }
+.fin-sig path { fill: none; stroke: var(--fin-lead); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+/* The club's stamp: worn rubber, red ink (gold for a best round). */
+.fin-stamp { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; color: var(--fin-stamp); }
+.fin-stamp.best { color: var(--fin-gold); }
+.fin-st-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: rotate(var(--turn)); mix-blend-mode: multiply; opacity: .9; }
+:root[data-theme="dark"] .fin-st-ink { mix-blend-mode: normal; opacity: .84; }
+.fin-st-l { fill: none; stroke: currentColor; }
+.fin-st-t { font-family: var(--num); font-weight: 700; fill: currentColor; }
+.fin-st-f { fill: currentColor; }
+.fin-st-flag path { stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fin-st-flag path:not(.fin-st-f) { fill: none; }
+.fin-st-day { font: 700 25px var(--num); letter-spacing: -.3px; fill: currentColor; }
+.fin-st-mon { font: 700 7.4px var(--num); letter-spacing: 1.5px; fill: currentColor; }
+.fin-st-sh { position: absolute; inset: -8%; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, rgba(24, 18, 10, .55), rgba(24, 18, 10, .22) 60%, rgba(24, 18, 10, 0)); }
+.fin-st-ring { position: absolute; inset: 3%; border-radius: 50%; border: 2px solid currentColor; opacity: 0; }
+.fin-stage.fin-playing :is(.fin-st-ink, .fin-st-sh, .fin-st-ring) { will-change: transform, opacity; }
+.fin-spks { position: absolute; inset: 0; pointer-events: none; }
+.fin-spks i { position: absolute; left: 50%; top: 50%; width: 15px; height: 15px; clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  background: radial-gradient(closest-side, #fff 26%, #ffd965 58%, rgba(255, 196, 40, 0)); }
+/* Waiting for a signature: the line asks for one. */
+.fin-sign { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: flex-end; padding: 0 7px; border: 1.5px dashed color-mix(in srgb, var(--turf) 55%, transparent); border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 38%, transparent); color: var(--on-turf); cursor: pointer; animation: fin-sign-in .5s cubic-bezier(.2, .9, .3, 1.2) both, fin-sign-glow 2.4s ease-in-out .5s infinite; }
+.fin-sign[hidden] { display: none; }
+.fin-sign span { padding: 7px 13px; border-radius: 999px; font: 700 15px/1 var(--num); letter-spacing: .5px; background: var(--turf); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 6px 14px -8px color-mix(in srgb, var(--turf) 90%, transparent); }
+@keyframes fin-sign-in { from { opacity: 0; transform: scale(.9); } }
+@keyframes fin-sign-glow { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--turf) 16%, transparent); } }
+/* The golf pencil and its shadow (each moved by transform; the point is the left middle). */
+.fin-pens { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.fin-pencil, .fin-pencil-sh { position: absolute; left: 0; top: 0; aspect-ratio: 128 / 18; transform-origin: 0 0; opacity: 0; }
+.fin-pencil svg, .fin-pencil-sh svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.fin-stage.fin-playing :is(.fin-pencil, .fin-pencil-sh) { will-change: transform, opacity; }
+.fin-pencil-sh svg { filter: blur(1.4px); }
+.fin-pencil-sh path { fill: rgba(14, 22, 10, .3); }
+:root[data-theme="dark"] .fin-pencil-sh path { fill: rgba(0, 0, 0, .55); }
+.fin-pc-wood { fill: #e8cda4; }
+.fin-pc-lead { fill: #3a3a3a; }
+.fin-pc-facet { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: .8; }
+.fin-pc-end { fill: color-mix(in srgb, var(--flag) 55%, var(--ink)); }
+
+/* Under the card: how it went, and a few counts. */
+.fin-mic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fin-verdict { position: relative; margin-top: 16px; padding: 14px 16px; border-radius: 22px; }
+.fx-motion .fin-verdict.fin-hold { opacity: 0; }
+.fin-vline { display: flex; align-items: center; gap: 11px; margin: 0; font: 700 21px/1.15 var(--num); letter-spacing: .1px; color: var(--ink); text-wrap: balance; }
+.fin-vic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--vc, var(--ink)); background: color-mix(in srgb, var(--vc, var(--ink)) 13%, transparent); }
+.fin-vic .fin-mic { width: 20px; height: 20px; }
+.fin-vline.better { --vc: var(--better); }
+.fin-vline.worse { --vc: var(--red); }
+.fin-vline.same { --vc: var(--blue); }
+.fin-vline.best { --vc: color-mix(in srgb, var(--flag) 62%, #7a4e00); }
+.fin-vline.first { --vc: var(--turf); }
+:root[data-theme="dark"] .fin-vline.best { --vc: #ecc75f; }
+.fin-mini { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.fin-vline + .fin-mini { margin-top: 12px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.fin-mini span { display: grid; gap: 4px; justify-items: center; font: 600 12.5px/1.1 var(--body); color: var(--muted); }
+.fin-mini b { font: 700 25px/1 var(--num); color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* The sections below: a tall opening for each scene under its title. */
+.fin-page .grp-hero.fin-sec { margin-top: 60px; }
+/* The honour board stands in the bests' opening, its lines in view. */
+.fin-page .fin-grp[data-grp="bests"] .grp-hero { padding-bottom: clamp(220px, 40vh, 360px); }
+.fin-page .grp-hero .grp-title { position: relative; margin: 0; padding: 0; border: 0; font: 700 50px/.95 var(--num); letter-spacing: -.6px;
+  text-shadow: 0 0 22px color-mix(in srgb, var(--paper) 85%, transparent), 0 0 4px color-mix(in srgb, var(--paper) 60%, transparent); }
+.fin-page .grp-title .wd { display: inline-block; white-space: nowrap; }
+.fin-page .grp-title .ltr { display: inline-block; white-space: pre; }
+/* Guided scroll: a flick stops at each section with its title a third of the way down. */
+.fx .fin-page .fin-grp[data-grp] { scroll-margin-top: max(calc(var(--safe-t) + 60px), 30vh); }
+.fx-guided .fin-page .fin-grp[data-grp] { scroll-snap-align: start; scroll-snap-stop: always; }
+/* Personal bests: a medal each, gold for a record, silver for one worth a mention. */
+.fin-bests { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.fin-best { position: relative; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 14px; border-radius: 22px; }
+.fin-best.gold { --m-hi: #fff9de; --m-1: #f6d66c; --m-2: #d8a432; --m-3: #9c6b0d; --m-rim: #b98418; --m-line: rgba(118, 78, 6, .45); --m-ink: #694405; --m-sh: rgba(150, 100, 10, .65); }
+.fin-best.silver { --m-hi: #fff; --m-1: #e9eef3; --m-2: #b8c2cc; --m-3: #838f9d; --m-rim: #98a3af; --m-line: rgba(64, 76, 90, .4); --m-ink: #46525f; --m-sh: rgba(60, 70, 85, .55); }
+.fin-medal { flex: none; width: 58px; height: 58px; border-radius: 50%; }
+.fin-coin { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; color: var(--m-ink);
+  background: radial-gradient(circle at 34% 28%, var(--m-hi), var(--m-1) 30%, var(--m-2) 64%, var(--m-3));
+  box-shadow: inset 0 0 0 2px var(--m-rim), inset 0 -3px 6px rgba(0, 0, 0, .2), inset 0 3px 5px rgba(255, 255, 255, .55), 0 9px 16px -8px var(--m-sh), 0 2px 4px -2px rgba(0, 0, 0, .3); }
+.fin-rim { position: absolute; inset: 5px; border-radius: 50%; border: 1px solid var(--m-line); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .12), 0 1px 0 rgba(255, 255, 255, .45); }
+.fin-coin .fin-mic { position: relative; width: 31px; height: 31px; stroke-width: 2.1; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .55)); }
+.fin-glyph { position: relative; font: 700 26px/1 var(--num); letter-spacing: -.5px; color: var(--m-ink); text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+.fin-glyph.sm { font-size: 19px; }
+.fin-glint { position: absolute; top: -25%; bottom: -25%; left: 30%; width: 40%; pointer-events: none; transform: translate3d(-130%, 0, 0) rotate(20deg);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .78), rgba(255, 255, 255, 0)); }
+.fin-best-t { display: grid; gap: 3px; min-width: 0; }
+.fin-best-t b { font: 700 21px/1.1 var(--num); color: var(--ink); }
+.fin-best-t small { font-size: 14.5px; line-height: 1.35; color: var(--muted); }
+/* What to practise. */
+.fin-cap { margin: 0 0 10px; font: 700 12px/1 var(--num); letter-spacing: 1.8px; text-transform: uppercase; color: var(--muted); }
+.fin-where, .fin-drill { position: relative; margin-top: 10px; padding: 15px 16px; border-radius: 22px; }
+.fin-rows { display: grid; gap: 11px; }
+.fin-row { display: grid; grid-template-columns: 8.2em 1fr 3.1em; align-items: center; gap: 10px; }
+.fin-rl { font: 600 14.5px/1.15 var(--body); color: var(--ink); }
+.fin-bar { position: relative; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fin-bar::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.fin-bar > i { position: absolute; top: 0; bottom: 0; width: var(--w); }
+.fin-row.up .fin-bar > i { left: 50%; border-radius: 0 6px 6px 0; transform-origin: 0 50%; background: linear-gradient(90deg, color-mix(in srgb, var(--better) 65%, transparent), var(--better)); }
+.fin-row.down .fin-bar > i { right: 50%; border-radius: 6px 0 0 6px; transform-origin: 100% 50%; background: linear-gradient(270deg, color-mix(in srgb, var(--red) 65%, transparent), var(--red)); }
+.fin-row:is(.flat, .none) .fin-bar > i { display: none; }
+.fin-sgv { font: 700 19px/1 var(--num); text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.fin-row.up .fin-sgv { color: var(--better); }
+.fin-row.down .fin-sgv { color: var(--red); }
+.fin-row.none .fin-sgv { color: var(--muted); }
+.fin-key { margin: 12px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.fin-lines { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.fin-line { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 13px 15px; border-radius: 18px; font-size: 16px; line-height: 1.38; color: var(--ink); }
+.fin-line > i { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--lc, var(--muted)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lc, var(--muted)) 22%, transparent); }
+.fin-line.fin-l-lost { --lc: var(--red); }
+.fin-line.fin-l-gained { --lc: var(--better); }
+.fin-line.fin-l-note { --lc: var(--blue); }
+.fin-drill { padding: 18px 18px 16px; }
+.fin-drill-ic { position: absolute; right: 14px; top: 14px; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: var(--on-turf);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--turf) 78%, #fff), var(--turf)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 20px -12px color-mix(in srgb, var(--turf) 90%, transparent); }
+.fin-drill-ic .fin-mic { width: 28px; height: 28px; }
+.fin-drill-h { margin: 0 62px 0 0; padding: 0; border: 0; font: 700 28px/1.02 var(--num); letter-spacing: -.2px; color: var(--ink); text-wrap: balance; }
+.fin-drill-n { margin: 10px 0 0; font: 700 17px/1.2 var(--num); letter-spacing: .5px; text-transform: uppercase; color: var(--turf-deep); }
+.fin-drill-t { margin: 6px 0 0; font-size: 16px; line-height: 1.42; color: var(--ink); }
+.fin-basis { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); font-size: 13px; line-height: 1.35; color: var(--muted); }
+.fin-actions { margin-top: 26px; }
+.fx .fin-page .fin-actions .btn { min-height: 52px; border-radius: 18px; }
+.fx .fin-page .fin-actions .btn.ghost { color: var(--ink); background: color-mix(in srgb, var(--card) 55%, transparent); border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); }
+.fx .fin-page .fin-actions .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 12px 24px -12px color-mix(in srgb, var(--turf) 90%, transparent); }
+/* Glass, as on the other pages. */
+.fx .fin-page :is(.fin-verdict, .fin-best, .fin-where, .fin-line, .fin-drill) {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow);
+}
+/* Signing: a pad in a sheet. */
+.sig-msg { margin-bottom: 12px; }
+.sig-pad { position: relative; aspect-ratio: 3 / 1; border-radius: 16px; overflow: hidden; touch-action: none; background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 2px 6px color-mix(in srgb, var(--ink) 6%, transparent); }
+.sig-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; color: var(--ink); cursor: crosshair; }
+.sig-line { position: absolute; left: 7%; right: 7%; bottom: 26%; height: 1.5px; pointer-events: none; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+.sig-x { position: absolute; left: 7%; bottom: calc(26% + 5px); font: 600 22px/1 var(--body); pointer-events: none; color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.sig-hint { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font: 600 15px/1 var(--body); pointer-events: none; color: color-mix(in srgb, var(--ink) 34%, transparent); transition: opacity .3s; }
+.sig-pad.inked .sig-hint { opacity: 0; }
+.sig-later { display: block; margin: 14px auto 0; padding: 8px 14px; border: 0; background: none; font: 600 16px/1 var(--body); color: var(--muted); cursor: pointer; }
+/* On a finished round's scorecard: the way back to its finish. */
+.cd-sum { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 11px 12px; border-radius: 16px; color: var(--ink); text-decoration: none;
+  background: color-mix(in srgb, var(--card) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
+.cd-sum:active { background: color-mix(in srgb, var(--card) 80%, transparent); }
+.cd-sum-st { flex: none; width: 38px; height: 38px; color: var(--red); transform: rotate(-14deg); }
+.cd-sum-st svg { display: block; width: 100%; height: 100%; }
+.cd-sum-st circle { fill: none; stroke: currentColor; }
+.cd-sum-st path { fill: none; stroke: currentColor; stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; }
+.cd-sum > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.cd-sum b { font: 700 18px/1.1 var(--num); }
+.cd-sum small { font-size: 13.5px; line-height: 1.3; color: var(--muted); }
+.cd-sum .chev { flex: none; width: 10px; height: 10px; margin-right: 4px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .fin-sign { animation: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  .fx .fin-page :is(.fin-verdict, .fin-best, .fin-where, .fin-line, .fin-drill, .fin-actions .btn.ghost), .fin-done { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

@@ -1,6 +1,8 @@
 // Haptics (0.31.0): a light tap you can feel on the controls that change
 // something: the tab bar, choices (Last 5 / Last 10 / All, putts, fairway,
-// par), Mark ball, moving between holes, Start round and Finish round.
+// par), Mark ball, moving between holes, Start round and Finish round, and
+// the share sheet's choices (Course or Scorecard, Story or Post, light or
+// dark) and its Share button.
 //
 // iPhone: Safari (and every iPhone browser, Bluefy included, as they all run
 // Safari's engine) has no navigator.vibrate. A native switch,
@@ -33,6 +35,7 @@ export const HAPTIC_TARGETS = [
   '.cf-home',
   '.rl-btn', '.rl-chip', '.rl-chip-clear',
   '.fin-sign',
+  '.shr-look', '.shr-seg button', '[data-a="theme"]', '.shr-go',
 ];
 const SELECTOR = HAPTIC_TARGETS.join(', ');
 

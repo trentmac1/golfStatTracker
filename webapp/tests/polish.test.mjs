@@ -233,7 +233,9 @@ test('haptics: the label is see-through, hidden from screen readers, and its swi
   }
   // Styles: covering its control, the switch drawn (iOS only ticks a switch
   // it draws) but invisible, and gone from a disabled control.
-  assert.match(css, /\.haptic \{ position: absolute; inset: 0; z-index: 3;/);
+  // label.haptic outranks a page's rules for a control's children (the
+  // share button's .shr-go > *), which would pull it out of place.
+  assert.match(css, /\nlabel\.haptic \{ position: absolute; inset: 0; z-index: 3;/);
   assert.match(css, /\.haptic > input \{[^}]*opacity: 0; pointer-events: none; \}/);
   assert.doesNotMatch(css, /\.haptic > input \{[^}]*display: none/);
   assert.match(css, /:disabled > \.haptic, \[aria-disabled="true"\] > \.haptic \{ display: none; \}/);
@@ -254,7 +256,9 @@ test('haptics: every control that ticks is drawn somewhere, and holds its label'
   const own = HAPTIC_TARGETS.filter((s) => !where.includes(s));
   assert.deepEqual(where, HAPTIC_TARGETS.filter((s) => where.includes(s)));
   for (const s of own) assert.match(css, new RegExp(`(^|\\n)${s.replace(/[.[\]"=]/g, '\\$&')} \\{ position: (absolute|relative|fixed|sticky);`), `${s} places itself`);
-  assert.ok(own.length <= 1);
+  // Only pages whose classes must stay in their own block (the finish, the
+  // share sheet: their tests) place their own; the rest share the :where().
+  for (const s of own) assert.match(s, /^\.(fin|shr)-/, `${s} belongs in the :where() rule`);
   // Wired up once the app starts; links with a label are followed.
   assert.match(app, /initHaptics\(\);\s*document\.addEventListener\('click', \(e\) => followLink\(e\)\);/);
 });

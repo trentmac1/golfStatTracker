@@ -66,6 +66,7 @@ function opening(page) {
     { duration: 900, delay, easing: EASE_OUT, fill: 'backwards' },
   );
   rise(page.querySelector('.cd-back'), 0, 8);
+  rise(page.querySelector('.cd-share'), 40, 8);
   rise(page.querySelector('.cd-kicker'), 70, 8);
   const letters = page.querySelectorAll('.cd-title .ltr');
   letters.forEach((s, j) => s.animate(

@@ -20,6 +20,7 @@ import { finishRound } from '../roundend.js';
 import { seasonOf, courseLat, SEASON_NAMES } from '../roundlist.js';
 import { reducedMotion } from '../motion.js';
 import { bloom } from './roundsart.js';
+import { ICON } from './pagebits.js';
 import { cardStageHtml, setWeather, CARD_SCENES } from './cardart.js';
 import { mountCardFx, cardOpening } from '../cardfx.js';
 
@@ -198,7 +199,10 @@ export async function cardView(root, { roundId }) {
     <section class="page card-page">
       <div class="cd-grp" data-grp="day">
         <header class="cd-head">
-          <a class="pr-back cd-back" href="${active ? `#/round/${roundId}/hole/${round.currentHole ?? 1}` : '#/rounds'}"><i class="chev" aria-hidden="true"></i>${active ? `Hole ${holeLabel(round.currentHole ?? 1)}` : 'Rounds'}</a>
+          <div class="cd-top">
+            <a class="pr-back cd-back" href="${active ? `#/round/${roundId}/hole/${round.currentHole ?? 1}` : '#/rounds'}"><i class="chev" aria-hidden="true"></i>${active ? `Hole ${holeLabel(round.currentHole ?? 1)}` : 'Rounds'}</a>
+            ${active ? '' : `<button class="cd-share" type="button" data-a="share" aria-label="Share a picture of this round">${ICON.up}<span>Share</span></button>`}
+          </div>
           <p class="cd-kicker"><i class="sdot s-${season}" aria-hidden="true"></i>${esc(when)}<span class="cd-season"> · ${SEASON_NAMES[season] ?? season}</span></p>
           <h1 class="cd-title">${letters(course.name)}</h1>
           <p class="cd-sub">${esc(layoutLabel(course, round))}${round.tee?.name ? ` · ${esc(round.tee.name)} tees` : ''}${active ? ' · <b class="cd-live"><i aria-hidden="true"></i>in progress</b>' : ''}</p>
@@ -291,7 +295,11 @@ export async function cardView(root, { roundId }) {
     }
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
-    if (a === 'finish') {
+    if (a === 'share') {
+      // The round as a picture for Messages or Instagram (views/sharesheet.js).
+      const { openShareSheet } = await import('./sharesheet.js');
+      openShareSheet(roundId);
+    } else if (a === 'finish') {
       // Notes typed just now go with it; then the card is totalled, signed
       // and stamped (views/finish.js).
       await saveNotes();

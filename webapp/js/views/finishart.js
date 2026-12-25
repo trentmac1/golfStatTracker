@@ -71,13 +71,14 @@ export function cardLayout(r) {
   };
 }
 
-// Each score's tilt and nudge, so it looks written: the same for a hole every time.
-const hand = (i, seed) => {
+// Each score's tilt and nudge, so it looks written: the same for a hole every
+// time (also on the share picture, views/shareart.js).
+export const hand = (i, seed) => {
   const R = rng(seed * 31 + i * 7 + 5);
   return { tilt: (R() - 0.5) * 9, dx: (R() - 0.5) * 2.2, dy: (R() - 0.5) * 2.4, s: 0.94 + R() * 0.12 };
 };
 // Rings: circles under par, boxes over, two for an eagle or a double.
-function rings(x, y, d, big, seed) {
+export function rings(x, y, d, big, seed) {
   if (!d) return [];
   const r = big ? 13 : 10.8, h = big ? 12.4 : 9.9;
   const one = d < 0 ? penCircle(x, y, r, seed) : penBox(x, y, h, seed);
@@ -213,7 +214,7 @@ export function fitArc(text, max, fs = 9, ls = 1.6) {
 }
 // The club's name for the ring: whole if it fits at the smallest size, else
 // without "Golf Club", else cut short.
-function ringName(club, max) {
+export function ringName(club, max) {
   const name = String(club ?? '').toUpperCase().trim() || 'GOLF CLUB';
   if (arcLen(name, 5.6, 0.5) <= max) return name;
   const place = placeName(club).toUpperCase();
@@ -222,7 +223,7 @@ function ringName(club, max) {
   while (cut.length > 4 && arcLen(`${cut}…`, 5.6, 0.5) > max) cut = cut.slice(0, -1).trimEnd();
   return `${cut}…`;
 }
-const star = (x, y, r) => {
+export const star = (x, y, r) => {
   const p = [];
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r;

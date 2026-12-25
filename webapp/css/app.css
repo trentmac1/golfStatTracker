@@ -4366,3 +4366,124 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
 @media (prefers-reduced-transparency: reduce) {
   .fx .fin-page :is(.fin-verdict, .fin-best, .fin-where, .fin-line, .fin-drill, .fin-actions .btn.ghost), .fin-done { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Share (0.30.0): a glass button beside Done, and one with the actions;
+   both open the share sheet (js/views/sharesheet.js). */
+.fin-tr { display: inline-flex; align-items: center; gap: 8px; }
+.fin-share { display: inline-flex; align-items: center; justify-content: center; width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 20px; cursor: pointer; color: var(--turf-deep);
+  background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); transition: transform .18s cubic-bezier(.2, .9, .3, 1.3); }
+.fin-share:active { transform: scale(.93); }
+:root[data-theme="dark"] .fin-share { color: var(--flag); }
+.fin-share .ic, .fin-actions .ic { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.fin-actions .btn.fin-shr { display: flex; align-items: center; justify-content: center; gap: 9px; }
+@media (prefers-reduced-motion: reduce) { .fin-share { transition: none; } }
+@media (prefers-reduced-transparency: reduce) { .fin-share { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* ---------- share a round as a picture (0.30.0) ---------- */
+/* What Share on a finished round opens (js/views/sharesheet.js; the picture
+   js/views/shareart.js; its build js/sharefx.js): the picture over the page,
+   dimmed and blurred behind it, the two looks side by side to swipe
+   between, Story or Post, Light or Dark, and Share. Its class names are its
+   own (shr-); the buttons that open it are cd-share and fin-share. */
+html.shr-open, html.shr-open body { overflow: hidden; }
+dialog.shr { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: transparent; color: #fff; overflow: hidden; overscroll-behavior: contain; }
+dialog.shr::backdrop { background: transparent; }
+dialog.shr:focus { outline: none; }
+.shr-veil { position: absolute; inset: 0; background: radial-gradient(130% 85% at 50% 36%, rgba(19, 64, 39, .64), rgba(3, 14, 8, .92) 72%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%); backdrop-filter: blur(26px) saturate(150%); }
+:root[data-theme="dark"] .shr-veil { background: radial-gradient(130% 85% at 50% 36%, rgba(22, 32, 52, .68), rgba(2, 4, 8, .93) 72%); }
+.shr-body { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; padding: calc(6px + var(--safe-t)) 0 calc(12px + var(--safe-b)); }
+.shr-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px; }
+.shr-title { margin: 0; font: 700 14px/1 var(--num); letter-spacing: 2.6px; text-transform: uppercase; color: rgba(255, 255, 255, .72); }
+.shr-btn { position: relative; flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; cursor: pointer;
+  background: rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 18px -10px rgba(0, 0, 0, .5);
+  transition: transform .2s cubic-bezier(.2, .9, .3, 1.3), background-color .2s; }
+.shr-btn:active { transform: scale(.9); background: rgba(255, 255, 255, .2); }
+.shr-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+/* Light or Dark: the sun turns away as the moon turns in. */
+.shr-sun .shr-sunb, .shr-sun .shr-moon { transform-box: view-box; transform-origin: 12px 12px; transition: transform .6s cubic-bezier(.3, 1.35, .4, 1), opacity .3s; }
+.shr-sun .shr-sunb circle { fill: currentColor; stroke: none; }
+.shr-sun .shr-moon { fill: currentColor; stroke: none; opacity: 0; transform: rotate(-100deg) scale(.4); }
+.shr-theme.dark .shr-sunb { opacity: 0; transform: rotate(100deg) scale(.4); }
+.shr-theme.dark .shr-moon { opacity: 1; transform: none; }
+/* The pictures, side by side; the one in front full size. */
+.shr-stage { position: relative; align-self: stretch; flex: 1; min-height: 0; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+.shr-track { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--gap, 22px); will-change: transform; }
+.shr-item { position: relative; flex: none; width: var(--fw, 240px); height: var(--fh, 427px); margin: 0; will-change: transform, opacity; }
+.shr-frame { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; isolation: isolate; cursor: pointer; background: rgba(0, 0, 0, .2);
+  box-shadow: 0 34px 60px -24px rgba(0, 0, 0, .78), 0 10px 22px -12px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .16); }
+.shr-frame::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 .5px rgba(255, 255, 255, .1); }
+.shr-lay { position: absolute; z-index: 1; inset: 0; }
+.shr-lay > img, .shr-lay > svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.shr-pic { -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.shr-skel { position: absolute; z-index: 0; inset: 0; overflow: hidden; background: linear-gradient(160deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .03)); }
+.shr-skel i { position: absolute; inset: 0 -60%; background: linear-gradient(100deg, transparent 36%, rgba(255, 255, 255, .13) 50%, transparent 64%); animation: shr-shimmer 1.4s linear infinite; }
+@keyframes shr-shimmer { from { transform: translate3d(-40%, 0, 0); } to { transform: translate3d(40%, 0, 0); } }
+.shr-sheen { position: absolute; z-index: 2; inset: -10% -70%; pointer-events: none; opacity: 0;
+  background: linear-gradient(104deg, transparent 38%, rgba(255, 255, 255, .06) 45%, rgba(255, 255, 255, .26) 50%, rgba(255, 255, 255, .06) 55%, transparent 62%); }
+/* Course or Scorecard, as the camera's modes: the one in front centred, in the flag's colour. */
+.shr-looks { position: relative; align-self: stretch; height: 40px; margin-top: 12px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent); }
+.shr-looks-row { position: absolute; left: 50%; top: 0; height: 100%; display: flex; align-items: center; gap: 26px; will-change: transform; }
+.shr-look { --on: 0; padding: 10px 4px; border: 0; background: none; cursor: pointer; white-space: nowrap; font: 700 15px/1 var(--num); letter-spacing: 2.2px; text-transform: uppercase;
+  color: color-mix(in srgb, var(--flag) calc(var(--on) * 100%), rgba(255, 255, 255, .55)); }
+/* Story or Post: a pane of glass with a thumb that slides. */
+.shr-seg { --at: 0; position: relative; display: grid; grid-template-columns: 1fr 1fr; width: min(260px, 72vw); margin-top: 8px; padding: 4px; border-radius: 16px;
+  background: rgba(255, 255, 255, .1); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
+.shr-seg button { position: relative; z-index: 1; display: flex; align-items: baseline; justify-content: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 12px;
+  background: none; color: rgba(255, 255, 255, .68); cursor: pointer; transition: color .25s; }
+.shr-seg button b { font: 700 17px/1 var(--num); letter-spacing: .4px; }
+.shr-seg button small { font: 600 12px/1 var(--num); letter-spacing: .8px; opacity: .72; }
+.shr-seg button[aria-checked="true"] { color: #fff; }
+.shr-thumb { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 12px; background: rgba(255, 255, 255, .2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 6px 14px -8px rgba(0, 0, 0, .6); transform: translateX(calc(var(--at) * 100%)); transition: transform .45s cubic-bezier(.3, 1.3, .4, 1); }
+/* Share: the flag's colour; a ring while it gets ready, a tick once it's gone. */
+.shr-go { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; width: min(320px, calc(100% - 48px)); min-height: 56px; margin-top: 16px; padding: 0 26px;
+  border: 0; border-radius: 28px; overflow: hidden; isolation: isolate; background: var(--flag); color: var(--flag-ink); font: 700 21px/1 var(--num); letter-spacing: .4px; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 0 rgba(0, 0, 0, .08), 0 16px 30px -14px color-mix(in srgb, var(--flag) 80%, transparent);
+  transition: transform .2s cubic-bezier(.2, .9, .3, 1.3), background-color 0s, color .35s, box-shadow .35s; }
+.shr-go:active { transform: scale(.96); }
+.shr-go > * { position: relative; z-index: 1; }
+/* Once it's gone, green fills the button from where it was tapped (--tx,
+   --ty), rather than the yellow fading through olive into green. */
+.shr-go::before { content: ''; position: absolute; z-index: 0; left: var(--tx, 50%); top: var(--ty, 50%); width: 760px; height: 760px; margin: -380px 0 0 -380px; border-radius: 50%;
+  background: var(--better); pointer-events: none; transform: scale(0); transition: transform .45s cubic-bezier(.6, 0, .4, 1); }
+.shr-go.done::before { transform: scale(1); transition: transform .6s cubic-bezier(.16, 1, .3, 1); }
+.shr-go-ic, .shr-go .shr-tick, .shr-spin { flex: none; order: -1; }
+.shr-go-ic svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.shr-go .shr-tick { display: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.shr-spin { display: none; width: 21px; height: 21px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: shr-spin .7s linear infinite; }
+@keyframes shr-spin { to { transform: rotate(360deg); } }
+@keyframes shr-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.shr-go.busy { cursor: progress; }
+.shr-go.busy .shr-go-ic { display: none; }
+.shr-go.busy .shr-spin { display: block; }
+.shr-go.done { background: var(--better); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 16px 30px -14px color-mix(in srgb, var(--better) 80%, transparent);
+  transition: transform .2s cubic-bezier(.2, .9, .3, 1.3), background-color 0s .5s, color .3s, box-shadow .45s; }
+.shr-go.done .shr-go-ic { display: none; }
+.shr-go.done .shr-tick { display: block; }
+.shr-go.done .shr-tick path { stroke-dasharray: 1; animation: shr-tick .45s .05s cubic-bezier(.6, 0, .3, 1) backwards; }
+.shr-hint { min-height: 18px; margin: 10px 0 0; font: 600 13px/1.3 var(--body); letter-spacing: .2px; color: rgba(255, 255, 255, .55); }
+/* The button that opens it on a finished round's scorecard (the finish's is
+   with the finish, fin-share). */
+.cd-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cd-share { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px 0 13px; border: 0; border-radius: 20px; cursor: pointer;
+  color: var(--turf-deep); font: 700 17px/1 var(--num); letter-spacing: .2px;
+  background: color-mix(in srgb, var(--card) 55%, transparent); -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), 0 6px 16px -10px rgba(8, 28, 16, .35); transition: transform .18s cubic-bezier(.2, .9, .3, 1.3); }
+.cd-share:active { transform: scale(.93); }
+:root[data-theme="dark"] .cd-share { color: var(--flag); }
+.cd-share .ic { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) {
+  .shr-thumb, .shr-btn, .shr-go, .shr-go.done, .shr-go::before, .shr-go.done::before, .shr-sun .shr-sunb, .shr-sun .shr-moon, .cd-share { transition: none; }
+  .shr-skel i { animation: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .shr-veil { background: #06140c; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-theme="dark"] .shr-veil { background: #05070b; }
+  .shr-btn, .shr-seg { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .cd-share { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

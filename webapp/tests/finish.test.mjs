@@ -111,6 +111,10 @@ test('bests: too few rounds before for a record; an eagle shows anyway, as silve
   assert.equal(eagle.tier, 'silver');
   assert.equal(eagle.title, 'Eagle on the 5th');
   assert.deepEqual(personalBests({ ...today, r: { ...today.r, holesPlayed: 0 } }, hist), []);
+  // With plenty of rounds before, the eagle is also the best ever on the 5th:
+  // it shows once, as the eagle.
+  const once = personalBests(makeRound('o', '2026-12-24T22:00:00Z', fromPar(tps.map((tp) => (tp > 0 ? 2 : tp)), Array(18).fill(2))), history());
+  assert.deepEqual(once.map((x) => [x.kind, x.hole]), [['eagle', 5]]);
 });
 
 test('verdict: a record round says so; otherwise against your last 10 rounds\' average; too few rounds says nothing', () => {

@@ -5,6 +5,7 @@ import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
+import { finishRound } from '../roundend.js';
 import { session } from '../roundsession.js';
 import { createMap, pin, line, circle, polygon, fit, ll, hasMap, frame, northUp, canRotate, drawHoleMap } from '../map.js';
 import { openGreenSheet, viewPoint } from './green.js';
@@ -114,7 +115,7 @@ export async function holeView(root, { roundId, hole }) {
       <div class="hole-stats" id="hstats"></div>
       <div class="hole-foot">
         <a class="btn ghost" href="#/round/${roundId}/card">Scorecard</a>
-        <button class="btn primary" data-a="next">${pos === order.length - 1 ? 'Finish' : `Hole ${holeLabel(order[pos + 1])}`}</button>
+        ${pos === order.length - 1 && round.status !== 'done' ? '<button class="btn primary" data-a="finish">Finish round</button>' : `<button class="btn primary" data-a="next">${pos === order.length - 1 ? 'Scorecard' : `Hole ${holeLabel(order[pos + 1])}`}</button>`}
       </div>
     </div>
     <div class="mark-tools" id="markTools" hidden></div>
@@ -1097,6 +1098,7 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'mark') markBall();
     else if (a === 'prev') go(-1);
     else if (a === 'next') go(1);
+    else if (a === 'finish') finishRound(roundId, b);
     else if (a === 'shot') openShot(b.dataset.id);
     else if (a === 'score') editScore();
     else if (a === 'tray') openTray();

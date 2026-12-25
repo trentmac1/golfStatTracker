@@ -173,7 +173,7 @@ export function practicePlan(item, others = []) {
       focus = focusOf(worst.k);
     }
     if (best && best !== worst && best.v > -0.3) lines.push({ kind: 'gained', text: `Your ${best.say} came closest to a tour pro's${best.v > 0 ? `, ${shotsWord(best.v)} better` : ''}.` });
-    return { mode, bars, lines, focus };
+    return { mode, bars, lines, focus, rounds: n };
   }
 
   if (worst && worst.v <= -LINE) {
@@ -206,7 +206,7 @@ export function practicePlan(item, others = []) {
       focus = focusOf(k, `Over your last ${n} ${n === 1 ? 'round' : 'rounds'}, ${PART[k].say} cost you the most: ${per.toFixed(1)} ${r1(per) === 1 ? 'shot' : 'shots'} a round against a tour pro.`);
     }
   }
-  return { mode, bars, lines, focus };
+  return { mode, bars, lines, focus, rounds: n };
 }
 
 // No shots marked and no putt lengths: the plain counts against your average
@@ -215,7 +215,7 @@ const COUNT_FOCUS = { threePutts: 'p7', putts: 'p2', gir: 'a100', fairways: 'tee
 function countsPlan(item, earlier) {
   const others = earlier.filter((x) => x.r?.holesPlayed).slice(-10);
   const bars = CATS.map(([k, label]) => ({ k, label, v: null, n: 0 }));
-  if (others.length < 2 || !item.r?.holesPlayed) return { mode: 'none', bars, lines: [], focus: null };
+  if (others.length < 2 || !item.r?.holesPlayed) return { mode: 'none', bars, lines: [], focus: null, rounds: others.length };
   const { r } = item;
   const rows = [];
   const one = (key, f) => {
@@ -232,7 +232,7 @@ function countsPlan(item, earlier) {
   one('sand', (c) => ((c.avg - c.value) / 100) * (r.sandChances ?? 0));
   const top = rows.sort((a, b) => b.cost - a.cost)[0];
   if (!top || top.cost < 0.5) {
-    return { mode: 'counts', bars, lines: [{ kind: 'note', text: 'Nothing stood out against your average today.' }], focus: null };
+    return { mode: 'counts', bars, lines: [{ kind: 'note', text: 'Nothing stood out against your average today.' }], focus: null, rounds: others.length };
   }
   const { key, c } = top;
   const avg = c.dp ? c.avg.toFixed(1) : Math.round(c.avg);
@@ -248,7 +248,7 @@ function countsPlan(item, earlier) {
   const k = COUNT_FOCUS[key];
   const label = k === 'safe' ? 'Keeping it in play' : PART[k].label;
   return {
-    mode: 'counts', bars,
+    mode: 'counts', bars, rounds: others.length,
     lines: [{ kind: 'lost', text: cap(text) }],
     focus: { k, label, drill: DRILLS[k], basis: `Against your average over your last ${others.length} rounds. Mark your shots and use the putt tray, and this can say which shots cost you.` },
   };

@@ -31,7 +31,7 @@ export function nth(n) {
 // A course's name without "Golf Club" and the like, for "at Pine Rivers".
 export function placeName(name) {
   const s = String(name ?? '').trim();
-  const t = s.replace(/\s+(golf\s+(club|course|links|resort)|country\s+club|g\.?c\.?)$/i, '').trim();
+  const t = s.replace(/\s+(golf\s+(and|&)\s+country\s+club|golf\s+(club|course|links|resort)|country\s+club|g\.?c\.?)$/i, '').trim();
   return t || s;
 }
 // "12 Nov", with the year when it isn't the year of `ref`.
@@ -163,7 +163,7 @@ export function personalBests(item, others = []) {
     const isBest = sameLen.length >= MIN_EARLIER - 1 && bestTp && r.toPar < bestTp.r.toPar;
     const here = sameLen.filter((x) => layoutKey(x) === layoutKey(item));
     const hereLow = minBy(here, (x) => x.r.score);
-    const isLowHere = here.length >= 1 && r.score < hereLow.r.score;
+    const isLowHere = here.length >= MIN_EARLIER - 1 && r.score < hereLow.r.score;
     // A milestone: the lowest mark broken for the first time.
     const mark = sameLen.length >= MIN_EARLIER
       ? [...MILESTONES[len]].reverse().find((t) => r.score < t && !sameLen.some((x) => x.r.score < t)) : null;
@@ -278,12 +278,15 @@ export function personalBests(item, others = []) {
 }
 
 // ---------- the round against your usual ----------
-// One line on how the round went, for under the card: the best of the
-// bests, or the score to par against the average of your last 10 whole
-// rounds of the same length (3 or more needed), or nothing.
+// One line on how the round went, for under the card: a record score (or a
+// hole in one), or the score to par against the average of your last 10
+// whole rounds of the same length (3 or more needed), or the best of the
+// bests, or nothing.
+// The bests that say how the round went (the rest go in the bests list only).
+const ROUND_BESTS = ['ace', 'milestone', 'par', 'best', 'course'];
 export function verdict(item, others = [], bests = null) {
   const top = (bests ?? personalBests(item, others))[0];
-  if (top && top.tier === 'gold') return { kind: 'best', text: top.title };
+  if (top && top.tier === 'gold' && ROUND_BESTS.includes(top.kind)) return { kind: 'best', text: top.title };
   if (!full(item)) return null;
   const len = lenOf(item);
   const prev = others.filter((x) => x.round.id !== item.round.id && full(x) && lenOf(x) === len && String(x.round.date) < String(item.round.date))
@@ -292,6 +295,6 @@ export function verdict(item, others = [], bests = null) {
   const avg = prev.reduce((s, x) => s + x.r.toPar, 0) / prev.length;
   const d = item.r.toPar - avg;
   const n = Math.round(Math.abs(d));
-  const text = n === 0 ? 'Right on your average' : d < 0 ? `${n} ${n === 1 ? 'shot' : 'shots'} better than your average` : `${n} ${n === 1 ? 'shot' : 'shots'} more than your average`;
+  const text = n === 0 ? 'Right on your average' : d < 0 ? `${n} ${n === 1 ? 'shot' : 'shots'} better than your average` : `${n} ${n === 1 ? 'shot' : 'shots'} worse than your average`;
   return { kind: n === 0 ? 'same' : d < 0 ? 'better' : 'worse', text, avg, rounds: prev.length };
 }

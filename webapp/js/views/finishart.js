@@ -21,6 +21,7 @@ import { HOME_SCENES } from './homeart.js';
 import { daySceneHtml, CARD_SCENES } from './cardart.js';
 import { holeLabel } from '../stats.js';
 import { fitBox, strokePath } from '../signature.js';
+import { placeName } from '../bests.js';
 
 // ---------- the card ----------
 // Card units: 360 across. A margin, a label column, nine holes, a total
@@ -65,7 +66,7 @@ export function cardLayout(r) {
     W: C.W, H: F + C.foot, F, putts, blocks, one,
     sigBox: { x: 22, y: F + 6, w: 160, h: 40 },
     sigLine: F + 49,
-    stamp: { x: 236, y: F + 38, r: 33 },
+    stamp: { x: 234, y: F + 38, r: 35 },
     total: { x: 314, y: F + 38, box: { x: 282, y: F + 4, w: 66, h: 66 } },
   };
 }
@@ -78,9 +79,9 @@ const hand = (i, seed) => {
 // Rings: circles under par, boxes over, two for an eagle or a double.
 function rings(x, y, d, big, seed) {
   if (!d) return [];
-  const r = big ? 13.6 : 11.4, h = big ? 13 : 10.6;
+  const r = big ? 13 : 10.8, h = big ? 12.4 : 9.9;
   const one = d < 0 ? penCircle(x, y, r, seed) : penBox(x, y, h, seed);
-  const two = Math.abs(d) >= 2 ? (d < 0 ? penCircle(x, y, r + 3, seed + 3) : penBox(x, y, h + 2.8, seed + 3)) : null;
+  const two = Math.abs(d) >= 2 ? (d < 0 ? penCircle(x, y, r + 2.7, seed + 3) : penBox(x, y, h + 2.6, seed + 3)) : null;
   return [one, two].filter(Boolean);
 }
 
@@ -95,7 +96,7 @@ function paperSvg({ L, course, round, when }) {
     for (const yy of [rows.score, rows.putts, ...(L.putts ? [rows.putts + C.putts] : [])].filter((v) => v < bot - 0.5)) grid.push(`M${C.x0} ${yy}H${X1}`);
     for (let j = 0; j <= 9; j++) grid.push(`M${colX(j)} ${top}V${bot}`);
     text.push(`<path class="fin-band" d="M${C.x0} ${rows.head}H${X1}V${rows.par}H${C.x0}Z"/>`);
-    text.push(`<text class="fin-lab hd" x="${C.x0 + 5}" y="${rows.head + 13.6}">HOLE</text>`);
+    text.push(`<text class="fin-lab fin-hd" x="${C.x0 + 5}" y="${rows.head + 13.6}">HOLE</text>`);
     b.cells.forEach((c) => text.push(`<text class="fin-hn fin-c" x="${c.x}" y="${rows.head + 14}">${esc(holeLabel(c.h.hole))}</text>`));
     for (let j = b.cells.length; j < 9; j++) text.push(`<path class="fin-void" d="M${colX(j)} ${top}h${C.col}V${bot}h${-C.col}Z"/>`);
     text.push(`<text class="fin-hn fin-c tot" x="${TCX}" y="${rows.head + 14}">${b.label}</text>`);
@@ -169,25 +170,25 @@ function inkSvg({ L, r, seed }) {
   const played = r.holesPlayed;
   const tp = played ? r.toPar : null;
   out.push(`<g class="fin-total" transform="translate(${t.x} ${t.y + 1}) rotate(-3)"><text class="fin-c" y="11" data-v="${played ? r.score : ''}">${played ? r.score : '–'}</text></g>`);
-  if (tp != null) out.push(`<text class="fin-tp fin-c ${tp < 0 ? 'under' : tp === 0 ? 'even' : 'over'}" x="${t.x}" y="${t.box.y + t.box.h - 8}">${toParWord(tp)}</text>`);
+  if (tp != null) out.push(`<text class="fin-tp fin-c ${tp < 0 ? 'under' : tp === 0 ? 'even' : 'over'}" x="${t.x}" y="${t.box.y + t.box.h - 4.5}">${toParWord(tp)}</text>`);
   // Two strokes under the total, as a marker would.
-  const ux = t.box.x + 10, uw = t.box.w - 20, uy = t.y + 17;
+  const ux = t.box.x + 10, uw = t.box.w - 20, uy = t.y + 14.5;
   const R = rng(seed + 77);
-  const ul = (dy, s) => `M${f1(ux + R() * 2)} ${f1(uy + dy + R())}q${f1(uw * 0.5)} ${f1(-1.6 - R())} ${f1(uw - R() * 3)} ${f1(-0.6 + R() * 1.2)}`;
+  const ul = (dy) => `M${f1(ux + R() * 2)} ${f1(uy + dy + R())}q${f1(uw * 0.5)} ${f1(-1.6 - R())} ${f1(uw - R() * 3)} ${f1(-0.6 + R() * 1.2)}`;
   return `<svg class="fin-ink" viewBox="0 0 ${C.W} ${L.H}" aria-hidden="true" focusable="false">
     <g class="fin-marks">${marks.join('')}</g>
     ${out.join('')}
-    <path class="fin-ul" pathLength="1" d="${ul(0)}"/><path class="fin-ul" pathLength="1" d="${ul(3.6)}"/>
+    <path class="fin-ul" pathLength="1" d="${ul(0)}"/><path class="fin-ul" pathLength="1" d="${ul(3.3)}"/>
   </svg>`;
 }
 
 // The signature, fitted into its box on the card (one path a stroke).
-export function sigSvg(L, sig) {
-  const paths = sig ? sig.strokes.map((s) => `<path pathLength="1" d="${strokePath(s, fitBox(sig, L.sigBox))}"/>`).join('') : '';
-  return `<svg class="fin-sigsvg" viewBox="0 0 ${C.W} ${L.H}" aria-hidden="true" focusable="false"><g class="fin-sig">${paths}</g></svg>`;
+export function sigPaths(L, sig) {
+  if (!sig) return '';
+  const fit = fitBox(sig, L.sigBox);
+  return sig.strokes.map((s) => `<path pathLength="1" d="${strokePath(s, fit)}"/>`).join('');
 }
-// Where each stroke of the signature is on the card, for the pencil to follow.
-export function sigFit(L, sig) { return sig ? fitBox(sig, L.sigBox) : null; }
+export const sigSvg = (L, sig) => `<svg class="fin-sigsvg" viewBox="0 0 ${C.W} ${L.H}" aria-hidden="true" focusable="false"><g class="fin-sig">${sigPaths(L, sig)}</g></svg>`;
 
 // A word that seeds the card's hand and the stamp's wear: the same round
 // always looks the same.
@@ -205,10 +206,21 @@ export function cardHtml({ L, course, round, r, sig, when = '' }) {
 
 // ---------- the stamp ----------
 // Text round an arc, sized to fit: font size and letter spacing (card units).
+const arcLen = (text, f, l) => text.length * (f * 0.5 + l) - l;
 export function fitArc(text, max, fs = 9, ls = 1.6) {
-  const est = (f, l) => text.length * (f * 0.5 + l) - l;
-  while (est(fs, ls) > max && fs > 5.6) { fs -= 0.2; ls = Math.max(0.5, ls - 0.08); }
+  while (arcLen(text, fs, ls) > max && fs > 5.65) { fs -= 0.2; ls = Math.max(0.5, ls - 0.08); }
   return { fs: Math.round(fs * 10) / 10, ls: Math.round(ls * 100) / 100 };
+}
+// The club's name for the ring: whole if it fits at the smallest size, else
+// without "Golf Club", else cut short.
+function ringName(club, max) {
+  const name = String(club ?? '').toUpperCase().trim() || 'GOLF CLUB';
+  if (arcLen(name, 5.6, 0.5) <= max) return name;
+  const place = placeName(club).toUpperCase();
+  if (arcLen(place, 5.6, 0.5) <= max) return place;
+  let cut = place;
+  while (cut.length > 4 && arcLen(`${cut}…`, 5.6, 0.5) > max) cut = cut.slice(0, -1).trimEnd();
+  return `${cut}…`;
 }
 const star = (x, y, r) => {
   const p = [];
@@ -224,7 +236,7 @@ const star = (x, y, r) => {
 // little heavier on one side; the same wear for a round every time.
 export function stampSvg({ club, date, best = false, seed = 1 }) {
   const R = rng(seed * 7 + 3);
-  const name = String(club ?? '').toUpperCase().trim() || 'GOLF CLUB';
+  const name = ringName(club, 92);
   const top = fitArc(name, 92);
   const foot = best ? 'PERSONAL BEST' : 'ROUND COMPLETE';
   const bot = fitArc(foot, 80, 8.4, 1.5);
@@ -249,7 +261,7 @@ export function stampSvg({ club, date, best = false, seed = 1 }) {
   const id = `fin-st${seed}`;
   return `<svg class="fin-st-ink" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false">
     <defs>
-      <linearGradient id="${id}-p" gradientUnits="userSpaceOnUse" x1="${f1(gx * 50)}" y1="${f1(gy * 50)}" x2="${f1(-gx * 50)}" y2="${f1(-gy * 50)}">${stops([[0, '#fff'], [0.55, '#e9e9e9'], [1, '#8f8f8f']])}</linearGradient>
+      <linearGradient id="${id}-p" gradientUnits="userSpaceOnUse" x1="${f1(gx * 50)}" y1="${f1(gy * 50)}" x2="${f1(-gx * 50)}" y2="${f1(-gy * 50)}">${stops([[0, '#fff'], [0.6, '#f2f2f2'], [1, '#b4b4b4']])}</linearGradient>
       <mask id="${id}-m" maskUnits="userSpaceOnUse" x="-50" y="-50" width="100" height="100">
         <rect x="-50" y="-50" width="100" height="100" fill="url(#${id}-p)"/>
         <g fill="#000">${specks}</g><g fill="none" stroke="#000">${scuffs}</g>

@@ -5,7 +5,7 @@
 // can't leave a mix of old and new modules (architecture review M2). A new
 // version installs in the background and waits; the app shows "Update ready"
 // and applies it (SKIP_WAITING) when no round is in play.
-const VERSION = 'v0.28.0';
+const VERSION = 'v0.29.0';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = 'runtime-v1';   // fonts
 const DATA = 'data-v1';
@@ -16,8 +16,8 @@ const MAX_TILES = 4000;         // roughly 60–100 MB of imagery
 const LOCAL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/db.js', './js/geo.js', './js/gps.js', './js/map.js', './js/stats.js',
-  './js/ui.js', './js/config.js', './js/green3d.js', './js/export.js', './js/sg.js', './js/handicap.js', './js/greens.js', './js/scorecards.js', './js/transport.js', './js/share.js', './js/coursemerge.js', './js/holemap.js', './js/capturelog.js', './js/trackerround.js', './js/shortgame.js', './js/trends.js', './js/conditions.js', './js/coursestats.js', './js/compare.js', './js/puttline.js', './js/merge.js', './js/roundsession.js', './js/theme.js', './js/theme-boot.js', './js/motion.js', './js/scrollfx.js', './js/statsfx.js', './js/homefx.js', './js/roundlist.js', './js/roundsfx.js', './js/cardfx.js', './js/holefx.js', './js/coursesfx.js', './js/backupfx.js', './js/reviewfx.js', './js/training.js', './js/aim.js', './js/wind.js', './js/terrain.js',
-  './js/views/hole.js', './js/views/card.js', './js/views/stats.js', './js/views/courses.js', './js/views/green.js', './js/views/review.js', './js/views/tracker.js', './js/views/holeart.js', './js/views/capture.js', './js/views/pastround.js', './js/views/home.js', './js/views/putttray.js', './js/views/statsart.js', './js/views/homeart.js', './js/views/rounds.js', './js/views/roundsart.js', './js/views/cardart.js', './js/views/coursemap.js', './js/views/coursesart.js', './js/views/backup.js', './js/views/backupart.js', './js/views/trackerart.js', './js/views/reviewart.js', './js/views/pagebits.js',
+  './js/ui.js', './js/config.js', './js/green3d.js', './js/export.js', './js/sg.js', './js/handicap.js', './js/greens.js', './js/scorecards.js', './js/transport.js', './js/share.js', './js/coursemerge.js', './js/holemap.js', './js/capturelog.js', './js/trackerround.js', './js/shortgame.js', './js/trends.js', './js/conditions.js', './js/coursestats.js', './js/compare.js', './js/puttline.js', './js/merge.js', './js/roundsession.js', './js/theme.js', './js/theme-boot.js', './js/motion.js', './js/scrollfx.js', './js/statsfx.js', './js/homefx.js', './js/roundlist.js', './js/roundsfx.js', './js/cardfx.js', './js/holefx.js', './js/coursesfx.js', './js/backupfx.js', './js/reviewfx.js', './js/training.js', './js/aim.js', './js/wind.js', './js/terrain.js', './js/bests.js', './js/practice.js', './js/signature.js', './js/roundend.js', './js/finishfx.js',
+  './js/views/hole.js', './js/views/card.js', './js/views/stats.js', './js/views/courses.js', './js/views/green.js', './js/views/review.js', './js/views/tracker.js', './js/views/holeart.js', './js/views/capture.js', './js/views/pastround.js', './js/views/home.js', './js/views/putttray.js', './js/views/statsart.js', './js/views/homeart.js', './js/views/rounds.js', './js/views/roundsart.js', './js/views/cardart.js', './js/views/coursemap.js', './js/views/coursesart.js', './js/views/backup.js', './js/views/backupart.js', './js/views/trackerart.js', './js/views/reviewart.js', './js/views/pagebits.js', './js/views/finish.js', './js/views/finishart.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/leaflet/leaflet-rotate.js',
   './vendor/leaflet/images/layers.png', './vendor/leaflet/images/layers-2x.png', './vendor/leaflet/images/marker-icon.png',

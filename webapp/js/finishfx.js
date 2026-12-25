@@ -19,17 +19,19 @@ import { C, PENCIL_LEN } from './views/finishart.js';
 
 // ---------- timing (ms) ----------
 export const T0 = {
-  enter: 1000,                 // the card swings up
-  ink: 420, step: 34, nine: 120, inkDur: 420,   // each score written in
+  wait: 140, enter: 1100,      // the card swings up (once the screen is in)
+  ink: 560, step: 34, nine: 120, inkDur: 420,   // each score written in
   ring: 250, ring2: 150, ringDur: 420,           // and ringed
   putt: 170, puttDur: 380,
-  penIn: 900, travel: 380, hop: 250,             // the pencil's moves
+  penIn: 1040, travel: 380, hop: 250,            // the pencil's moves
   nineDur: 360, totalDur: 640, toPar: 380,       // what it writes
   ul: 150, ulHop: 50, toSig: 320,
-  leave: 440, drop: 280, settle: 560,            // the stamp
+  leave: 440, lag: 230, drop: 270, settle: 600,  // the stamp
 };
 const WRITE_A = -48;
 const springy = (u) => (u >= 1 ? 1 : 1 - Math.exp(-6.2 * u) * Math.cos(7.4 * u));
+// The card's swing up: past upright a little, and back.
+const swing = (u) => (u >= 1 ? 1 : 1 - Math.exp(-6 * u) * Math.cos(6 * u));
 
 // The pencil's point writing a number centred at (x, y), w wide and h high
 // (card units): along the digits with a loop for each.
@@ -89,10 +91,11 @@ export function buildTimeline(geo, plan, { ask = false, H = 300 } = {}) {
     segs.push({ kind: 'wait', t0: now, t1: now + 1, at: hover });
     now += 1;
   }
-  const away = { x: C.W + 60, y: H + 40, a: angleAt(C.W) + 8, lift: 1, op: 0 };
+  // Off up to the right, the way it came, clear of where the stamp comes down.
+  const away = { x: C.W + 90, y: Math.max(-40, sb.y - 150), a: angleAt(C.W) - 6, lift: 1, op: 0 };
   segs.push({ kind: 'leave', t0: now, t1: now + t.leave, a: cur, b: away });
   const leave = { t0: now, t1: now + t.leave };
-  const stamp0 = now + 120, impact = stamp0 + t.drop;
+  const stamp0 = now + t.lag, impact = stamp0 + t.drop;
   return { ink, segs, nines, total, toPar, uls, sign, wait, leave, stamp0, impact, end: impact + t.settle };
 }
 
@@ -204,11 +207,11 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
     const tAll = only ? tl.end : t;   // everything but the pencil and the signature
     // The card: up out of the table, then (as the stamp lands) a thud.
     if (motion) {
-      const u = clamp(entry / T0.enter);
+      const u = clamp((entry - T0.wait) / T0.enter);
       if (u < 1) {
-        const s = springy(u), o = ease.out3(u);
-        put(card, 'transform', `perspective(1100px) translate3d(0, ${((1 - s) * 54).toFixed(2)}px, 0) rotateX(${((1 - s) * 36).toFixed(2)}deg) scale(${(0.9 + 0.1 * o).toFixed(4)})`);
-        put(card, 'opacity', clamp(entry / 300).toFixed(3));
+        const s = swing(u), o = ease.out3(u);
+        put(card, 'transform', `perspective(1000px) translate3d(0, ${((1 - s) * 120).toFixed(2)}px, 0) rotateX(${((1 - s) * 62).toFixed(2)}deg) scale(${(0.88 + 0.12 * o).toFixed(4)})`);
+        put(card, 'opacity', clamp((entry - T0.wait) / 240).toFixed(3));
       } else if (!only && tAll >= tl.impact && tAll < tl.impact + 520 && !thudDone) {
         const v = (tAll - tl.impact) / 520, d = Math.exp(-v * 6) * Math.cos(v * 10);
         put(card, 'transform', `translate3d(0, ${(2.4 * d).toFixed(2)}px, 0) scale(${(1 - 0.009 * d).toFixed(4)})`);
@@ -280,24 +283,26 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
     }
     // The stamp: down onto the card, a thud, the ink settles.
     if (stamp) {
-      if (only || !motion) {
+      if (only || !motion || tAll >= tl.end) {
         put(stamp, 'opacity', '1');
         put(stInk, 'transform', `rotate(${turn}deg)`);
         put(stInk, 'opacity', '');
         put(stSh, 'opacity', '0');
         put(stRing, 'opacity', '0');
       } else {
+        // Down out of the air, faster as it falls; a squash as it meets
+        // the card, the ink a touch heavier for a moment, a ring of air.
         const u = span(tAll, tl.stamp0, tl.impact), v = span(tAll, tl.impact, tl.impact + 340);
         put(stamp, 'opacity', tAll >= tl.stamp0 ? '1' : '0');
-        const sc = u < 1 ? mix(2.3, 1, u * u) : 1 - 0.045 * Math.sin(Math.PI * v) * (1 - v);
-        put(stInk, 'transform', `rotate(${(turn - 9 * (1 - u * u)).toFixed(2)}deg) scale(${sc.toFixed(4)})`);
-        put(stInk, 'opacity', u < 1 ? (clamp(u * 3) * 0.96).toFixed(3) : mix(0.96, 0.88, ease.out3(v)).toFixed(3));
-        const w = span(tAll, tl.impact, tl.impact + 220);
-        put(stSh, 'opacity', u < 1 ? (0.38 * u).toFixed(3) : (0.38 * (1 - w)).toFixed(3));
-        put(stSh, 'transform', `translate3d(${(9 * (1 - u)).toFixed(2)}%, ${(14 * (1 - u)).toFixed(2)}%, 0) scale(${mix(1.75, 1.02, u * u).toFixed(4)})`);
-        const g = span(tAll, tl.impact, tl.impact + 680);
-        put(stRing, 'opacity', g > 0 && g < 1 ? (0.5 * (1 - g)).toFixed(3) : '0');
-        put(stRing, 'transform', `scale(${mix(0.94, 1.5, ease.out3(g)).toFixed(4)})`);
+        const sc = u < 1 ? mix(1.95, 1, u * u) : 1 - 0.04 * Math.sin(Math.PI * v) * (1 - v);
+        put(stInk, 'transform', `rotate(${(turn - 8 * (1 - u * u)).toFixed(2)}deg) scale(${sc.toFixed(4)})`);
+        put(stInk, 'opacity', u < 1 ? (0.3 + 0.62 * ease.out3(u)).toFixed(3) : mix(1, 0.9, ease.out3(v)).toFixed(3));
+        const w = span(tAll, tl.impact, tl.impact + 200);
+        put(stSh, 'opacity', u < 1 ? (0.42 * u).toFixed(3) : (0.42 * (1 - w)).toFixed(3));
+        put(stSh, 'transform', `translate3d(${(10 * (1 - u)).toFixed(2)}%, ${(16 * (1 - u)).toFixed(2)}%, 0) scale(${mix(1.6, 1.02, u * u).toFixed(4)})`);
+        const g = span(tAll, tl.impact, tl.impact + 460);
+        put(stRing, 'opacity', g > 0 && g < 1 ? (0.34 * (1 - ease.out3(g))).toFixed(3) : '0');
+        put(stRing, 'transform', `scale(${mix(0.98, 1.34, ease.out3(g)).toFixed(4)})`);
       }
     }
   }
@@ -326,7 +331,7 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
     }
     draw(now);
     if (state === 'playing' && t >= (only ? tl.leave.t1 : tl.end)) done();
-    else if (state === 'playing' || entry < T0.enter + 40 || (state === 'waiting' && now - waitedAt < 6000)) raf = requestAnimationFrame(frame);
+    else if (state === 'playing' || entry < T0.wait + T0.enter + 40 || (state === 'waiting' && now - waitedAt < 6000)) raf = requestAnimationFrame(frame);
   }
   function done() {
     state = 'done';
@@ -345,7 +350,7 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
 
   // Begin: just finished, the whole thing; opened again, settled; Reduce Motion, still.
   if (!motion) {
-    entry = T0.enter;
+    entry = T0.wait + T0.enter;
     if (!sig && !declined) { t = tl.wait ?? tl.end; state = 'waiting'; draw(0); onWait?.(true); }
     else done();
   } else if (mode === 'fresh') {
@@ -366,7 +371,7 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
     // A tap while it plays: straight to the end (the pencil waits, if it must).
     skip() {
       if (state !== 'playing') return;
-      entry = Math.max(entry, T0.enter);
+      entry = Math.max(entry, T0.wait + T0.enter);
       thudDone = true;
       if (tl.wait != null && t < tl.wait) { t = tl.wait; state = 'waiting'; onWait?.(true); draw(performance.now()); kick(); return; }
       done();
@@ -408,25 +413,27 @@ export function mountCeremony(stage, { L, sig = null, mode = 'fresh', best = fal
   };
 }
 
-// Gold sparks round the stamp of a best round.
+// Gold sparks out from under the stamp of a best round.
 function sparks(at) {
   if (!at || !('animate' in Element.prototype)) return;
   const box = document.createElement('span');
   box.className = 'fin-spks';
   box.setAttribute('aria-hidden', 'true');
   at.append(box);
-  const n = 10;
+  const S = at.clientWidth || 70, n = 12;
   for (let i = 0; i < n; i++) {
     const s = document.createElement('i');
     box.append(s);
-    const a = (i / n) * Math.PI * 2 + 0.3, r = 62 + (i % 3) * 14;
+    const a = (i / n) * Math.PI * 2 + 0.26 + (i % 2) * 0.18;
+    const r0 = S * 0.42, r1 = S * (0.66 + (i % 3) * 0.1), r2 = r1 * 1.22;
+    const p = (r, k = 1, dy = 0) => `translate(calc(-50% + ${(Math.cos(a) * r).toFixed(1)}px), calc(-50% + ${(Math.sin(a) * r + dy).toFixed(1)}px)) scale(${k}) rotate(${(i * 37) % 90}deg)`;
     s.animate([
-      { transform: 'translate(-50%, -50%) scale(.2)', opacity: 1 },
-      { transform: `translate(calc(-50% + ${(Math.cos(a) * r).toFixed(1)}%), calc(-50% + ${(Math.sin(a) * r).toFixed(1)}%)) scale(1)`, opacity: 1, offset: 0.55 },
-      { transform: `translate(calc(-50% + ${(Math.cos(a) * r * 1.25).toFixed(1)}%), calc(-50% + ${(Math.sin(a) * r * 1.25 + 8).toFixed(1)}%)) scale(.3)`, opacity: 0 },
-    ], { duration: 900 + (i % 4) * 90, easing: 'cubic-bezier(.15,.7,.3,1)', fill: 'both' });
+      { transform: p(r0, 0.3), opacity: 0 },
+      { transform: p(r1, 1), opacity: 1, offset: 0.4 },
+      { transform: p(r2, 0.2, 6), opacity: 0 },
+    ], { duration: 760 + (i % 4) * 80, delay: (i % 3) * 30, easing: 'cubic-bezier(.12,.75,.3,1)', fill: 'both' });
   }
-  setTimeout(() => box.remove(), 1500);
+  setTimeout(() => box.remove(), 1400);
 }
 
 // The verdict under the card rises and its numbers count up (after the stamp).
@@ -437,8 +444,15 @@ export function riseVerdict(el, delay = 0) {
   el.animate([{ opacity: 0, transform: 'translate3d(0, 22px, 0) scale(.97)' }, { opacity: 1, transform: 'none' }],
     { duration: 900, delay, easing: 'cubic-bezier(.2,.85,.25,1.04)', fill: 'backwards' });
   for (const [j, b] of [...el.querySelectorAll('.fin-mini b')].entries()) {
-    const parts = numberParts(b.textContent);
-    if (!parts.some((x) => typeof x === 'object')) continue;
+    // Only the first number counts ("6/14": the 14 stays).
+    let seen = false;
+    const parts = numberParts(b.textContent).map((x) => {
+      if (typeof x !== 'object') return x;
+      if (seen) return countText([x], 1);
+      seen = true;
+      return x;
+    });
+    if (!seen) continue;
     const t0 = performance.now() + delay + 160 + j * 70, dur = 900;
     b.textContent = countText(parts, 0);
     const step = (now) => {

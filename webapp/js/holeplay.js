@@ -34,6 +34,7 @@ export const W = {
   teeWait: 1, lateWait: -1.5,           // waiting on this hole's tee; still on the last hole after putting it
   nowGreen: 0.5, nowPlay: 0.3,          // where the phone is now
   unfinishedSeen: -2.5, unfinished: -0.7, empty: -3,
+  emptyDone: -1.5,                      // a hole with its score or putts entered, but no shot on it
   slow: -1.5, tooFast: -3,              // the next tee shot sooner than you could walk (or drive) there
   skip: -3,
   screenNear: -2, screenFar: -4, screenBias: 0.2,
@@ -365,13 +366,16 @@ export function planPlay({ course, round, shots = [], evidence = null, strokes, 
     const t = lastIn != null ? lastIn + 1 : v.t;
     if ((v.end - t) / 1000 >= M.dwellGreen) events.push({ ...v, t });
   }
-  // Holes chosen by hand: moving on and staying (not a look ahead).
+  // Holes chosen by hand: moving on and staying (not a look ahead), or
+  // going back (and staying) straight after the app moved on by itself,
+  // which says it moved too soon.
   for (let i = 1; i < log.length; i++) {
-    const e = log[i], k = kOf(e.hole), was = kOf(log[i - 1].hole), next = log[i + 1];
-    if (e.by === 'auto' || e.by === 'start' || k == null || was == null || k <= was) continue;
+    const e = log[i], k = kOf(e.hole), prev = log[i - 1], was = kOf(prev.hole), next = log[i + 1];
+    if (e.by === 'auto' || e.by === 'start' || k == null || was == null || k === was) continue;
+    if (k < was && !(prev.by === 'auto' && e.at - prev.at < M.screenPeek * 1000)) continue;
     const until = next?.at ?? (now?.time ?? Date.now());
     if (until - e.at < M.screenStay * 1000) continue;
-    if (next && next.by !== 'auto' && kOf(next.hole) != null && kOf(next.hole) < k && next.at - e.at < M.screenPeek * 1000) continue;
+    if (k > was && next && next.by !== 'auto' && kOf(next.hole) != null && kOf(next.hole) < k && next.at - e.at < M.screenPeek * 1000) continue;
     events.push({ kind: 'screen', t: e.at, k });
   }
   // Putts or a score entered by hand: the hole was finished (and, from
@@ -469,7 +473,7 @@ export function planPlay({ course, round, shots = [], evidence = null, strokes, 
       case 'tee': return S.base === e.base ? (f ? 0 : W.teeWait) : g && shapes[k + 1]?.base === e.base ? W.lateWait : 0;
       case 'screen': return e.k === k ? 0 : Math.abs(e.k - k) === 1 ? W.screenNear : W.screenFar;
       case 'done': return e.k > k ? W.doneLater : 0;
-      case 'finish': return k !== K - 1 ? W.finish : f || g || complete.has(k) ? 0 : W.empty;
+      case 'finish': return k !== K - 1 ? W.finish : f || g ? 0 : complete.has(k) ? W.emptyDone : W.empty;
       case 'now': {
         if (e.teeBase != null) return S.base === e.teeBase ? (f ? 0 : W.teeWait) : g && shapes[k + 1]?.base === e.teeBase ? W.lateWait : 0;
         if (e.greenBase != null) return S.base === e.greenBase ? W.nowGreen : 0;
@@ -489,6 +493,7 @@ export function planPlay({ course, round, shots = [], evidence = null, strokes, 
   };
   // Leaving hole k just before event i.
   const leave = (i, k, f, g) => {
+    if (!f && !g && complete.has(k)) return W.emptyDone;
     if (g || complete.has(k)) return 0;
     if (!f) return W.empty;
     return covered[i] && shapes[k].green ? W.unfinishedSeen : W.unfinished;

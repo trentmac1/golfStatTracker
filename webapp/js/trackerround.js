@@ -383,7 +383,7 @@ export function teeLies(course, shots, holes) {
 // possible shots: swings the checks hid and near-miss rejects, not deleted,
 // not next to a shot already there, one per spot (the loudest).
 // Returns { add: [shot], remove: [id], update: [shot] (changed in place:
-// hole, maybeHole, lie), moved: n, presses: {hole: n},
+// hole, maybeHole, lie), moved: n, moves: [{ id, from, to, time }], presses: {hole: n},
 // possible: [{ id, hole, lat, lon, time, why, ... }], pins, play, evidence }.
 //
 // With round.shortGame (beta), stroke candidates become chips (tracker shots
@@ -426,7 +426,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   const full = [...kept.filter((s) => !isChip(s) || holeFixed(s)), ...add];
   const play = planPlay({ course, round, shots: full, evidence, phone });
   const affected = [];
-  const moved = new Set(), update = new Set();
+  const moved = new Set(), update = new Set(), moves = [];
   for (const s of add) {
     const r = play.shot(s.id);
     const to = r ? settle(s, r) : { hole: play.holeAt(s.time), maybeHole: null };
@@ -440,7 +440,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     if (!r) continue;
     const to = settle(s, r);
     if (to.hole === s.hole && (to.maybeHole ?? null) === (s.maybeHole ?? null)) continue;
-    if (to.hole !== s.hole) { affected.push(s.hole, to.hole); moved.add(s.id); s.hole = to.hole; }
+    if (to.hole !== s.hole) { affected.push(s.hole, to.hole); moved.add(s.id); moves.push({ id: s.id, from: s.hole, to: to.hole, time: s.time }); s.hole = to.hole; }
     if (to.maybeHole != null) s.maybeHole = to.maybeHole; else delete s.maybeHole;
     update.add(s);
   }
@@ -456,7 +456,10 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
       const old = kept.find((s) => s.id === c.id);
       if (old) {
         // A chip found before, now on another hole (play's hole at its time changed).
-        if (old.hole !== c.hole && !holeFixed(old) && !touched(old)) { affected.push(old.hole, c.hole); moved.add(old.id); old.hole = c.hole; delete old.maybeHole; update.add(old); }
+        if (old.hole !== c.hole && !holeFixed(old) && !touched(old)) {
+          affected.push(old.hole, c.hole); moved.add(old.id); moves.push({ id: old.id, from: old.hole, to: c.hole, time: old.time });
+          old.hole = c.hole; delete old.maybeHole; update.add(old);
+        }
         continue;
       }
       if (have.has(c.id)) continue;
@@ -506,7 +509,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     const h = play.holeAt(p.time * 1000);
     pressHoles[h] = (pressHoles[h] ?? 0) + 1;
   }
-  return { add, remove, update: [...update], moved: moved.size, presses: pressHoles, possible, shortGame,
+  return { add, remove, update: [...update], moved: moved.size, moves, presses: pressHoles, possible, shortGame,
     pins: pinMarks(course, round, presses, play.holeAt), play, evidence };
 }
 
@@ -617,7 +620,7 @@ export async function reconcileTrackerShots(round, course, { phone = [] } = {}) 
   if (applyPins(round, plan.pins)) holesChanged = true;
   if (holesChanged) await db.put('rounds', round);
   const all = [...shots.filter((s) => !plan.remove.includes(s.id)), ...plan.add];
-  return { added: plan.add.length, removed: plan.remove.length, moved: plan.moved, presses: plan.presses, possible: plan.possible,
+  return { added: plan.add.length, removed: plan.remove.length, moved: plan.moved, moves: plan.moves, changed: plan.update.length, presses: plan.presses, possible: plan.possible,
     shortGame: plan.shortGame, holesChanged, evidence: plan.evidence, current: plan.play.current.hole,
     either: all.filter((s) => s.maybeHole != null).length };
 }

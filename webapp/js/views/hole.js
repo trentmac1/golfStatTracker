@@ -4,7 +4,10 @@ import * as gps from '../gps.js';
 import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
-import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible } from '../trackerround.js';
+import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible, teeLies } from '../trackerround.js';
+import { planPlay, holeFixed, settle, ADVANCE, EITHER } from '../holeplay.js';
+import { noteFix, trail } from '../trail.js';
+import { nth } from '../bests.js';
 import { finishRound } from '../roundend.js';
 import { session } from '../roundsession.js';
 import { createMap, pin, line, circle, polygon, fit, ll, hasMap, frame, northUp, canRotate, drawHoleMap } from '../map.js';
@@ -35,10 +38,22 @@ function lastStep(roundId, n, order) {
 }
 const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
 
+// Moving on by itself (0.32.0, docs/plan/hole-tracking.md). `nav` is set
+// just before the app moves the screen on (the next hole says so and offers
+// Back); `hold` is when the player last chose a hole by hand: the app
+// doesn't move on again until something new happens (a shot, putts, time on
+// a green or a tee).
+let nav = null;
+let hold = null;
+const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
+
 export async function holeView(root, { roundId, hole }) {
   const round = await db.get('rounds', roundId);
   if (!round) { root.innerHTML = `<p class="empty">That round isn't on this phone.</p>`; return {}; }
   const course = await db.get('courses', round.courseId);
+  // The tracker session's changes so far (read before the shots: a sync
+  // that finishes while this screen opens is caught by onSession).
+  let seenChanges = session.changes;
   let shots = await db.shotsForRound(roundId);
   const bag = await db.getSetting('bag', DEFAULT_BAG);
   const order = playOrder(course, round);
@@ -47,17 +62,36 @@ export async function holeView(root, { roundId, hole }) {
   const height = (p) => heightOf(course, p);
   const pos = order.indexOf(n);
 
-  if (round.currentHole !== n || (round.tracker && round.holeLog?.at(-1)?.hole !== n)) {
+  // Which hole is on screen when, and who chose it, for the hole rules
+  // (every round in play from 0.32.0; only tracker rounds before).
+  const live = round.status !== 'done' && !round.finishedAt;
+  const arrived = nav?.roundId === roundId ? nav : null;
+  nav = null;
+  if (round.currentHole !== n || (live && round.holeLog?.at(-1)?.hole !== n)) {
     round.currentHole = n;
-    if (round.tracker) logHole(round, n);
+    if (live && round.holeLog?.at(-1)?.hole !== n) {
+      const by = arrived?.by ?? (round.holeLog?.length ? 'hand' : 'start');
+      logHole(round, n, by);
+      if (by === 'hand') hold = { roundId, at: Date.now() };
+    }
     await db.put('rounds', round);
   }
 
   const ch = () => holeFor(course, n);
   const hs = () => (round.holes[n] ??= emptyHoleStat());
   const holeShots = () => shots.filter((s) => s.hole === n);
+  // Shots that could be this hole's but count on the one either side.
+  const maybeHere = () => shots.filter((s) => s.maybeHole === n && s.hole !== n);
   const firstShotId = () => sortShots(holeShots())[0]?.id;
   const derived = () => deriveHole(ch(), hs(), holeShots());
+  // The hole rules (holeplay.js) for this round as it stands, with the
+  // phone's position now: for moving on by itself and for Mark ball.
+  const autoOn = () => live && round.autoAdvance !== false;
+  const modelShots = () => shots.filter((x) => x.shortGame !== 'chip' || holeFixed(x));
+  const nowFix = () => { const f = gps.latest(); return f && Date.now() - f.time < 30000 && (f.accuracy ?? 99) <= 25 ? f : null; };
+  const rules = (extra = {}) => planPlay({ course, round, shots: modelShots(), evidence: (session.roundId === roundId && session.evidence) || { events: [], trackTimes: [] },
+    phone: trail(roundId), now: nowFix(), ...extra });
+  let checkedAt = 0, checkTimer = null, noteTimer = null;
 
   // Shots marked before the hole map was downloaded get their lie now, and
   // the hole's first shot is the tee shot even if an earlier one was deleted.
@@ -99,6 +133,7 @@ export async function holeView(root, { roundId, hole }) {
         <button class="map-btn fourth" data-a="greenview" aria-label="Green preview"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><ellipse cx="12" cy="16" rx="9" ry="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 16V3l6 3-6 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
         <button class="map-btn fifth" data-a="aim" aria-label="Club and aim" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg></button>
       </div>
+      <div class="adv-note" id="advNote" role="status" hidden></div>
       <div class="map-hint" id="mapHint" hidden></div>
       <div class="crosshair" id="editCross" aria-hidden="true" hidden></div>
       <button class="map-chip" data-a="markedit" id="markChip" hidden></button>
@@ -209,9 +244,17 @@ export async function holeView(root, { roundId, hole }) {
         const mid = { lat: (s.start.lat + s.end.lat) / 2, lon: (s.start.lon + s.end.lon) / 2 };
         pin(mid, 'seg-label', `<span>${Math.round(s.dist)}</span>`, { interactive: false }).addTo(layer);
       }
-      pin(s.start, `shot ${s.source}`, `${s.index + 1}`, { draggable: true, title: `Shot ${s.index + 1}` })
-        .on('click', () => openShot(s.id))
+      const other = shots.find((x) => x.id === s.id)?.maybeHole;
+      pin(s.start, `shot ${s.source}${other != null ? ' maybe' : ''}`, `${s.index + 1}`, { draggable: true, title: other != null ? `Shot ${s.index + 1}, or hole ${holeLabel(other)}?` : `Shot ${s.index + 1}` })
+        .on('click', () => (other != null ? openEither(s.id) : openShot(s.id)))
         .on('dragend', (e) => moveShot(s.id, e.target.getLatLng()))
+        .addTo(layer);
+    }
+    // A shot that could be this hole's, counted on the hole either side.
+    for (const s of maybeHere()) {
+      if (s.lat == null) continue;
+      pin(s, 'shot maybe-here', '?', { title: `Could be this hole's · counted on hole ${holeLabel(s.hole)}` })
+        .on('click', () => openEither(s.id))
         .addTo(layer);
     }
     if (round.tracker) {
@@ -623,6 +666,8 @@ export async function holeView(root, { roundId, hole }) {
     drawYardage();
     if (measure) drawMeasure();
     if (!aimDragging) { drawAim(); saveAim(aimSpot ? 'moved' : aimClub ? 'club' : 'auto', true); }
+    // Where the phone has been, for the hole rules; and whether play has moved on.
+    if (live) { noteFix(roundId, fix); checkAdvance(); }
   });
 
   // One glass bar: front, centre (big) and back, rolling to each new reading.
@@ -708,29 +753,100 @@ export async function holeView(root, { roundId, hole }) {
     });
   }
 
+  // A shot that could be either hole: what it would be on hole h (its
+  // number there, counting the shots hit before it).
+  function shotOn(raw, h) {
+    const k = shots.filter((x) => x.hole === h && x.id !== raw.id && x.shortGame !== 'chip' && x.time != null && x.time < raw.time).length;
+    return k === 0 ? 'tee shot' : `shot ${k + 1}`;
+  }
+  const clock = (t) => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+
   function drawShots() {
     const d = derived();
     const el = $('#shots', root);
     const maybe = possibleHere().length;
     const maybeRow = maybe ? `<li class="shot-foot">${maybe} possible shot${maybe === 1 ? '' : 's'} from the tracker: tap the <b>?</b> on the map to add or dismiss.</li>` : '';
+    // Shots counted on the hole either side that could be this hole's.
+    const hereRows = maybeHere().map((s) => `
+      <li><button class="shot-row maybe-row" data-a="either" data-id="${s.id}">
+        <span class="shot-n maybe">?</span>
+        <span class="mr-text"><b>Could be this hole's ${shotOn(s, n)}</b><small>${esc(clock(s.time))} · counted on hole ${holeLabel(s.hole)}</small></span>
+        <span class="mr-go" aria-hidden="true">›</span>
+      </button></li>`).join('');
     if (!d.shots.length) {
       shownRows = 0;
       el.innerHTML = (round.tracker
         ? `<li class="shot-empty">No shots yet. Hit away: shots the tracker saves appear here and on the map (blue rings) within a few seconds.</li>`
-        : `<li class="shot-empty">No shots yet. On the tee, tap <b>Mark ball</b>, then hit.</li>`) + maybeRow;
+        : `<li class="shot-empty">No shots yet. On the tee, tap <b>Mark ball</b>, then hit.</li>`) + hereRows + maybeRow;
       return;
     }
     const before = shownRows;
     shownRows = d.shots.length;
-    el.innerHTML = d.shots.map((s) => `
-      <li><button class="shot-row" data-a="shot" data-id="${s.id}">
-        <span class="shot-n ${s.source === 'tracker' ? 'trk' : ''}">${s.index + 1}</span>
+    const otherOf = (id) => shots.find((x) => x.id === id)?.maybeHole;
+    el.innerHTML = d.shots.map((s) => {
+      const other = otherOf(s.id);
+      return `
+      <li><button class="shot-row${other != null ? ' maybe' : ''}" data-a="${other != null ? 'either' : 'shot'}" data-id="${s.id}">
+        <span class="shot-n ${s.source === 'tracker' ? 'trk' : ''}${other != null ? ' maybe' : ''}">${s.index + 1}</span>
         <span class="shot-club ${s.club ? '' : 'unset'}">${esc(s.club ?? 'Club')}</span>
         <span class="shot-dist">${s.dist ? `${Math.round(s.dist)} m` : '–'}${s.endKind === 'green-centre' ? '<sup>*</sup>' : ''}</span>
-        <span class="shot-res ${s.onGreen && s.approach ? 'good' : ''}">${s.endLie ? `<em class="lie lie-${s.endLie}">${LIE_LABEL[s.endLie]}</em> ` : ''}${esc(s.result || '')}${s.penalty ? ' <em class="pen">Penalty</em>' : ''}${s.mishit ? ' <em>Mishit</em>' : ''}</span>
-      </button></li>`).join('') +
-      (d.shots.some((s) => s.endKind === 'green-centre') ? '<li class="shot-foot">* to green centre.</li>' : '') + maybeRow;
+        <span class="shot-res ${s.onGreen && s.approach ? 'good' : ''}">${other != null ? `<em class="or-hole">or hole ${holeLabel(other)}?</em> ` : ''}${s.endLie ? `<em class="lie lie-${s.endLie}">${LIE_LABEL[s.endLie]}</em> ` : ''}${esc(s.result || '')}${s.penalty ? ' <em class="pen">Penalty</em>' : ''}${s.mishit ? ' <em>Mishit</em>' : ''}</span>
+      </button></li>`;
+    }).join('') +
+      (d.shots.some((s) => s.endKind === 'green-centre') ? '<li class="shot-foot">* to green centre.</li>' : '') + hereRows + maybeRow;
     if (before != null && d.shots.length > before) riseIn([...el.querySelectorAll('.shot-row')].slice(before));
+  }
+
+  // ---------- which hole a shot was on ----------
+  // A shot the hole rules couldn't place: counted on one hole, shown on both
+  // until later shots settle it or the player says.
+  function openEither(id) {
+    const raw = shots.find((x) => x.id === id);
+    if (!raw) return;
+    if (raw.maybeHole == null) { if (raw.hole === n) openShot(id); return; }
+    const [early, late] = order.indexOf(raw.hole) < order.indexOf(raw.maybeHole) ? [raw.hole, raw.maybeHole] : [raw.maybeHole, raw.hole];
+    const p = { lat: raw.lat, lon: raw.lon };
+    const lateTee = holeFor(course, late)?.tee, earlyGreen = holeFor(course, early)?.green;
+    const facts = [
+      clock(raw.time),
+      raw.lat != null && lateTee ? `${m(distance(p, lateTee))} m from the ${nth(baseHoleN(late))} tee` : null,
+      raw.lat != null && earlyGreen ? `${m(distance(p, earlyGreen))} m from the ${nth(baseHoleN(early))} green` : null,
+    ].filter(Boolean).join(' · ');
+    const choice = (h) => `<button class="btn either-btn${h === raw.hole ? ' counted' : ''}" data-h="${h}"><b>Hole ${holeLabel(h)}</b><small>its ${shotOn(raw, h)}${h === raw.hole ? ' · counted now' : ''}</small></button>`;
+    const i = info('either-how', `<p>The app puts each shot on a hole from the whole round: where it was hit, the putts and time on each green, where the tracker walked and the time between shots. A shot by the next tee could be a chip on the hole you're finishing or the next hole's tee shot, and here it couldn't tell.</p>
+      <p>Until you choose, it counts once, on the likelier hole, so the round's total is right either way. Your next shots often settle it by themselves.</p>`);
+    sheet(`
+      <h3 class="sheet-title">Which hole was this shot on?${i.btn}</h3>${i.body}
+      <p class="sheet-sub">${esc(facts)}</p>
+      <div class="either-pick">${choice(early)}${choice(late)}</div>
+      <div class="sheet-row"><button class="btn ghost" data-h="later">Decide later</button>${raw.hole === n ? '<button class="btn ghost" data-h="details">Shot details</button>' : ''}</div>`,
+    (el, close) => {
+      el.addEventListener('click', async (e) => {
+        const h = e.target.closest('[data-h]')?.dataset.h;
+        if (!h) return;
+        close();
+        if (h === 'details') { openShot(id); return; }
+        if (h !== 'later') await putOnHole(raw, Number(h));
+      });
+    });
+  }
+
+  // The player chooses a shot's hole (from the either sheet or the Hole row
+  // in the shot sheet): the rules leave it there from now on.
+  async function putOnHole(shot, h) {
+    // This screen's copy (a sync while the sheet was open may have read the shots again).
+    const raw = shots.find((x) => x.id === shot.id) ?? shot;
+    const from = raw.hole;
+    raw.hole = h;
+    raw.holeByHand = true;
+    delete raw.maybeHole;
+    delete raw.holeAuto;
+    if (from !== h) delete raw.order;   // its place among the other hole's shots
+    const changed = new Set([raw, ...teeLies(course, shots, [from, h])]);
+    for (const x of changed) await db.put('shots', x);
+    vibrate();
+    render();
+    toast(from === h ? `Shot on hole ${holeLabel(h)}` : `Shot moved to hole ${holeLabel(h)}`);
   }
 
   function drawStats() {
@@ -896,7 +1012,14 @@ export async function holeView(root, { roundId, hole }) {
     drawMap(); drawMarkTools(); drawYardage(); drawStats();
   }
 
-  async function save() { await db.put('rounds', round); render(); }
+  // When putts or a score were first entered by hand: the hole was finished
+  // by then (the hole rules use it to know you've moved on).
+  function noteDone(h) {
+    if (!live) return;
+    if (h.score != null || (h.putts != null && !h.puttsAuto)) h.doneAt ??= Date.now();
+    else delete h.doneAt;
+  }
+  async function save() { noteDone(hs()); await db.put('rounds', round); render(); checkAdvance(); }
 
   // ---------- actions ----------
   async function markBall() {
@@ -922,18 +1045,36 @@ export async function holeView(root, { roundId, hole }) {
       const shot = {
         id: db.uid(), roundId, hole: n, seq, lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy,
         time: pos.time, club: null, source: 'manual', confidence: null, penalty: false,
-        lie: holeShots().length ? null : 'tee', mishit: false, target: null,
+        lie: null, mishit: false, target: null,
       };
-      // On a mapped hole, mark fairway, rough or bunker from where the ball is.
-      applyAutoLie(shot, ch(), !holeShots().length);
+      // Which hole: the one on screen, unless the round moves on by itself
+      // and the hole rules say it's another (then it goes there) or can't
+      // tell (then it's on both, counted on the likelier; on the one on
+      // screen when it's close to even).
+      if (autoOn() && n !== order.at(-1)) {
+        const r = rules({ shots: [...modelShots(), shot], free: [shot.id], now: pos }).shot(shot.id);
+        if (r && (r.hole !== n || r.lead < EITHER)) {
+          const to = settle({ hole: n }, r);
+          shot.holeAuto = true;
+          shot.hole = to.hole;
+          if (to.maybeHole != null) shot.maybeHole = to.maybeHole;
+        }
+      }
+      // The tee shot if it's its hole's first; on a mapped hole, fairway,
+      // rough or bunker from where the ball is.
       shots.push(shot);
-      await db.put('shots', shot);
+      for (const x of new Set([shot, ...teeLies(course, shots, [shot.hole])])) await db.put('shots', x);
       marked = true;
       vibrate();
       render();
       if (map && !orient(pos, true) && !map.getBounds().contains(ll(pos))) fit(map, [...derived().shots.map((s) => s.start), ch().green], 18, pads());
       const lieNote = shot.lieAuto ? ` from the ${shot.lie}` : '';
-      toast(pos.accuracy > 12 ? `Shot ${holeShots().length} marked${lieNote}, weak GPS ±${Math.round(pos.accuracy)} m. Drag it on the map if it's off.` : `Shot ${holeShots().length} marked${lieNote}`, pos.accuracy > 12 ? 'warn' : '');
+      const k = sortShots(shots.filter((x) => x.hole === shot.hole)).findIndex((x) => x.id === shot.id) + 1;
+      const where = shot.hole !== n ? ` on hole ${holeLabel(shot.hole)}` : '';
+      const maybe = shot.maybeHole != null ? ` · could be hole ${holeLabel(shot.maybeHole)}: your next shot should settle it` : '';
+      toast(pos.accuracy > 12 ? `Shot ${k} marked${where}${lieNote}, weak GPS ±${Math.round(pos.accuracy)} m. Drag it on the map if it's off.` : `Shot ${k} marked${where}${lieNote}${maybe}`, pos.accuracy > 12 ? 'warn' : '');
+      // Sure it's the next hole's: the screen follows.
+      if (shot.maybeHole == null && order.indexOf(shot.hole) > order.indexOf(n)) setTimeout(() => moveOn(shot.hole), 900);
     } catch (e) {
       toast(e.message, 'warn');
     } finally {
@@ -954,6 +1095,8 @@ export async function holeView(root, { roundId, hole }) {
       ${s.result ? `<p class="sheet-sub">${esc(s.result)}</p>` : ''}
       ${d.shots.length > 1 ? `<p class="sheet-label">Shot number</p>
       <div class="chips nums">${d.shots.map((_, k) => `<button data-num="${k}" class="${k === s.index ? 'on' : ''}">${k + 1}</button>`).join('')}</div>` : ''}
+      <p class="sheet-label">Hole</p>
+      <div class="chips holes">${[order[pos - 1], n, order[pos + 1]].filter((h) => h != null).map((h) => `<button data-hole="${h}" class="${h === n ? 'on' : ''}">${h === order[pos - 1] ? '‹ ' : ''}${holeLabel(h)}${h === order[pos + 1] ? ' ›' : ''}</button>`).join('')}</div>
       <p class="sheet-label">Club</p>
       <div class="chips clubs">${[...bag.filter((c) => c !== PUTTER), PUTTER].map((c) => `<button data-club="${esc(c)}" class="${raw.club === c ? 'on' : ''}${c === PUTTER ? ' putter' : ''}">${esc(c)}</button>`).join('')}</div>
       <p class="sheet-label">Lie</p>
@@ -976,7 +1119,12 @@ export async function holeView(root, { roundId, hole }) {
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.num != null) {
+        if (b.dataset.hole != null) {
+          const h = Number(b.dataset.hole);
+          if (h === n && raw.holeByHand) return;
+          close();
+          await putOnHole(raw, h);
+        } else if (b.dataset.num != null) {
           const to = Number(b.dataset.num);
           if (to === s.index) return;
           close();
@@ -1095,7 +1243,9 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'markedit') { startMarking(); return; }
     if (a === 'markdone') { stopMarking(); return; }
     if (a === 'mk') { await placeMark(b.dataset.p, b.dataset.at); return; }
+    if (a === 'advback') { location.hash = `#/round/${roundId}/hole/${b.dataset.h}`; return; }
     if (a === 'mark') markBall();
+    else if (a === 'either') openEither(b.dataset.id);
     else if (a === 'prev') go(-1);
     else if (a === 'next') go(1);
     else if (a === 'finish') finishRound(roundId, b);
@@ -1179,11 +1329,15 @@ export async function holeView(root, { roundId, hole }) {
   async function onSession(change) {
     if (change.roundId && change.roundId !== roundId) return;
     if (change.possible) {
-      if (change.holesChanged) await db.reload('rounds', round);
-      if (change.added || change.removed) {
+      // Shots added, gone, moved or now on two holes (or settled), or the
+      // round's holes changed, since this screen read them.
+      if (session.changes !== seenChanges) {
+        seenChanges = session.changes;
+        await db.reload('rounds', round);
         shots = await db.shotsForRound(roundId);
         render();
       } else { drawMap(); drawShots(); drawStats(); }
+      checkAdvance();
     }
     drawTracker();
   }
@@ -1220,17 +1374,70 @@ export async function holeView(root, { roundId, hole }) {
   if (round.tracker) {
     // Opening a hole catches up on the tracker (start() does it for a new session).
     if (session.roundId === roundId) session.refresh({ quiet: true }); else session.start(roundId);
+    // (The pass just asked for reports back through onSession, which reads
+    // the shots again if a pass changed them while this screen opened.)
     offTracker = session.on(onSession);
     drawTracker();
+  }
+
+  // ---------- moving on by itself ----------
+  // The hole rules (holeplay.js) over the whole round with the phone's
+  // position now: once play is on a later hole by ADVANCE or more, the
+  // screen moves on as for a tap on ›. Not while a sheet is open, the map is
+  // being dragged or the tee and green are being marked, and never from the
+  // last hole (Finish round is yours). Off with "I'll move it" on the start
+  // sheet (round.autoAdvance false).
+  function checkAdvance() {
+    clearTimeout(checkTimer);
+    checkTimer = null;
+    if (!autoOn() || pos >= order.length - 1 || !root.isConnected) return;
+    if (Date.now() - checkedAt < 3000) { checkTimer = setTimeout(checkAdvance, 3000); return; }
+    // Looking back over earlier holes: leave the screen where it is.
+    const furthest = Math.max(pos, ...(round.holeLog ?? []).map((e) => order.indexOf(e.hole)));
+    if (furthest - pos > 1) return;
+    checkedAt = Date.now();
+    let play;
+    try { play = rules(); } catch (e) { console.warn('hole rules', e); return; }
+    const b = play.beyond(n);
+    if (!b || b.lead < ADVANCE) return;
+    // Chosen by hand: only something new since moves it on again.
+    if (hold?.roundId === roundId && !play.events.some((e) => e.t > hold.at && NEW_EVIDENCE.has(e.kind))) return;
+    if (document.querySelector('dialog[open]') || editing || aimDragging || targetFor || Date.now() - userMovedAt < 5000) {
+      checkTimer = setTimeout(checkAdvance, 4000);
+      return;
+    }
+    moveOn(b.hole);
+  }
+  function moveOn(hole) {
+    if (!root.isConnected || hole === n) return;
+    nav = { roundId, by: 'auto', from: n };
+    vibrate();
+    location.hash = `#/round/${roundId}/hole/${hole}`;
+  }
+  // Moved on by itself: say where, with the way back, for a few seconds, at
+  // the foot of the map (in reach of a thumb; the aim card steps aside).
+  if (arrived?.by === 'auto' && arrived.from != null && arrived.from !== n) {
+    const note = $('#advNote', root), wrap = note.parentElement;
+    note.innerHTML = `<span>On to hole <b>${holeLabel(n)}</b></span><button class="adv-back" data-a="advback" data-h="${arrived.from}">Back to ${holeLabel(arrived.from)}</button>`;
+    note.hidden = false;
+    wrap.classList.add('adv-on');
+    noteTimer = setTimeout(() => {
+      note.classList.add('going');
+      wrap.classList.remove('adv-on');
+      noteTimer = setTimeout(() => { note.hidden = true; }, 400);
+    }, 6000);
   }
 
   render();
   initialFit();
   drawCompass();
+  checkAdvance();
 
   return {
     destroy() {
       clearInterval(windTimer);
+      clearTimeout(checkTimer);
+      clearTimeout(noteTimer);
       offTracker();
       unsub();
       chrome.destroy();

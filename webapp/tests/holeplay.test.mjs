@@ -306,6 +306,26 @@ test('moving on: a tee shot on the next hole after putting moves play on at once
   assert.ok(plan.beyond(1).lead >= ADVANCE, `${plan.beyond(1).lead}`);
 });
 
+test('moving on: going back straight after the app moved on counts as the player\'s hole; going back later does not', () => {
+  const g = new Golfer();
+  g.hole(1, { putts: 2 });
+  g.phoneOn = true;
+  g.walk(30, 356).wait(12);
+  const auto = g.t;
+  g.wait(20);
+  const back = g.t;
+  g.wait(60);
+  const log = (backAt) => mkRound({ holeLog: [{ hole: 1, at: T0, by: 'start' }, { hole: 2, at: auto, by: 'auto' }, { hole: 1, at: backAt, by: 'hand' }] });
+  const screens = (plan) => plan.events.filter((e) => e.kind === 'screen').map((e) => [e.k, e.t]);
+  assert.deepEqual(screens(run(g, { phone: true, now: true, round: log(back) })), [[0, back]]);
+  // Back ten minutes later is a look at the hole before, not a correction.
+  g.wait(600);
+  assert.deepEqual(screens(run(g, { phone: true, now: true, round: log(auto + 600000) })), []);
+  // A look back that doesn't stay (under 45 s) isn't either.
+  const peek = mkRound({ holeLog: [{ hole: 1, at: T0, by: 'start' }, { hole: 2, at: auto, by: 'auto' }, { hole: 1, at: back, by: 'hand' }, { hole: 2, at: back + 20000, by: 'hand' }] });
+  assert.deepEqual(screens(run(g, { phone: true, now: true, round: peek })).filter(([k]) => k === 0), []);
+});
+
 test('holeAt: the hole being played at a time', () => {
   const g = new Golfer();
   g.hole(1);
@@ -421,4 +441,29 @@ test('fast enough to run every few seconds: a full 18 with the track and putts',
   for (let i = 0; i < 5; i++) planPlay({ course: kep, round: kepRound(), shots: g.shots, evidence: ev, phone: g.phone.slice(-900), now: g.now() });
   const ms = (performance.now() - t) / 5;
   assert.ok(ms < 150, `${ms.toFixed(0)} ms a run`);
+});
+
+test('the app: the hole rules are cached, and the screens use them', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  const sw = read('../sw.js'), config = read('../js/config.js');
+  for (const f of ['./js/holeplay.js', './js/trail.js']) assert.ok(sw.includes(`'${f}'`), `${f} is cached`);
+  assert.equal(sw.match(/VERSION = 'v([\d.]+)'/)[1], config.match(/APP_VERSION = '([\d.]+)'/)[1]);
+  // The hole screen moves on by itself (with the way back) and shows a shot
+  // that could be either hole on both.
+  const hole = read('../js/views/hole.js');
+  assert.match(hole, /beyond\(n\)/);
+  assert.match(hole, /data-a="advback"/);
+  assert.match(hole, /data-a="either"/);
+  assert.match(hole, /round\.autoAdvance !== false/);
+  // The start sheet's switch, and every round starts with its first hole logged.
+  const home = read('../js/views/home.js');
+  assert.match(home, /lay-next/);
+  assert.match(home, /holeLog: \[\{ hole: [^}]*by: 'start' \}\]/);
+  // The scorecard lists them and checks a finished tracker round.
+  const card = read('../js/views/card.js');
+  assert.match(card, /eitherNote\(round, shots\)/);
+  assert.match(card, /data-a="recheck"/);
+  // The session keeps the phone's trail for the rules.
+  assert.match(read('../js/roundsession.js'), /phone: trail\(/);
 });

@@ -20,10 +20,13 @@ import { roundsSinceBackup } from '../export.js';
 import { reducedMotion } from '../motion.js';
 import { homeStageHtml, HOME_SCENES, holeFrame } from './homeart.js';
 
-export async function startRound(courseId, holeList, useTracker = false, shortGame = false) {
+export async function startRound(courseId, holeList, useTracker = false, shortGame = false, autoAdvance = true) {
   const round = {
     id: db.uid(), courseId, date: new Date().toISOString(), status: 'active', holes: {}, holeList, currentHole: holeList[0],
-    ...(useTracker ? { tracker: true, trackerLogs: [], holeLog: [{ hole: holeList[0], at: Date.now() }], trackerDismissed: [] } : {}),
+    // Which hole is on screen when (0.32.0: every round, for the hole rules), and
+    // whether the screen moves on by itself (holeplay.js, views/hole.js).
+    holeLog: [{ hole: holeList[0], at: Date.now(), by: 'start' }], autoAdvance,
+    ...(useTracker ? { tracker: true, trackerLogs: [], trackerDismissed: [] } : {}),
     ...(useTracker && shortGame ? { shortGame: true } : {}),
   };
   await db.put('rounds', round);
@@ -31,10 +34,11 @@ export async function startRound(courseId, holeList, useTracker = false, shortGa
 }
 
 // Pick 18 or 9 holes and which nines. Remembers the last choice per course.
-export function chooseLayout(course, trackerDefault = false, shortGameDefault = false) {
+export function chooseLayout(course, trackerDefault = false, shortGameDefault = false, autoDefault = true) {
   return new Promise((resolve) => {
     let useTracker = trackerDefault;
     let shortGame = shortGameDefault;   // chips and putts from the tracker (beta, firmware 0.7.0+)
+    let autoAdvance = autoDefault;      // the hole screen moves on by itself (0.32.0)
     const nines = ninesOf(course);
     const full = nines.filter((nn) => nn.length === 9);
     const last = course.lastLayout ?? {};
@@ -60,7 +64,11 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
           : 'Full shots come from the tracker and appear on the map. Enter chips and putts after each hole. Connect it in Bluefy on the first hole.', 'class="sheet-label"')}
         <div class="seg lay-trk">${[[false, 'Mark by hand'], [true, 'Shot tracker']].map(([v, t]) => `<button data-trk="${v}" class="${useTracker === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         ${useTracker ? `<p class="sheet-label">Chips and putts</p>
-        <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}`;
+        <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
+        ${titled('p', 'Next hole', 'lay-next', autoAdvance
+          ? 'The hole screen moves on once the app is sure you\'ve finished a hole and moved on: putts felt or entered (or time on the green), then the next tee, or a tee shot there that the shots after it confirm. A note says where it went, with a button back. It never moves on from the last hole.'
+          : 'Move to the next hole yourself with the arrows. Shots still go on the hole the whole round says, and a shot the app can\'t place shows on both holes.', 'class="sheet-label"')}
+        <div class="seg lay-next">${[[true, 'By itself'], [false, 'I\'ll move it']].map(([v, t]) => `<button data-next="${v}" class="${autoAdvance === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     };
     // A nine played a second time gets its own hole numbers in the round
     // (10 -> 110), so the two scores on each hole stay apart.
@@ -83,6 +91,7 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
         const b = e.target.closest('button');
         if (!b) return;
         if (b.dataset.trk) useTracker = b.dataset.trk === 'true';
+        else if (b.dataset.next) autoAdvance = b.dataset.next === 'true';
         else if (b.dataset.sg) shortGame = b.dataset.sg === 'true';
         else if (b.dataset.len) len = Number(b.dataset.len);
         else if (b.dataset.first) {
@@ -97,7 +106,7 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
           picked = true;
           course.lastLayout = { len, first, second };
           await db.put('courses', course);
-          resolve({ holes: order(), useTracker, shortGame: useTracker && shortGame }); close(); return;
+          resolve({ holes: order(), useTracker, shortGame: useTracker && shortGame, autoAdvance }); close(); return;
         }
         draw(el);
       });
@@ -421,11 +430,12 @@ export async function homeView(root) {
 
   async function start(course) {
     if (active && !(await confirmSheet('A round is already in progress. Start another one? The current round stays saved.', 'Start new round', false))) return;
-    const picked = await chooseLayout(course, await db.getSetting('roundTracker', false), await db.getSetting('roundShortGame', false));
+    const picked = await chooseLayout(course, await db.getSetting('roundTracker', false), await db.getSetting('roundShortGame', false), await db.getSetting('autoAdvance', true));
     if (!picked) return;
     await db.setSetting('roundTracker', picked.useTracker);
     if (picked.useTracker) await db.setSetting('roundShortGame', picked.shortGame);
-    startRound(course.id, picked.holes, picked.useTracker, picked.shortGame);
+    await db.setSetting('autoAdvance', picked.autoAdvance);
+    startRound(course.id, picked.holes, picked.useTracker, picked.shortGame, picked.autoAdvance);
   }
 
   // Every other course, nearest first when the phone's position is known.

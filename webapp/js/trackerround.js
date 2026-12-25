@@ -8,10 +8,11 @@ import { tracker, OP } from './transport.js';
 import { decodeRecord, sessions, notShots, REJECT } from './capturelog.js';
 import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
-import { playOrder, holeFor as roundHole } from './stats.js';
+import { playOrder, holeFor as roundHole, sortShots } from './stats.js';
 import { pointInPolygon } from './greens.js';
 import { planShortGame, countChips, puttEstimate, strokeId, greenPlace } from './shortgame.js';
 import { syncPuttLine, applyPinMark } from './puttline.js';
+import { planPlay, trackerEvidence, settle, holeFixed } from './holeplay.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
 // Firmware 0.8.0 checks the erase against the next seq the phone saw (M5).
@@ -235,7 +236,7 @@ export async function endTrackerRound() {
   if (tracker.state === 'connected' && tracker.capture?.session) await tracker.send(OP.endRound).catch(() => {});
 }
 
-// ---------- which hole a swing belongs to ----------
+// ---------- greens ----------
 // Metres from p to a polygon of {lat, lon} points (0 inside it).
 function metresFromPolygon(p, pts) {
   if (pointInPolygon(p, pts)) return 0;
@@ -249,36 +250,10 @@ function metresFromPolygon(p, pts) {
   return best;
 }
 
-// On a hole's tee: on or within TEE_BOX_M of one of its mapped tee boxes,
-// or, with none mapped, within TEE_POINT_M of its tee point. Kept tight so a
-// ball that finishes near a tee isn't taken for a tee shot.
-export const TEE_BOX_M = 5, TEE_POINT_M = 15;
-export function onTee(courseHole, p) {
-  if (!p || !courseHole) return false;
-  const boxes = (courseHole.features?.tees ?? []).filter((r) => r?.length > 2);
-  if (boxes.length) return boxes.some((r) => metresFromPolygon(p, r.map(([lat, lon]) => ({ lat, lon }))) <= TEE_BOX_M);
-  return !!courseHole.tee && distance(p, courseHole.tee) <= TEE_POINT_M;
-}
-
-// The hole in play at the time of a swing: the hole on screen. A ball hit
-// into another hole's fairway is still played on this hole, so where the
-// swing was doesn't move it (until 14 Nov 2026 a swing nearer the next or
-// previous hole's line went to that hole, which put shots from a neighbouring
-// fairway on the wrong hole). The one exception is teeing off on the next
-// hole before moving the app on: from that swing play has moved to the next
-// hole, until the hole on screen changes. `earlier` is the round's other
-// swings ({ pos, time } with time in ms, any order), used to see that.
-export function holeFor(course, round, p, timeMs, earlier = []) {
-  const order = playOrder(course, round);
-  let h = order[0], since = -Infinity;
-  for (const e of round.holeLog ?? []) if (e.at <= timeMs) { h = e.hole; since = e.at; }
-  const seen = earlier.filter((w) => w.pos && w.time > since && w.time < timeMs).sort((a, b) => a.time - b.time);
-  for (const w of [...seen, { pos: p }]) {
-    const next = order[order.indexOf(h) + 1];
-    if (next != null && onTee(roundHole(course, next), w.pos)) h = next;
-  }
-  return h;
-}
+// Which hole each shot is on, from the whole round: holeplay.js (app
+// 0.32.0). Until then a swing went on the hole on screen, or on the next
+// hole from a swing by its tee box, which put chips from beside the next tee
+// (and the putts after them) on the wrong hole.
 
 // On a green (inside any hole's mapped green outline): putting, picking the
 // ball up, walking off. Not a full shot. On 31 Oct, 5 saved swings and 227
@@ -323,7 +298,7 @@ export function roundTrackerData(round, rows, now = Date.now()) {
     if (!byLog.has(r.logId)) byLog.set(r.logId, []);
     byLog.get(r.logId).push(r);
   }
-  const swings = [], presses = [], hidden = [], rejects = [], strokes = [];
+  const swings = [], presses = [], hidden = [], rejects = [], strokes = [], tracks = [];
   const inRound = (r) => r.time && r.time * 1000 >= from && r.time * 1000 <= to;
   for (const [logId, list] of byLog) {
     if (!list.some(inRound)) continue;
@@ -337,10 +312,12 @@ export function roundTrackerData(round, rows, now = Date.now()) {
       for (const l of s.labels) if (inRound(l) && l.swingSeq == null) presses.push({ ...l, logId });
       for (const j of s.rejects ?? []) if (inRound(j)) rejects.push({ ...j, logId });
       for (const c of s.strokes ?? []) if (inRound(c)) strokes.push({ ...c, logId });
+      for (const k of s.tracks ?? []) if (inRound(k) && k.pos) tracks.push({ time: k.time, pos: k.pos, hdop: k.hdop });
     }
   }
   const byTime = (a, b) => a.time - b.time || a.seq - b.seq;
-  return { swings: swings.sort(byTime), presses: presses.sort(byTime), hidden: hidden.sort(byTime), rejects: rejects.sort(byTime), strokes: strokes.sort(byTime) };
+  return { swings: swings.sort(byTime), presses: presses.sort(byTime), hidden: hidden.sort(byTime), rejects: rejects.sort(byTime), strokes: strokes.sort(byTime),
+    tracks: tracks.sort((a, b) => a.time - b.time) };
 }
 
 // A reject worth showing as a possible shot: a real-sized swing that failed
@@ -378,19 +355,45 @@ export const HIDDEN_GREEN_M = 40;
 // A shot is the player's once they've changed it: then sync leaves it alone.
 const touched = (s) => s.edited || s.accepted || s.club || s.lieByHand || s.target || s.penalty || s.mishit;
 
+// The tee shot is each hole's first shot: after shots come or go or change
+// hole, the first on each of `holes` gets the tee as its lie and the others
+// the map's (a lie the player chose stays). Changes shots in place and
+// returns the ones that changed.
+export function teeLies(course, shots, holes) {
+  const changed = new Set();
+  for (const h of new Set(holes)) {
+    const ch = roundHole(course, h);
+    const list = sortShots(shots.filter((s) => s.hole === h));
+    list.forEach((s, i) => {
+      // A tee the app gave a shot that's no longer the first goes; the map says.
+      if (i > 0 && s.lie === 'tee' && !s.lieByHand) { s.lie = null; delete s.lieAuto; changed.add(s); }
+      if (applyAutoLie(s, ch, i === 0)) changed.add(s);
+    });
+  }
+  return [...changed];
+}
+
 // What to change so the round's tracker shots match the synced swings: add
 // new ones, drop untouched ones the checks no longer count (a louder swing
 // from the same spot arrived later), and never bring back one the player
 // deleted. Nothing on a green counts (onGreen). A swing within 10 m and 3
-// minutes of a shot marked by hand is already that shot. Also lists possible
-// shots: swings the checks hid and near-miss rejects, not deleted, not next
-// to a shot already there, one per spot (the loudest). Returns { add: [shot], remove: [id], presses: {hole: n},
-// possible: [{ id, hole, lat, lon, time, why, ... }] }.
+// minutes of a shot marked by hand is already that shot. Then every shot
+// whose hole isn't the player's goes on the hole the whole round says
+// (holeplay.js), on two holes while that's unclear (maybeHole). Also lists
+// possible shots: swings the checks hid and near-miss rejects, not deleted,
+// not next to a shot already there, one per spot (the loudest).
+// Returns { add: [shot], remove: [id], update: [shot] (changed in place:
+// hole, maybeHole, lie), moved: n, presses: {hole: n},
+// possible: [{ id, hole, lat, lon, time, why, ... }], pins, play, evidence }.
 //
 // With round.shortGame (beta), stroke candidates become chips (tracker shots
 // with shortGame: 'chip', ids from strokeId) and putts per hole:
 // { chips: {hole: n}, putts: {hole: n} } in `shortGame`.
-export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [] }) {
+//
+// tracks: the tracker's positions (roundTrackerData); phone: the phone's
+// fixes while the hole screen was open; present: logs on the phone (a
+// tracker shot from a log that isn't, such as deleted training data, stays).
+export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null }) {
   const dismissed = new Set(round.trackerDismissed ?? []);
   const want = new Map();
   for (const w of swings) {
@@ -400,45 +403,70 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     const marked = shots.some((s) => s.source !== 'tracker' && s.lat != null && distance(s, w.pos) < 10 && t - s.time >= -60000 && t - s.time < 180000);
     if (!marked) want.set(id, w);
   }
-  // Where play has got to, for holeFor(): every swing that counts.
-  const played = [...want.values()].map((w) => ({ pos: w.pos, time: w.time * 1000 }));
   const isChip = (s) => s.shortGame === 'chip';
-  const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s)).map((s) => s.id);
+  const gone = (s) => present && s.tracker?.logId != null && !present.has(s.tracker.logId);
+  const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s) && !gone(s)).map((s) => s.id);
   const kept = shots.filter((s) => !remove.includes(s.id));
   const have = new Set(shots.map((s) => s.id));
   let seq = shots.reduce((a, s) => Math.max(a, s.seq ?? 0), 0);
   const add = [];
   for (const [id, w] of want) {
     if (have.has(id)) continue;
-    const t = w.time * 1000;
-    const hole = holeFor(course, round, w.pos, t, played);
-    const first = ![...kept, ...add].some((s) => s.hole === hole && s.time < t);
-    const shot = {
-      id, roundId: round.id, hole, seq: ++seq, lat: w.pos.lat, lon: w.pos.lon,
-      accuracy: w.hdop != null ? Math.max(2.5, w.hdop * 2.5) : 5, time: t,
-      club: null, source: 'tracker', confidence: null, penalty: false, lie: first ? 'tee' : null, mishit: false, target: null,
+    add.push({
+      id, roundId: round.id, hole: null, seq: ++seq, lat: w.pos.lat, lon: w.pos.lon,
+      accuracy: w.hdop != null ? Math.max(2.5, w.hdop * 2.5) : 5, time: w.time * 1000,
+      club: null, source: 'tracker', confidence: null, penalty: false, lie: null, mishit: false, target: null,
       tracker: { logId: w.logId, seq: w.seq, peakGyro: w.peakGyro ?? null, impact: w.impactLevel ?? null },
-    };
-    applyAutoLie(shot, roundHole(course, hole), first);
-    add.push(shot);
+    });
   }
+
+  // Which hole: the whole round's evidence (beta chips are left to their
+  // strokes unless the player fixed their hole).
+  const evidence = trackerEvidence(course, { strokes, presses, track: tracks });
+  const full = [...kept.filter((s) => !isChip(s) || holeFixed(s)), ...add];
+  const play = planPlay({ course, round, shots: full, evidence, phone });
+  const affected = [];
+  const moved = new Set(), update = new Set();
+  for (const s of add) {
+    const r = play.shot(s.id);
+    const to = r ? settle(s, r) : { hole: play.holeAt(s.time), maybeHole: null };
+    s.hole = to.hole;
+    if (to.maybeHole != null) s.maybeHole = to.maybeHole;
+    affected.push(s.hole);
+  }
+  for (const s of kept) {
+    if (isChip(s) || holeFixed(s)) continue;
+    const r = play.shot(s.id);
+    if (!r) continue;
+    const to = settle(s, r);
+    if (to.hole === s.hole && (to.maybeHole ?? null) === (s.maybeHole ?? null)) continue;
+    if (to.hole !== s.hole) { affected.push(s.hole, to.hole); moved.add(s.id); s.hole = to.hole; }
+    if (to.maybeHole != null) s.maybeHole = to.maybeHole; else delete s.maybeHole;
+    update.add(s);
+  }
+
   // Chips and putts (beta).
   let shortGame = null;
   if (round.shortGame) {
     const fullNow = [...kept, ...add].filter((s) => !isChip(s));
-    const sg = planShortGame({ round, course, strokes, shots: fullNow, holeAt: (p, t) => holeFor(course, round, p, t, played) });
-    const wantChip = new Set(sg.chips.map((c) => c.id));
+    const sg = planShortGame({ round, course, strokes, shots: fullNow, holeAt: (p, t) => play.holeAt(t) });
+    const wantChip = new Map(sg.chips.map((c) => [c.id, c]));
     for (const s of shots) if (isChip(s) && !wantChip.has(s.id) && !touched(s)) remove.push(s.id);
     for (const c of sg.chips) {
+      const old = kept.find((s) => s.id === c.id);
+      if (old) {
+        // A chip found before, now on another hole (play's hole at its time changed).
+        if (old.hole !== c.hole && !holeFixed(old) && !touched(old)) { affected.push(old.hole, c.hole); moved.add(old.id); old.hole = c.hole; delete old.maybeHole; update.add(old); }
+        continue;
+      }
       if (have.has(c.id)) continue;
-      const shot = {
+      add.push({
         id: c.id, roundId: round.id, hole: c.hole, seq: ++seq, lat: c.lat, lon: c.lon,
         accuracy: c.hdop != null ? Math.max(2.5, c.hdop * 2.5) : 5, time: c.time,
         club: null, source: 'tracker', shortGame: 'chip', confidence: null, penalty: false, lie: null, mishit: false, target: null,
         tracker: { logId: c.c.logId, seq: c.c.seq, peak: c.c.peak, turn: c.c.area, sound: c.c.high },
-      };
-      applyAutoLie(shot, roundHole(course, c.hole), false);
-      add.push(shot);
+      });
+      affected.push(c.hole);
     }
     const chipCount = {}, puttCount = {};
     const now = [...shots, ...add].filter((s) => !remove.includes(s.id));
@@ -448,9 +476,13 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     shortGame = { chips: chipCount, putts: puttCount, puttSpots: sg.putts, played: withShots };
   }
   for (let i = kept.length - 1; i >= 0; i--) if (remove.includes(kept[i].id)) kept.splice(i, 1);
+  // Holes that lost a shot to `remove` need their tee shot checked too.
+  for (const id of remove) { const s = shots.find((x) => x.id === id); if (s) affected.push(s.hole); }
+  const final = [...kept, ...add];
+  const addIds = new Set(add.map((s) => s.id));
+  for (const s of teeLies(course, final, affected.filter((h) => h != null))) if (!addIds.has(s.id)) update.add(s);
 
   // Possible shots.
-  const final = [...kept, ...add];
   const near = (a, b, m, ms) => distance(a, b) <= m && Math.abs(a.time - b.time) <= ms;
   const cands = [
     ...hidden.map((w) => ({ w, why: HIDDEN_WHY[w.why] ?? w.why, kind: 'hidden' })),
@@ -463,7 +495,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     .sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
   const possible = [];
   for (const c of cands) if (!possible.some((p) => near(c, p, POSSIBLE_M, POSSIBLE_MS))) possible.push(c);
-  for (const p of possible) p.hole = holeFor(course, round, p, p.time, played);
+  for (const p of possible) p.hole = play.holeAt(p.time);
   possible.sort((a, b) => a.time - b.time);
 
   // Single presses: chips and putts ("Enter them" rounds show the count).
@@ -471,27 +503,29 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   const pressHoles = {};
   for (const p of presses) {
     if (p.double) continue;
-    const h = holeFor(course, round, p.pos, p.time * 1000, played);
+    const h = play.holeAt(p.time * 1000);
     pressHoles[h] = (pressHoles[h] ?? 0) + 1;
   }
-  return { add, remove, presses: pressHoles, possible, shortGame, pins: pinMarks(course, round, presses, played) };
+  return { add, remove, update: [...update], moved: moved.size, presses: pressHoles, possible, shortGame,
+    pins: pinMarks(course, round, presses, play.holeAt), play, evidence };
 }
 
 // A double press of the button when taking the ball out of the hole marks the
 // pin (app 0.12.2; the tracker has written double presses since firmware
-// 0.4.0). It's the pin of the hole in play then, or, if the app had already
-// moved on, the hole before, whichever green it was pressed on or within
-// PIN_NEAR_M of (GPS is 2-3 m; a circle round a green point is only a guess).
-// The last one on a hole counts. Returns { hole: { lat, lon, time, id } }.
+// 0.4.0). It's the pin of the hole in play then (holeAt(ms), from the round's
+// play; the first hole without it), or the hole before, whichever green it
+// was pressed on or within PIN_NEAR_M of (GPS is 2-3 m; a circle round a
+// green point is only a guess). The last one on a hole counts.
+// Returns { hole: { lat, lon, time, id } }.
 export const PIN_NEAR_M = 8;
 export const pinId = (logId, seq) => `pin-${(logId >>> 0).toString(16)}-${seq}`;
-export function pinMarks(course, round, presses, played = []) {
+export function pinMarks(course, round, presses, holeAt = null) {
   const order = playOrder(course, round);
   const out = {};
   for (const p of presses) {
     if (!p.double || !p.pos) continue;
     const t = p.time * 1000;
-    const h = holeFor(course, round, p.pos, t, played);
+    const h = holeAt ? holeAt(t) : order[0];
     const i = order.indexOf(h);
     const hole = [h, order[i - 1]].filter((x) => x != null).find((x) => {
       const g = greenPlace(roundHole(course, x), p.pos);
@@ -549,7 +583,12 @@ export function applyShortGame(round, shortGame, holes, finished = []) {
   return changed;
 }
 
-export async function reconcileTrackerShots(round, course) {
+// Syncs a round's shots with the tracker's records on the phone (see
+// planTrackerShots) and saves the changes. phone: the phone's fixes while
+// the hole screen was open (roundsession.js keeps them). Returns what
+// changed, and the evidence and current hole for the hole screen's own runs
+// of the rules.
+export async function reconcileTrackerShots(round, course, { phone = [] } = {}) {
   const logs = await roundLogs(round);
   if (!Array.isArray(round.trackerLogs)) {
     round.trackerLogs = logs;
@@ -559,43 +598,43 @@ export async function reconcileTrackerShots(round, course) {
   for (const logId of logs) rows.push(...await db.capturesForLog(logId));
   const data = roundTrackerData(round, rows);
   const shots = await db.shotsForRound(round.id);
-  const plan = planTrackerShots({ round, course, shots, ...data });
   // A tracker shot whose log isn't on the phone (training data deleted) stays.
   const present = new Set(rows.filter((r) => !r.damaged).map((r) => r.logId));
-  plan.remove = plan.remove.filter((id) => {
-    const s = shots.find((x) => x.id === id);
-    return s?.tracker?.logId == null || present.has(s.tracker.logId);
-  });
+  const plan = planTrackerShots({ round, course, shots, ...data, phone, present });
   for (const id of plan.remove) await db.del('shots', id);
   for (const s of plan.add) await db.put('shots', s);
+  for (const s of plan.update) await db.put('shots', s);
   let holesChanged = false;
+  // Holes play has reached: the one being played (by the rules, or on
+  // screen if that's further on) and every one before it in the round.
+  const order = playOrder(course, round);
+  const screen = (round.holeLog ?? []).at(-1)?.hole ?? order[0];
+  const reached = order.slice(0, Math.max(order.indexOf(screen), order.indexOf(plan.play.current.hole), 0) + 1);
   if (plan.shortGame) {
-    // Holes play has reached: the one on screen and every one before it in the round.
-    const order = playOrder(course, round);
-    const now = (round.holeLog ?? []).at(-1)?.hole ?? order[0];
-    const reached = order.slice(0, order.indexOf(now) + 1);
     const finished = round.finishedAt ? reached : reached.slice(0, -1);
     holesChanged = applyShortGame(round, plan.shortGame, reached, finished);
   }
   if (applyPins(round, plan.pins)) holesChanged = true;
   if (holesChanged) await db.put('rounds', round);
-  return { added: plan.add.length, removed: plan.remove.length, presses: plan.presses, possible: plan.possible,
-    shortGame: plan.shortGame, holesChanged };
+  const all = [...shots.filter((s) => !plan.remove.includes(s.id)), ...plan.add];
+  return { added: plan.add.length, removed: plan.remove.length, moved: plan.moved, presses: plan.presses, possible: plan.possible,
+    shortGame: plan.shortGame, holesChanged, evidence: plan.evidence, current: plan.play.current.hole,
+    either: all.filter((s) => s.maybeHole != null).length };
 }
 
 // A possible shot the player confirms: a tracker shot that sync keeps.
 // Accepted and dismissed ids are kept on the round as labels for tuning.
 export async function acceptPossible(round, course, p, shots) {
-  const t = p.time;
-  const first = !shots.some((s) => s.hole === p.hole && s.time < t);
   const shot = {
     id: p.id, roundId: round.id, hole: p.hole, seq: shots.reduce((a, s) => Math.max(a, s.seq ?? 0), 0) + 1,
-    lat: p.lat, lon: p.lon, accuracy: p.hdop != null ? Math.max(2.5, p.hdop * 2.5) : 5, time: t,
-    club: null, source: 'tracker', confidence: null, penalty: false, lie: first ? 'tee' : null, mishit: false, target: null,
+    lat: p.lat, lon: p.lon, accuracy: p.hdop != null ? Math.max(2.5, p.hdop * 2.5) : 5, time: p.time,
+    club: null, source: 'tracker', confidence: null, penalty: false, lie: null, mishit: false, target: null,
     accepted: true, tracker: { logId: p.logId, seq: p.seq, peakGyro: p.peakGyro, impact: p.impact, was: p.why },
   };
-  applyAutoLie(shot, roundHole(course, p.hole), first);
+  // The tee shot, if it's the hole's first (and the one that was isn't).
+  const others = teeLies(course, [...shots, shot], [p.hole]).filter((s) => s !== shot);
   await db.put('shots', shot);
+  for (const s of others) await db.put('shots', s);
   round.trackerAccepted = [...new Set([...(round.trackerAccepted ?? []), p.id])];
   await db.put('rounds', round);
   return shot;
@@ -613,8 +652,9 @@ export async function dismissTrackerShot(round, shot) {
   await db.put('rounds', round);
 }
 
-// Remembers which hole was on screen when, for holeFor().
-export function logHole(round, hole) {
+// Remembers which hole was on screen when, and who chose it (by: 'hand',
+// 'auto' when the screen moved on by itself, 'start'), for the hole rules.
+export function logHole(round, hole, by = 'hand') {
   const log = (round.holeLog ??= []);
-  if (log.at(-1)?.hole !== hole) log.push({ hole, at: Date.now() });
+  if (log.at(-1)?.hole !== hole) log.push({ hole, at: Date.now(), by });
 }

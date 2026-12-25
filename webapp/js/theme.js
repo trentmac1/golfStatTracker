@@ -34,8 +34,23 @@ export function applyTheme(id, doc = globalThis.document) {
   const bar = globalThis.getComputedStyle?.(html).getPropertyValue('--bar').trim();
   const meta = doc.querySelector('meta[name="theme-color"]');
   if (meta && bar) meta.setAttribute('content', bar);
+  launchImages(t, doc);
   try { globalThis.localStorage?.setItem(THEME_KEY, t); } catch { /* private mode: fine */ }
   return t;
+}
+
+// The iPhone launch images (index.html, launch/): Light's or Dark's, to match
+// the theme. An iPhone takes the one for its screen when the app is added to
+// the Home Screen and keeps it, so the theme in use then is the one it opens in.
+export function launchImageFor(href, t) {
+  return String(href).replace(/(^|\/)(light|dark)-(\d+x\d+\.png)$/, `$1${themeId(t) === 'dark' ? 'dark' : 'light'}-$3`);
+}
+export function launchImages(t, doc = globalThis.document) {
+  for (const l of doc?.querySelectorAll?.('link[rel="apple-touch-startup-image"]') ?? []) {
+    const href = l.getAttribute('href');
+    const next = launchImageFor(href, t);
+    if (next !== href) l.setAttribute('href', next);
+  }
 }
 
 // Switches theme with a crossfade where the browser can (view transitions:

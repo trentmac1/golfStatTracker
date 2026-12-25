@@ -13,7 +13,28 @@ const canAnimate = () => !reducedMotion() && typeof Element !== 'undefined' && '
 // ---------- tab bar ----------
 const TABS = ['home', 'rounds', 'stats', 'courses', 'settings'];
 
-// Moves the marker under the tab bar to the open tab.
+// The lens of glass under the open tab (0.31.0; a sliding line before):
+// it slides to the new tab, stretching like a drop on the way and settling
+// with a wobble, and the new tab's icon does its own small move (.tab-pop
+// in app.css: the house hops and its door lights, the scorecard is written
+// in, the bars grow, the flag flies, the archive's lid lifts).
+export const LENS_MS = 480;
+export function lensFrames(from, to) {
+  const d = Math.abs(to - from);
+  const stretch = 1 + Math.min(0.5, 0.22 + 0.1 * d);
+  return {
+    slide: [{ transform: `translateX(${from * 100}%)` }, { transform: `translateX(${to * 100}%)` }],
+    shape: [
+      { transform: 'none' },
+      { transform: `scale(${stretch.toFixed(2)}, .86)`, offset: 0.36 },
+      { transform: 'scale(.95, 1.05)', offset: 0.7 },
+      { transform: 'scale(1.015, .99)', offset: 0.86 },
+      { transform: 'none' },
+    ],
+  };
+}
+
+const pops = new WeakMap();
 export function placeTabInk(tab) {
   const bar = document.querySelector('.tabbar');
   if (!bar) return;
@@ -22,17 +43,29 @@ export function placeTabInk(tab) {
     ink = document.createElement('span');
     ink.className = 'tab-ink';
     ink.setAttribute('aria-hidden', 'true');
-    bar.appendChild(ink);
+    ink.innerHTML = '<i class="tab-lens"></i>';
+    bar.prepend(ink);
   }
   const i = TABS.indexOf(tab);
   ink.hidden = i < 0;
   if (i < 0) return;
-  // The first placement (or one after the bar was hidden) doesn't slide in from 0.
-  const fresh = !ink.dataset.at;
-  if (fresh) ink.style.transition = 'none';
+  // The first placement doesn't slide in from the left.
+  const from = ink.dataset.at ? Number(ink.dataset.at) : null;
   ink.style.transform = `translateX(${i * 100}%)`;
   ink.dataset.at = String(i);
-  if (fresh) { void ink.offsetWidth; ink.style.transition = ''; }
+  if (from == null || from === i || !canAnimate()) return;
+  const f = lensFrames(from, i);
+  try {
+    ink.animate(f.slide, { duration: LENS_MS, easing: 'cubic-bezier(.32, 1.16, .44, 1)' });
+    ink.firstElementChild?.animate(f.shape, { duration: LENS_MS, easing: 'ease-out' });
+  } catch { /* decoration only */ }
+  const a = bar.querySelector(`a[data-tab="${tab}"]`);
+  if (!a) return;
+  a.classList.remove('tab-pop');
+  void a.offsetWidth;
+  a.classList.add('tab-pop');
+  clearTimeout(pops.get(a));
+  pops.set(a, setTimeout(() => a.classList.remove('tab-pop'), 1100));
 }
 
 // ---------- screen changes ----------

@@ -10,6 +10,16 @@
    .theme-dark carry a theme's colours into one element (the picker's
    drawings). Course drawings (satellite map, fairways, greens, bunkers,
    water, trees) keep real-world colours in both. */
+/* The fonts come with the app (fonts/, SIL Open Font License, fonts/OFL.txt),
+   so the look holds offline and on the very first launch: Barlow for words,
+   Barlow Condensed for numbers and titles. Latin only, the weights the app
+   uses (0.31.0; before, they came from Google Fonts). */
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url(../fonts/barlow-400.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url(../fonts/barlow-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url(../fonts/barlow-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 500; font-display: swap; src: url(../fonts/barlow-condensed-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url(../fonts/barlow-condensed-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url(../fonts/barlow-condensed-700.woff2) format('woff2'); }
 :root, .theme-golf {
   color-scheme: light;
   --ink: #0e2116;          /* text */
@@ -80,7 +90,7 @@ body {
   box-sizing: border-box;
   font: 17px/1.45 var(--body);
   -webkit-tap-highlight-color: transparent;
-  padding-bottom: calc(64px + var(--safe-b));
+  padding-bottom: calc(75px + var(--safe-b));   /* the tab bar (54 px since 0.31.0) and a gap */
 }
 body[data-view="full"] { padding-bottom: var(--safe-b); }
 a { color: var(--turf); }
@@ -242,21 +252,99 @@ a.tile { color: var(--ink); text-decoration: none; }
 .course-list i { font-style: normal; color: var(--turf); font-weight: 700; }
 
 /* ---------- tab bar ---------- */
+/* An icon over each label (0.31.0): drawn in lines, and filled in the
+   accent when its tab is open (the house's door lights up, the flag is
+   flown, the archive's lid is on). A lens of glass sits under the open tab
+   and slides, stretching like a drop, to the next one (motion.js
+   placeTabInk); the new tab's icon does its own small move (.tab-pop). */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; top: auto; display: flex; z-index: 500;
   background: var(--bar); padding-bottom: var(--safe-b);
+  -webkit-user-select: none; user-select: none;
 }
 .tabbar a {
-  flex: 1; text-align: center; padding: 12px 0 14px; color: var(--bar-muted); text-decoration: none;
-  font: 600 17px/1 var(--num); letter-spacing: .2px;
+  position: relative; z-index: 1; flex: 1; min-width: 0; height: 54px; padding: 1px 0 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: var(--bar-muted); text-decoration: none; -webkit-touch-callout: none;
+  transition: color .25s;
 }
 .tabbar a.on { color: var(--bar-accent); }
-.tabbar a { transition: color .2s; }
-/* Sliding marker over the open tab (motion.js, 0.15.0). */
-.tab-ink { position: absolute; top: 0; left: 0; width: 20%; height: 3px; background: var(--bar-accent); border-radius: 0 0 3px 3px; pointer-events: none;
-  transition: transform .32s cubic-bezier(.3,1.3,.5,1); }
+.tab-t { font: 600 12px/13px var(--num); letter-spacing: .35px; white-space: nowrap; }
+.tab-ico { display: block; width: 26px; height: 26px; overflow: visible; transition: transform .2s cubic-bezier(.3, 1.5, .5, 1); }
+.tabbar a:active .tab-ico { transform: scale(.86); transition-duration: .08s; }
+.tab-ln { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tab-f { fill: currentColor; opacity: 0; transition: opacity .25s; }
+.tab-soft { fill-opacity: .3; }
+.tabbar a.on .tab-f { opacity: 1; }
+/* The lens under the open tab. */
+.tab-ink { position: absolute; z-index: 0; top: 0; left: 0; width: 20%; height: 54px; pointer-events: none; }
 .tab-ink[hidden] { display: none; }
+.tab-lens { position: absolute; left: 7px; right: 7px; top: 4px; bottom: 4px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .055) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 0 0 .5px rgba(255, 255, 255, .07), 0 8px 18px -12px rgba(0, 0, 0, .7); }
+/* Dark's glass takes a little of its blue; Light's stays clear (yellow in it reads olive). */
+:root[data-theme="dark"] .tab-lens { background: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .045) 70%), color-mix(in srgb, var(--bar-accent) 7%, transparent); }
 body[data-view="full"] .tabbar { display: none; }
+/* The newly opened tab's icon: each its own move. */
+.tab-door, .tab-write, .tab-pencil, .tab-col, .tab-flag, .tab-lid { transform-box: fill-box; }
+.tab-pop .tab-home { transform-origin: 50% 92%; animation: tab-hop .62s cubic-bezier(.3, .7, .4, 1) both; }
+.tab-pop .tab-door { animation: tab-light .5s .16s ease-out backwards; }
+.tab-pop .tab-write { stroke-dasharray: 6 8; animation: tab-write .34s ease-out backwards; }
+.tab-pop .tab-write + .tab-write { animation-delay: .2s; }
+.tab-pop .tab-pencil { animation: tab-scribble .56s ease-in-out both; }
+.tab-pop .tab-col { transform-origin: 50% 100%; animation: tab-grow .5s cubic-bezier(.3, 1.45, .55, 1) backwards; }
+.tab-pop .tab-col:nth-child(2) { animation-delay: .07s; }
+.tab-pop .tab-col:nth-child(3) { animation-delay: .14s; }
+.tab-pop .tab-flag { transform-origin: 0% 50%; animation: tab-wave .8s ease-out both; }
+.tab-pop .tab-lid { transform-origin: 8% 100%; animation: tab-lid .62s cubic-bezier(.3, .8, .4, 1) both; }
+@keyframes tab-hop { 0% { transform: none; } 28% { transform: translateY(-3px) scale(.93, 1.08); } 52% { transform: translateY(0) scale(1.09, .9); } 74% { transform: scale(.98, 1.02); } 100% { transform: none; } }
+@keyframes tab-light { from { opacity: 0; } }
+@keyframes tab-write { from { stroke-dashoffset: 6; } }
+@keyframes tab-scribble { 0% { transform: none; } 25% { transform: translate(-2.4px, -1.2px); } 50% { transform: translate(-.6px, .4px); } 75% { transform: translate(-1.6px, -.6px); } 100% { transform: none; } }
+@keyframes tab-grow { from { transform: scaleY(.3); } }
+@keyframes tab-wave { 0% { transform: scaleX(.4) skewY(12deg); } 30% { transform: scaleX(1.08) skewY(-7deg); } 52% { transform: scaleX(.93) skewY(4deg); } 74% { transform: scaleX(1.03) skewY(-1.5deg); } 100% { transform: none; } }
+@keyframes tab-lid { 0% { transform: none; } 32% { transform: translateY(-3.4px) rotate(-11deg); } 60% { transform: translateY(.5px) rotate(1.5deg); } 80% { transform: translateY(-.4px); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-pop .tab-ico, .tab-pop .tab-ico * { animation: none !important; }
+  .tab-ico { transition: none; }
+}
+
+/* ---------- the launch screen (0.31.0) ---------- */
+/* The flag on its green, on the theme's bar colour, from the first paint
+   until the first screen is ready (index.html #launch, js/launch.js); then
+   the pin is pulled out of the cup and the screen lifts away. The iPhone launch
+   images (launch/*.png, apple-touch-startup-image) are screenshots of this,
+   so the Home Screen app goes from the image to this without a jump. */
+.launch {
+  --ls-bg: #123d25; --ls-glow: #1a5233; --ls-word: rgba(236, 246, 238, .78);
+  position: fixed; inset: 0; z-index: 3000; overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 44%, var(--ls-glow), var(--ls-bg) 70%);
+  animation: ls-failsafe .4s 9s forwards;
+}
+:root[data-theme="dark"] .launch { --ls-bg: #0d1728; --ls-glow: #16243d; --ls-word: rgba(226, 236, 250, .74); }
+.ls-mark { position: absolute; left: calc(50% - 75px); top: calc(44% - 75px); width: 150px; height: 150px; }
+.ls-green { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ls-pin { position: absolute; left: 64px; top: 20.5px; width: 46px; height: 101.1px; }
+.ls-pole { position: absolute; left: 0; top: 1.5px; width: 4px; height: 99.6px; }
+.ls-flag { position: absolute; left: 4px; top: 0; width: 42px; height: 30px; overflow: visible; transform-origin: 0 50%;
+  animation: ls-wave 1.7s ease-in-out .3s infinite alternate; }
+.ls-word { position: absolute; left: calc(50% - 69.79px); top: calc(44% + 89px); width: 139.58px; height: 10.95px; fill: var(--ls-word); }
+@keyframes ls-wave { 0% { transform: none; } 100% { transform: scaleX(.9) skewY(3.5deg); } }
+@keyframes ls-failsafe { to { opacity: 0; visibility: hidden; } }
+.launch.ls-out { pointer-events: none; box-shadow: 0 14px 44px rgba(0, 0, 0, .32); }
+@media (prefers-reduced-motion: reduce) { .ls-flag { animation: none; } }
+
+/* ---------- haptics (0.31.0) ---------- */
+/* A see-through label holding a hidden switch, laid over each control that
+   ticks (js/haptics.js): on an iPhone a real tap on it plays the system's
+   light tap; the tap still reaches the control. */
+/* Each control that holds one (haptics.js HAPTIC_TARGETS, same order; the
+   signature's box places itself), unless its own rules already place it. */
+:where(.tabbar a, .seg > button, .theme-card, [data-a="mark"], [data-a="prev"], [data-a="next"], [data-a="finish"], [data-a="inc"], [data-a="dec"],
+  [data-start], [data-pt="add"], [data-pt="undo"], .cf-home, .rl-btn, .rl-chip, .rl-chip-clear) { position: relative; }
+.haptic { position: absolute; inset: 0; z-index: 3; margin: 0; border-radius: inherit; cursor: inherit; -webkit-tap-highlight-color: transparent; }
+.haptic > input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+:disabled > .haptic, [aria-disabled="true"] > .haptic { display: none; }
 
 /* ---------- hole view ---------- */
 .hole, .map-editor { display: flex; flex-direction: column; min-height: 100dvh; }
@@ -794,7 +882,7 @@ button.sg-row { background: transparent; border: 0; padding: 2px 0; border-radiu
 
 /* ---------- toast ---------- */
 .toast {
-  position: fixed; z-index: 2000; left: 12px; right: 12px; bottom: calc(80px + var(--safe-b));
+  position: fixed; z-index: 2000; left: 12px; right: 12px; bottom: calc(91px + var(--safe-b));
   padding: 14px 16px; border-radius: 14px; background: var(--ink); color: var(--card); font-weight: 600;
   opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .2s, transform .2s;
   max-width: 600px; margin: 0 auto;
@@ -1055,7 +1143,7 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .import-plan { margin: 4px 0 8px; padding-left: 20px; }
 .import-plan li { margin: 2px 0; }
 .update-ready {
-  position: fixed; left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 900;
+  position: fixed; left: 8px; right: 8px; bottom: calc(87px + env(safe-area-inset-bottom, 0px)); z-index: 900;
   display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 12px;
   background: var(--bar); color: var(--bar-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); font-size: .9rem;
 }
@@ -2114,7 +2202,7 @@ body.fx-body .tabbar { background: color-mix(in srgb, var(--bar) 80%, transparen
 .past-card .pc-sub td:nth-child(3) { color: var(--ink); }
 .pr-msg { margin: 10px 4px 0; text-shadow: 0 0 12px var(--paper); }
 /* The running total and Save, in glass at the foot of the screen. */
-.pr-bar { position: sticky; bottom: calc(52px + var(--safe-b)); z-index: 5; margin: 18px -4px 0; }
+.pr-bar { position: sticky; bottom: calc(62px + var(--safe-b)); z-index: 5; margin: 18px -4px 0; }
 .pr-bar-in { display: flex; align-items: center; gap: 12px; padding: 9px 9px 9px 18px; border-radius: 28px; }
 .pr-run { flex: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .pr-run b { font: 700 34px/1 var(--num); }

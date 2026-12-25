@@ -13,7 +13,7 @@ Where each club's full shots finish, drawn on the Stats page's Clubs and in each
 
 **A club's sheet** (tap the club in the range or under Club distances) now opens with its **Shot spread**: every shot as a dot round the spot it was meant to finish (the cross), long up the page and right to the right, rings every 5, 10, 20 or 25 m (their distances on the emptiest diagonal), the oval over them, and Left, Right, Long and Short counts round the edge. White dots finished on the fairway or green, orange missed it, grey on a hole with no map to tell; wild ones are faded and left out of the oval; any off the drawing sit on its edge as rings. Tap a dot for the shot ("13 Dec · hole 7 · 135 m · 13 m right, 1 m short of the flag · rough"); tap again to let go. Under it: how wide and deep the oval is, where its middle is on average, and how many of the shots with a target finished short of it (or past it). A line says when it's the straightest or widest club for its length, and when it leans ("misses right go longer and misses left come up shorter"). Then the club's distances as before, and the shot list, where each shot now also says how far left or right it went when its result doesn't already.
 
-Last 5 / Last 10 / All apply, as everywhere on the page. Reduce Motion: the ovals and dots are just there; otherwise the ovals open out from the tee (shortest club first) as the card arrives, and in the sheet the oval grows and the shots land, oldest first.
+Last 5 / Last 10 / All apply, as everywhere on the page. Reduce Motion: the ovals and dots are just there; otherwise the card rises in as its top reaches the screen and the range waits, empty, until most of it is in view (60% of it, or 55% of the screen when it's taller than that); then the ovals open out from the tee (shortest club first), and in the sheet the oval grows and the shots land, oldest first.
 
 ## How it's worked out
 
@@ -51,7 +51,7 @@ Last 5 / Last 10 / All apply, as everywhere on the page. Reduce Motion: the oval
 - `webapp/js/spread.js`: `shotTarget`, `inSpread`, `landed`, `spreadPoints`, `usualDistances`, `fences`, `wildFloor`, `ovalFor`, `inOval`, `clubSpread`, `clubFamily`, `bagSpread`, `straightest`, `outOfReach`; constants `SPREAD_Q`, `MIN_OVAL`, `OFF_LINE_M`, `MIN_AXIS_M`.
 - `webapp/js/views/spreadart.js`: `rangeSvg`, `clubPlot`, `shotCaption`, `stackLabels`, `edgeToward`, `sideways`.
 - `webapp/js/views/stats.js`: `spreadCard`, `spreadBlock`, `pickShot`, `landSpread`, `rankClubs`; the club sheet (`clubBody`) reordered: spread, distance, shots.
-- `webapp/js/statsfx.js`: `.spr-card` rises in, catches the light, and its ovals open out.
+- `webapp/js/statsfx.js`: `.spr-card` rises in, catches the light, and its ovals open out once most of the range is in view (an observer of its own, stopped when the page goes).
 - `webapp/css/app.css`: the `spr-` block (after the club distances list), the glass list and its Reduce Transparency fallback.
 - `webapp/tests/spread.test.mjs`.
 

@@ -1078,6 +1078,7 @@ body:has(.hole.map-edit) .toast { bottom: calc(244px + var(--safe-b)); } /* keep
 .spr-club.thin .spr-oval, .spr-oval.thin { stroke-dasharray: 5 3.5; }
 .spr-mid { fill: var(--spr-oval); }
 .spr-ov { transform-box: fill-box; transform-origin: center; }
+.spr-wait :is(.spr-ov, .spr-mid, .spr-tag) { opacity: 0; }
 .spr-club, .spr-tag, .spr-pt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .spr-club:active .spr-oval { fill: color-mix(in srgb, var(--spr-oval) 42%, transparent); }
 .spr-lead { fill: none; stroke: rgba(255, 255, 255, .5); stroke-width: 1; }

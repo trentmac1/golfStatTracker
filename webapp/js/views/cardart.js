@@ -245,12 +245,17 @@ export function routingSvg(rt) {
 // ---------- the stage ----------
 // The day's drawing is the same every time (the weather is classes), so it's drawn once.
 let dayMemo = null;
+// The round's day: the season it was played, in its weather (also behind the
+// round's finish, views/finishart.js).
+export function daySceneHtml(season, round) {
+  const s = SEASONS.includes(season) ? season : 'summer';
+  dayMemo ??= roundsSceneHtml(weatherLayers());
+  return `<div class="scn rscn cscn rs-closed ${weatherClasses(round).join(' ')}" data-scene="day" data-season="${s}"><div class="scn-art">${dayMemo}</div></div>`;
+}
 // data: { season, round, course, r } (r: deriveRound).
 export function cardStageHtml({ season = 'summer', round = null, course = null, r = null } = {}) {
-  const s = SEASONS.includes(season) ? season : 'summer';
   const rt = course && r ? routing(course, r, { current: round?.status !== 'done' ? round?.currentHole ?? null : null }) : loopRouting([]);
-  dayMemo ??= roundsSceneHtml(weatherLayers());
-  return `<div class="scn rscn cscn rs-closed ${weatherClasses(round).join(' ')}" data-scene="day" data-season="${s}"><div class="scn-art">${dayMemo}</div></div>
+  return `${daySceneHtml(season, round)}
     <div class="scn cmap ${rt.kind}" data-scene="course"><div class="scn-art">
       <div class="ly mv cm-topo">${topoSvg()}</div>
       <div class="ly mv cm-map">${routingSvg(rt)}</div>

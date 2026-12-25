@@ -95,7 +95,8 @@ export function rng(seed) {
 }
 
 // A hand-drawn ring round (x, y): a little more than one turn, wobbling.
-function penCircle(x, y, r, seed) {
+// (Also the round's finish card, views/finishart.js.)
+export function penCircle(x, y, r, seed) {
   const R = rng(seed), pts = [], a0 = -1.2 + R() * 0.5, turns = 1.12;
   for (let i = 0; i <= 28; i++) {
     const t = i / 28, a = a0 + t * Math.PI * 2 * turns;
@@ -105,7 +106,7 @@ function penCircle(x, y, r, seed) {
   return smoothPath(pts);
 }
 // A hand-drawn box round (x, y), its last side running on past the corner.
-function penBox(x, y, h, seed) {
+export function penBox(x, y, h, seed) {
   const R = rng(seed), j = () => (R() - 0.5) * 2.4;
   const l = x - h, r = x + h, t = y - h, b = y + h;
   return `M${f1(l + 4 + j())} ${f1(t + j())}L${f1(r + j())} ${f1(t + 1 + j())}L${f1(r + 1 + j())} ${f1(b + j())}L${f1(l + j())} ${f1(b - 1 + j())}L${f1(l - 1 + j())} ${f1(t - 3 + j())}`;
@@ -488,17 +489,22 @@ function clubsScene(clubs) {
 }
 
 // ---------- the stage ----------
+// One scene's drawing. The round's finish (0.29.0) stands one behind its
+// "What to practise", the one for the part of the game it picks.
+export function sceneArt(id, data = {}) {
+  switch (id) {
+    case 'scoring': return scoringScene(data.card);
+    case 'tee': return teeScene(data.drive);
+    case 'approach': return approachScene();
+    case 'short': return shortScene();
+    case 'putting': return puttScene();
+    case 'clubs': return clubsScene(data.clubs);
+    default: return '';
+  }
+}
 // data: { card: { course, date, holes: [[n, par, score, putts]] }, drive, clubs: [[name, metres]] }
 export function stageHtml(data = {}) {
-  const scenes = {
-    scoring: scoringScene(data.card),
-    tee: teeScene(data.drive),
-    approach: approachScene(),
-    short: shortScene(),
-    putting: puttScene(),
-    clubs: clubsScene(data.clubs),
-  };
-  return `${SCENE_IDS.map((id) => `<div class="scn scn-${id}" data-scene="${id}"><div class="scn-art">${scenes[id]}</div></div>`).join('')}
+  return `${SCENE_IDS.map((id) => `<div class="scn scn-${id}" data-scene="${id}"><div class="scn-art">${sceneArt(id, data)}</div></div>`).join('')}
     <div class="stage-grain"></div>`;
 }
 

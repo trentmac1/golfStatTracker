@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deriveRound } from '../js/stats.js';
 import { personalBests, verdict, nth, placeName, parRun, MILESTONES, MAX_BESTS } from '../js/bests.js';
-import { practicePlan, roundParts, DRILLS, PARTS } from '../js/practice.js';
+import { practicePlan, roundParts, sumParts, DRILLS, PARTS, MIN_USUAL } from '../js/practice.js';
 import { packSignature, validSignature, simplify, fitBox, strokePath, replayPlan, strokeAt, sigBounds } from '../js/signature.js';
 import { C, cardLayout, cardHtml, stampSvg, stampHtml, fitArc, medalHtml, MEDAL_ICONS, finishStageHtml, FINISH_SCENES, PRACTICE_SCENE, sigPaths, seedOf, toParWord } from '../js/views/finishart.js';
 import { T0, buildTimeline, pencilAt, scribble } from '../js/finishfx.js';
@@ -151,6 +151,18 @@ test('practice: putts from 2 to 4 m that cost you lead, with their drill, agains
   assert.match(plan.focus.basis, /From 5 putts today and \d+ in your last 10 rounds\./);
   assert.deepEqual(plan.bars.map((b) => b.k), ['tee', 'approach', 'around', 'putting']);
   assert.ok(plan.bars.find((b) => b.k === 'putting').v < 0);
+  // A bar is the sum of its parts, each against what that part usually does
+  // (not the whole part of the game's rate, which a different mix of putt
+  // lengths than usual would skew).
+  const now = roundParts(today), usual = sumParts(hist.map(roundParts));
+  const inPutting = PARTS.filter((p) => p.cat === 'putting' && now.parts[p.k].n);
+  assert.deepEqual(inPutting.map((p) => p.k), ['p2', 'p4']);
+  const sum = inPutting.reduce((t, p) => {
+    const b = usual.parts[p.k];
+    assert.ok(b.n >= MIN_USUAL.part);
+    return t + now.parts[p.k].sg - now.parts[p.k].n * (b.sg / b.n);
+  }, 0);
+  assert.ok(Math.abs(plan.bars.find((b) => b.k === 'putting').v - sum) < 1e-9);
   // Every part has a drill, and every part's scene is one the Stats page has.
   for (const p of PARTS) { assert.ok(DRILLS[p.k]?.name && DRILLS[p.k]?.text); assert.ok(PRACTICE_SCENE[p.k]); }
 });

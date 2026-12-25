@@ -150,7 +150,25 @@ export function practicePlan(item, others = []) {
     if (base.n < min) return null;
     return cur.sg - (base.sg / base.n) * cur.n;
   };
-  const bars = CATS.map(([k, label]) => ({ k, label, v: delta(now.cats[k], usual.cats[k], MIN_USUAL.cat), n: now.cats[k].n }));
+  // A part of the game against your usual: each of its parts held to what
+  // that part usually does (the whole part of the game's rate where a part
+  // has too few shots to know), so a bar is the sum of its parts, and a day
+  // of long putts isn't held to what your short ones usually do.
+  const catDelta = (k) => {
+    const cur = now.cats[k], base = usual.cats[k];
+    if (!cur.n) return null;
+    if (mode === 'tour') return cur.sg;
+    if (base.n < MIN_USUAL.cat) return null;
+    const rate = base.sg / base.n;
+    let exp = 0;
+    for (const p of PARTS) {
+      if (p.cat !== k) continue;
+      const c = now.parts[p.k], b = usual.parts[p.k];
+      if (c.n) exp += c.n * (b.n >= MIN_USUAL.part ? b.sg / b.n : rate);
+    }
+    return cur.sg - exp;
+  };
+  const bars = CATS.map(([k, label]) => ({ k, label, v: catDelta(k), n: now.cats[k].n }));
   const parts = PARTS.map((p) => ({ ...p, v: delta(now.parts[p.k], usual.parts[p.k], MIN_USUAL.part), c: now.parts[p.k] }))
     .filter((p) => p.v != null && p.c.n >= (mode === 'tour' ? 1 : 2));
   const worst = parts.reduce((b, p) => (b == null || p.v < b.v ? p : b), null);

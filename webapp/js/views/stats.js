@@ -11,6 +11,8 @@ import { METRICS, APPROACH, seriesFor, trendNote, approachSplit, clubMetric, clu
 import { mountStatsFx } from '../statsfx.js';
 import { reducedMotion } from '../motion.js';
 import { stageHtml, SCENES } from './statsart.js';
+import { spreadPoints, clubSpread, bagSpread, straightest } from '../spread.js';
+import { rangeSvg, clubPlot, sideways } from './spreadart.js';
 
 // Approach misses, drawn as one green seen from where each shot was hit:
 // long is up the page, left is left. Every hole's green is scaled to the drawn
@@ -82,7 +84,7 @@ const GROUPS = [
   ['approach', 'Approach', 'Greens hit and where the misses finish'],
   ['short', 'Short game', 'Getting up and down'],
   ['putting', 'Putting', 'Putts, pace and what\'s left'],
-  ['clubs', 'Clubs', 'How far each club goes'],
+  ['clubs', 'Clubs', 'How far and how straight each club goes'],
 ];
 // A category's opening: its number, its name (letters that rise in one by
 // one; screen readers get the plain name) and a short line.
@@ -403,6 +405,9 @@ export async function statsView(root) {
 
       <section class="grp" data-grp="clubs">
       ${groupHead('clubs')}
+      ${titled('h3', 'Shot spread', 'stats-spread', SPREAD_INFO)}
+      ${spreadCard(bagSpread(spreadPoints(items), bag))}
+
       ${titled('h3', 'Clubs to work on', 'stats-workon', `Ranked by strokes lost per shot against the same tour baseline, for clubs with 3 or more shots.${sg.shots.length ? ` Your average across all clubs is ${Math.abs(avgPerShot).toFixed(2)} lost per shot.` : ''}`)}
       ${workOn.length ? `
       <ol class="work-list">${workOn.map((c) => `<li><b>${esc(c.club)}</b><span>${why(c)}</span><small>${c.count} shots</small></li>`).join('')}</ol>
@@ -442,7 +447,10 @@ export async function statsView(root) {
     sheet('<div class="trend-body"></div>', (d) => {
       d.classList.add('fx-sheet');
       body(d);
+      landSpread(d);
       d.addEventListener('click', async (e) => {
+        const dot = e.target.closest('.spr-pt');
+        if (dot) { pickShot(d, dot); return; }
         const t = e.target.closest('[data-nodist]');
         if (t) { await toggleNoDist(t.dataset.nodist); draw(); body(d); return; }
         const b = e.target.closest('[data-range]');
@@ -451,6 +459,7 @@ export async function statsView(root) {
         await db.setSetting('statsRange', range);
         draw();
         body(d);
+        landSpread(d);
       });
     });
   }
@@ -496,6 +505,98 @@ function clubRow(c) {
     </span>
     <span class="cr-labels"><small>lowest</small><small>${m(c.q1)}–${m(c.q3)} m</small><small>highest</small></span>
   </button></li>`;
+}
+
+// ---------- shot spread (0.33.0) ----------
+const SPREAD_INFO = 'Where each club\'s full shots finish, seen from above with you on the tee. Each oval sits at the club\'s usual distance and holds 4 in 5 of its shots: as wide as they spread left to right and as deep as they spread long to short, drawn to scale. It leans when the misses do (slices that also come up short, say). Dashed: fewer than 10 shots so far.'
+  + '<br><br>Left and right are from the line each shot was hit along: the aim circle if it was up, a target you tapped, the flag for a shot at the green (where you put the pin or pressed the tracker, else the middle of the green), otherwise down the middle of the hole. Long and short are from where it was meant to finish when the club could get there, otherwise from how far the club usually goes.'
+  + '<br><br>Counted: the shots that count for club distances, hit from 40 m or more out (chips and putts have their own stats). Wild ones, well away from the rest (a shank or a top), show in the club\'s own sheet but are left out of its oval. A club needs 5 shots for an oval. Tap an oval, or a club under Club distances, for its shots.';
+const SHEET_SPREAD_INFO = 'Each dot is a shot, drawn from the spot it was meant to finish (the cross): the aim circle\'s spot, a target you tapped, the flag, or with nothing to aim at, the club\'s usual distance down the middle of the hole. Long is up the page, right is right. The rings are every few metres round the cross.'
+  + '<br><br>The oval holds 4 in 5 of the club\'s shots; wild ones (faded) are left out of it. Wide and deep are its size, and on average is where its middle is. Short of the target counts the shots that had a spot to finish at (the aim circle\'s for this club, a target you tapped, or the flag) and could reach it.';
+const OVAL_MIN_RANK = 8; // shots a club needs before it's called the straightest or widest
+
+// The straightest and widest clubs for their length, from three or more
+// clubs with 8 shots or more; null otherwise.
+function rankClubs(clubs) {
+  const ok = clubs.filter((c) => c.oval && c.n >= OVAL_MIN_RANK);
+  return ok.length >= 3 ? straightest(ok) : null;
+}
+
+// Stats › Clubs: every club's oval on a range seen from above.
+function spreadCard(clubs) {
+  const drawn = clubs.filter((c) => c.oval);
+  const few = clubs.filter((c) => !c.oval);
+  const fewList = few.map((c) => `${esc(c.club)} (${c.n})`).join(', ');
+  if (!drawn.length) {
+    return `<p class="empty">${clubs.length ? `A club needs 5 full shots for its spread. So far: ${fewList}.` : 'Shot spread needs full shots with their club set, and where each finished: the next shot, or the ball marked on the green. Tap a shot on the hole screen to set its club.'}</p>`;
+  }
+  const rank = rankClubs(drawn);
+  const thin = drawn.some((c) => c.n < 10);
+  const wide = (c) => `${m(2 * c.oval.halfW)} m wide at ${m(c.usual)} m`;
+  // Everything about it stays on the glass: words straight on the scene
+  // would have the bag's shafts running through them.
+  return `<figure class="spr-card"><div class="spr-panel">${rangeSvg(drawn)}</div>
+      <figcaption class="spr-cap">Each oval holds 4 in 5 of the club's full shots, to scale${thin ? '; dashed under 10 shots' : ''}. Tap one for its shots.${
+  rank ? `<span class="spr-best">Straightest for its length: <b>${esc(rank.straight.club)}</b>, ${wide(rank.straight)}. Widest: <b>${esc(rank.wide.club)}</b>, ${wide(rank.wide)}.</span>` : ''}${
+  few.length ? `<span class="spr-few">Not drawn yet (a club needs 5 full shots): ${fewList}.</span>` : ''}</figcaption></figure>`;
+}
+
+// A club's sheet: its shots round the spot each was meant to finish, the
+// oval's size, and which way it leans. mine: the club's spread points; all:
+// every club's (for straightest and widest).
+function spreadBlock(club, mine, all) {
+  if (!mine.length) return '<p class="empty">No full shots with this club in these rounds: hit from 40 m or more out, with where each finished (the next shot, or the ball marked on the green).</p>';
+  const sp = clubSpread(mine);
+  const o = sp.oval;
+  const chips = [];
+  if (o) {
+    chips.push(`<span><b>${m(2 * o.halfW)} m</b><small>wide</small></span>`, `<span><b>${m(2 * o.halfH)} m</b><small>deep</small></span>`,
+      Math.abs(o.cx) < 0.5 ? '<span><b>On line</b><small>on average</small></span>' : `<span><b>${m(Math.abs(o.cx))} m</b><small>${o.cx > 0 ? 'right' : 'left'} on average</small></span>`);
+  }
+  if (sp.aimed >= 3) {
+    const short = sp.aimedShort >= sp.aimedLong;
+    chips.push(`<span><b>${short ? sp.aimedShort : sp.aimedLong} of ${sp.aimed}</b><small>${short ? 'short of' : 'past'} the target</small></span>`);
+  }
+  const say = [];
+  const rank = o && sp.n >= OVAL_MIN_RANK ? rankClubs(bagSpread(all)) : null;
+  if (rank?.straight.club === club) say.push('Your straightest club for its length.');
+  else if (rank?.wide.club === club) say.push('Your widest club for its length.');
+  if (o && sp.n >= OVAL_MIN_RANK && o.a / o.b >= 1.4 && Math.abs(o.angle) > 15 && Math.abs(o.angle) < 75) {
+    say.push(o.angle > 0 ? 'It leans: misses right go longer and misses left come up shorter.' : 'It leans: misses left go longer and misses right come up shorter.');
+  }
+  if (!o) say.push(`An oval needs 5 full shots (${sp.n} so far).`);
+  const key = [['safe', 'Fairway or green'], ['off', 'Missed it']];
+  if (mine.some((p) => p.landed === 'unknown')) key.push(['unknown', 'No map to tell']);
+  if (sp.wildN) key.push(['wild', 'Wild, left out']);
+  if (o) key.push(['oval', '4 in 5 shots']);
+  return `<div class="spr-panel">${clubPlot(mine, sp)}
+      <p class="spr-pick" aria-live="polite">Tap a dot for the shot.</p>
+      <p class="spr-key">${key.map(([k, t]) => `<span><i class="spr-k ${k}"></i>${t}</span>`).join('')}</p></div>
+    ${chips.length ? `<div class="spr-stats">${chips.join('')}</div>` : ''}
+    ${say.length ? `<p class="spr-say">${say.join(' ')}</p>` : ''}`;
+}
+
+// A tapped dot: ringed, brought to the top, and what it was said under the
+// drawing. Tapped again, it lets go.
+function pickShot(d, dot) {
+  const was = dot.classList.contains('on');
+  d.querySelectorAll('.spr-pt.on').forEach((n) => n.classList.remove('on'));
+  const cap = d.querySelector('.spr-pick');
+  if (was) { if (cap) cap.textContent = 'Tap a dot for the shot.'; return; }
+  dot.classList.add('on');
+  dot.parentNode.appendChild(dot);
+  if (cap) cap.textContent = dot.dataset.cap;
+}
+
+// The sheet's spread as it opens or its rounds change: the oval grows and
+// the shots land, oldest first.
+function landSpread(d) {
+  if (reducedMotion() || !Element.prototype.animate) return;
+  const OUT = 'cubic-bezier(.16, 1, .3, 1)';
+  d.querySelectorAll('.spr-plot .spr-ov').forEach((n) => n.animate([{ opacity: 0, transform: 'scale(.35)' }, { opacity: 1, transform: 'none' }], { duration: 900, delay: 180, easing: OUT, fill: 'backwards' }));
+  const dots = [...d.querySelectorAll('.spr-plot .spr-pt:not(.wild) .spr-dot'), ...d.querySelectorAll('.spr-plot .spr-pt.wild .spr-dot')];
+  const step = Math.min(24, 700 / Math.max(1, dots.length));
+  dots.forEach((n, j) => n.animate([{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 520, delay: 300 + j * step, easing: 'cubic-bezier(.3, 1.5, .5, 1)', fill: 'backwards' }));
 }
 
 const rangeSeg = (range) => `<div class="seg small" role="group" aria-label="Rounds included">
@@ -557,9 +658,12 @@ export function approachBody(items, range) {
 // with a switch to leave it out of club distances.
 export function clubBody(club, items, range) {
   const metric = clubMetric(club);
-  const head = sheetHead(club, metric.sub, range);
+  const head = sheetHead(club, null, range);
   const shots = clubShots(items, club);
   if (!shots.length) return `${head}<p class="empty">${esc(metric.empty)}</p>`;
+  const all = spreadPoints(items);
+  const mine = all.filter((p) => p.club === club);
+  const lateral = new Map(mine.map((p) => [p.shot.id, p.x]));
   const counted = shots.filter((c) => countsForDistance(c.shot)).map((c) => clubDist(c.shot)).sort((a, b) => a - b);
   const q = (p) => quantile(counted, p); // same as the Club distances list
   const summary = counted.length
@@ -572,11 +676,17 @@ export function clubBody(club, items, range) {
     // Uphill or downhill by 1 m or more: what it counts as on the flat.
     const slope = shot.rise != null && Math.abs(shot.rise) >= 1 && shot.flatDist != null
       ? ` · ${shot.rise > 0 ? '↑' : '↓'}${m(Math.abs(shot.rise))} m, ${m(shot.flatDist)} m on the flat` : '';
-    return `<li class="${out ? 'left-out' : ''}"><span><i class="d">${m(shot.dist)} m</i><small>${shortDate(x.round.date)} · hole ${holeLabel(shot.hole)} · shot ${shot.index + 1}${shot.result ? ` · ${esc(shot.result)}` : ''}${slope}</small></span>
+    // Left or right of its line, unless the result already says which way.
+    const side = lateral.has(shot.id) && !/left|right/i.test(shot.result ?? '') ? ` · ${sideways(lateral.get(shot.id))}` : '';
+    return `<li class="${out ? 'left-out' : ''}"><span><i class="d">${m(shot.dist)} m</i><small>${shortDate(x.round.date)} · hole ${holeLabel(shot.hole)} · shot ${shot.index + 1}${shot.result ? ` · ${esc(shot.result)}` : ''}${side}${slope}</small></span>
       ${fixed ? `<em class="pill fixed" title="${fixed} shots are always left out">${fixed}</em>`
         : `<button class="pill ${out ? 'off' : 'on'}" data-nodist="${esc(shot.id)}" aria-pressed="${out ? 'false' : 'true'}">${out ? 'Left out' : 'Counted'}</button>`}</li>`;
   }).join('');
-  return `${head}${summary}${chart}
+  return `${head}
+    ${titled('h3', 'Shot spread', 'trend-spread', SHEET_SPREAD_INFO, 'class="trend-h"')}
+    ${spreadBlock(club, mine, all)}
+    <h3 class="trend-h">Distance</h3><p class="sheet-sub">${esc(metric.sub)}</p>
+    ${summary}${chart}
     ${titled('h3', 'Shots', 'trend-counted', 'Tap <b>Counted</b> to leave a shot out of club distances and driving distance (a layup, punch-out or knock-down), and tap again to put it back.', 'class="trend-h"')}
     <ul class="trend-rounds club-shots">${rows}</ul>`;
 }

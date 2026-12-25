@@ -11,11 +11,11 @@ export * from './scrollfx.js';
 const REVEAL = [
   '.page-head > h1', '.page-head > .seg', '.page-head > .sub',
   '.grp-hero', '.hc-card', '.trend', '.tiles > .tile', '.score-mix', '.sg-chart',
-  '.putt-table', '.miss-grid', '.putt-sum > span', '.sl-wrap', '.work-list > li', '.club-key', '.club-list > li',
+  '.putt-table', '.miss-grid', '.putt-sum > span', '.sl-wrap', '.work-list > li', '.club-key', '.club-list > li', '.spr-card',
   '.stats-page h3', '.stats-page p.note', '.miss-note', '.stats-page p.empty',
 ].join(', ');
 // Glass that catches the light as it moves.
-const SHEEN = '.tile, .hc-card, .trend, .sg-chart, .miss-grid, .score-mix > span, .putt-sum > span, .work-list > li';
+const SHEEN = '.tile, .hc-card, .trend, .sg-chart, .miss-grid, .spr-card, .score-mix > span, .putt-sum > span, .work-list > li';
 // Numbers that count up when they arrive.
 const COUNT = '.tile > b, .hc-num > b, .score-mix b, .putt-sum b, .sg-val, .cr-avg > b, .sl-bar > i';
 
@@ -38,6 +38,19 @@ function inner(el, delay, { d0, grow, OUT }) {
     const step = Math.min(18, 700 / Math.max(1, dots.length));
     grow(dots, 'scale(0)', null, step, 600);
     grow(el.querySelectorAll('.mp-ring, .mp-fringe, .mp-green'), 'scale(.6)', null, 90, 900);
+  }
+  if (el.matches('.spr-card')) {
+    // Shot spread (0.33.0): the ovals open out from the tee, the shortest
+    // club first, each club's name arriving as its oval settles.
+    const ovals = [...el.querySelectorAll('.spr-ovals > [data-club]')].reverse();
+    const tags = new Map([...el.querySelectorAll('.spr-tags > [data-club]')].map((t) => [t.dataset.club, t]));
+    const step = Math.min(80, 900 / Math.max(1, ovals.length));
+    ovals.forEach((g, j) => {
+      const t0 = d0 + 120 + j * step;
+      g.querySelector('.spr-ov')?.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'none' }], { duration: 900, delay: t0, easing: OUT, fill: 'backwards' });
+      g.querySelector('.spr-mid')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: t0 + 300, easing: OUT, fill: 'backwards' });
+      tags.get(g.dataset.club)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: t0 + 380, easing: OUT, fill: 'backwards' });
+    });
   }
   if (el.matches('.putt-table')) {
     [...el.querySelectorAll('tbody tr, tfoot tr')].forEach((tr, j) => tr.animate(

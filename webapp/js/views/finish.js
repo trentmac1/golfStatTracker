@@ -15,7 +15,7 @@ import { personalBests, verdict as roundVerdict } from '../bests.js';
 import { practicePlan } from '../practice.js';
 import { SIG_KEY, PAD, validSignature, packSignature, signaturePad } from '../signature.js';
 import { takeFresh } from '../roundend.js';
-import { letters, chev } from './pagebits.js';
+import { letters, chev, ICON } from './pagebits.js';
 import { bloom } from './roundsart.js';
 import { C, cardLayout, cardHtml, stampHtml, pencilHtml, medalHtml, sigPaths, seedOf, finishStageHtml, FINISH_SCENES, MEDAL_ICONS, PRACTICE_SCENE } from './finishart.js';
 import { mountCeremony, mountFinishFx, finishOpening, riseVerdict } from '../finishfx.js';
@@ -156,6 +156,7 @@ export async function finishView(root, { roundId }) {
   const pr = practice ? practiceHtml(plan) : null;
   const actions = `<div class="btn-col fin-actions">
       <a class="btn primary" href="#/rounds">Done</a>
+      <button class="btn ghost fin-shr" type="button" data-a="share">${ICON.up}Share a picture</button>
       <a class="btn ghost" href="#/round/${esc(roundId)}/card">See the scorecard</a>
       <button class="btn ghost" type="button" data-a="sign">${sig ? 'Sign again' : 'Sign your card'}</button>
     </div>`;
@@ -166,7 +167,7 @@ export async function finishView(root, { roundId }) {
         <header class="fin-head">
           <div class="fin-top">
             <a class="pr-back fin-back" href="#/round/${esc(roundId)}/card">${chev}Scorecard</a>
-            <a class="fin-done" href="#/rounds">Done</a>
+            <span class="fin-tr"><button class="fin-share" type="button" data-a="share" aria-label="Share a picture of this round">${ICON.up}</button><a class="fin-done" href="#/rounds">Done</a></span>
           </div>
           <p class="fin-kicker"><i class="sdot s-${season}" aria-hidden="true"></i><span>${esc(course.name)}</span><span class="fin-when"> · ${esc(day)}</span></p>
           <h1 class="fin-title">${letters('Round complete')}</h1>
@@ -236,6 +237,8 @@ export async function finishView(root, { roundId }) {
 
   const onClick = (e) => {
     if (e.target.closest('[data-a="sign"]')) { e.preventDefault(); sign(); return; }
+    // The round as a picture for Messages or Instagram (views/sharesheet.js).
+    if (e.target.closest('[data-a="share"]')) { e.preventDefault(); import('./sharesheet.js').then((m) => m.openShareSheet(roundId)); return; }
     // A tap on the card: skip to the end while it plays; sign it while the
     // pencil waits; play it all again once it's over.
     if (e.target.closest('.fin-stage')) {

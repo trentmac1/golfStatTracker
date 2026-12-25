@@ -179,21 +179,22 @@ function heading(D, P, x, y, w, { size = 34, sub = 30, align = 'start' } = {}) {
 }
 
 // The score, big, with the score to par in a pill beside it and the holes
-// under that. Returns the SVG and the block's width.
-function scoreBlock(D, P, x, base, size, { id }) {
-  if (!D.played) return { svg: T('–', x, base, size, P.ink), w: measure('–', { size }) };
-  const s = String(D.score);
-  const w = measure(s, { size, spacing: -size * 0.01 });
-  const big = T(s, x, base, size, P.ink, { spacing: -size * 0.01, extra: 'data-sx="score"' });
+// under that. Returns { num (the score: the share sheet counts it up), pill
+// (the score to par: it pops in when the count ends), holes, w, pillRight }.
+function scoreBlock(D, P, x, base, size) {
+  if (!D.played) return { num: T('–', x, base, size, P.ink), pill: '', holes: '', w: measure('–', { size }), pillRight: null };
+  const s = String(D.score), sp = -size * 0.01;
+  const w = measure(s, { size, spacing: sp });
+  const num = T(s, x, base, size, P.ink, { spacing: sp, extra: `data-sx="count" data-v="${D.score}" data-size="${size}" data-spacing="${f2(sp)}" data-x="${f1(x)}" data-y="${f1(base)}"` });
   const tp = toParText(D.toPar);
   const ps = size * 0.24;
   const pw = measure(tp, { size: ps }) + ps * 0.9, ph = ps * 1.28;
   const px = x + w + size * 0.08, py = base - capHeight(size) + size * 0.02;
-  const pill = `<g data-sx="topar"><rect x="${f1(px)}" y="${f1(py)}" width="${f1(pw)}" height="${f1(ph)}" rx="${f1(ph / 2)}" fill="${P.accent}"/>
+  const pill = `<g data-sx="topar" data-cx="${f1(px + pw / 2)}" data-cy="${f1(py + ph / 2)}"><rect x="${f1(px)}" y="${f1(py)}" width="${f1(pw)}" height="${f1(ph)}" rx="${f1(ph / 2)}" fill="${P.accent}"/>
     ${T(tp, px + pw / 2, py + ph / 2 + capHeight(ps) / 2, ps, P.onAccent, { anchor: 'middle' })}</g>`;
   const hs = size * 0.11;
   const holes = T(holesText(D).toUpperCase(), px + 2, py + ph + hs * 1.75, hs, P.soft, { weight: 600, spacing: hs * 0.18 });
-  return { svg: `${big}${pill}${holes}`, w: Math.max(w + size * 0.08 + pw, w), pillRight: px + pw };
+  return { num, pill, holes, w: Math.max(w + size * 0.08 + pw, w), pillRight: px + pw };
 }
 
 // The round's personal best, if any, as a gold (or silver) ribbon.
@@ -204,11 +205,13 @@ function bestRibbon(D, P, x, y, maxW, { size = 28, id, align = 'start' } = {}) {
   const x0 = align === 'middle' ? x - w / 2 : x;
   const g = D.best.gold ? ['#fff3c4', '#f2cf63', '#c9921f', '#8a5a07'] : ['#ffffff', '#e4e9ef', '#aeb8c4', '#6f7b89'];
   const ink = D.best.gold ? '#4a2f00' : '#2c3540';
-  return `<g data-sx="best"><defs>${linear(`${id}-rib`, [0, 0, 0, 1], [[0, g[0]], [0.42, g[1]], [1, g[2]]])}</defs>
+  return `<g data-sx="best" data-cx="${f1(x0 + w / 2)}" data-cy="${f1(y + h / 2)}" data-w="${f1(w)}"><defs>${linear(`${id}-rib`, [0, 0, 0, 1], [[0, g[0]], [0.42, g[1]], [1, g[2]]])}</defs>
     <rect x="${f1(x0)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(h / 2)}" fill="url(#${id}-rib)"/>
     <rect x="${f1(x0 + 1.5)}" y="${f1(y + 1.5)}" width="${f1(w - 3)}" height="${f1(h - 3)}" rx="${f1(h / 2 - 1.5)}" fill="none" stroke="${g[3]}" stroke-opacity=".35" stroke-width="2"/>
     <path d="${star(x0 + size * 0.95, y + h / 2, size * 0.42)}" fill="${ink}"/>
-    ${T(label, x0 + size * 1.55, y + h / 2 + capHeight(size) / 2, size, ink, { spacing: size * 0.12 })}</g>`;
+    ${T(label, x0 + size * 1.55, y + h / 2 + capHeight(size) / 2, size, ink, { spacing: size * 0.12 })}
+    <clipPath id="${id}-ribc"><rect x="${f1(x0)}" y="${f1(y)}" width="${f1(w)}" height="${f1(h)}" rx="${f1(h / 2)}"/></clipPath>
+    <g clip-path="url(#${id}-ribc)"><rect data-sx="glint" x="${f1(x0)}" y="${f1(y - h)}" width="${f1(h * 0.9)}" height="${f1(h * 3)}" fill="#fff" opacity="0" transform="rotate(20 ${f1(x0 + h * 0.45)} ${f1(y + h / 2)})"/></g></g>`;
 }
 
 // The stats: value over label, in columns from x across w.
@@ -488,38 +491,39 @@ function scoreStrip(D, P, x, y, w) {
   const holes = D.r.holes;
   const rows = [];
   for (let i = 0; i < holes.length; i += 9) rows.push(holes.slice(i, i + 9));
-  if (!rows.length) return '';
+  if (!rows.length) return { base: '', cells: '' };
   const h = stripHeight(holes.length);
   const lab = 70, tot = 88, ix = x + STRIP.pad, iw = w - STRIP.pad * 2, cell = (iw - lab - tot) / 9;
   const ps = 21, ss = 44;
-  const out = [panel(x, y, w, h, P, 30)];
+  const base = [panel(x, y, w, h, P, 30)];
+  const cells = [];
   rows.forEach((hs, k) => {
     const ry = y + STRIP.pad + k * (STRIP.rowH + STRIP.gap);
     const name = rows.length === 1 ? 'TOTAL' : k === 0 ? 'OUT' : k === 1 ? 'IN' : `+${9 * k}`;
-    out.push(T('HOLE', ix, ry + 22, 16, P.faint, { weight: 600, spacing: 2.2 }));
-    out.push(T('PAR', ix, ry + 48, 16, P.faint, { weight: 600, spacing: 2.2 }));
+    base.push(T('HOLE', ix, ry + 22, 16, P.faint, { weight: 600, spacing: 2.2 }));
+    base.push(T('PAR', ix, ry + 48, 16, P.faint, { weight: 600, spacing: 2.2 }));
+    const sy = ry + 92;
     hs.forEach((hh, j) => {
-      const cx = ix + lab + cell * (j + 0.5);
-      out.push(T(holeLabel(hh.hole), cx, ry + 23, 21, P.soft, { anchor: 'middle' }));
-      out.push(T(String(hh.par), cx, ry + 49, ps, P.faint, { weight: 600, anchor: 'middle' }));
-      const sy = ry + 92;
+      const cx = ix + lab + cell * (j + 0.5), i = j + k * 9;
+      base.push(T(holeLabel(hh.hole), cx, ry + 23, 21, P.soft, { anchor: 'middle' }));
+      base.push(T(String(hh.par), cx, ry + 49, ps, P.faint, { weight: 600, anchor: 'middle' }));
       if (hh.complete) {
         const big = hh.score >= 10;
-        const kk = hand(j + k * 9, D.seed);
-        out.push(`<g data-sx="cell">${T(String(hh.score), cx + kk.dx * 0.8, sy + ss * 0.36 + kk.dy * 0.5, ss * (big ? 0.82 : 1), P.ink, { anchor: 'middle' })}
-          ${rings(cx, sy, hh.toPar, big, D.seed * 13 + (j + k * 9) * 7).map((dd) => `<path d="${dd}" transform="translate(${f1(cx)} ${f1(sy)}) scale(1.95) translate(${f1(-cx)} ${f1(-sy)})" fill="none" stroke="${hh.toPar < 0 ? P.under : P.over}" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}</g>`);
-      } else if (hh.started) out.push(T('·', cx, sy + ss * 0.36, ss, P.faint, { anchor: 'middle' }));
+        const kk = hand(i, D.seed);
+        cells.push(`<g data-sx="cell" data-i="${i}" data-score="${hh.score}" data-cx="${f1(cx)}" data-cy="${f1(sy)}">${T(String(hh.score), cx + kk.dx * 0.8, sy + ss * 0.36 + kk.dy * 0.5, ss * (big ? 0.82 : 1), P.ink, { anchor: 'middle' })}
+          ${rings(cx, sy, hh.toPar, big, D.seed * 13 + i * 7).map((dd) => `<path d="${dd}" transform="translate(${f1(cx)} ${f1(sy)}) scale(1.95) translate(${f1(-cx)} ${f1(-sy)})" fill="none" stroke="${hh.toPar < 0 ? P.under : P.over}" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" pathLength="1" data-sx="ring"/>`).join('')}</g>`);
+      } else if (hh.started) cells.push(`<g data-sx="cell" data-i="${i}" data-cx="${f1(cx)}" data-cy="${f1(sy)}">${T('·', cx, sy + ss * 0.36, ss, P.faint, { anchor: 'middle' })}</g>`);
     });
     const tx = ix + iw - tot / 2;
     const sc = hs.filter((hh) => hh.complete).reduce((a, hh) => a + hh.score, 0);
     const par = hs.reduce((a, hh) => a + hh.par, 0);
-    out.push(T(name, tx, ry + 23, 17, P.accent, { spacing: 2, anchor: 'middle' }));
-    out.push(T(String(par), tx, ry + 49, ps, P.faint, { weight: 600, anchor: 'middle' }));
-    if (hs.some((hh) => hh.complete)) out.push(T(String(sc), tx, ry + 92 + ss * 0.36, ss, P.ink, { anchor: 'middle' }));
-    out.push(`<path d="M${f1(ix + lab - 10)} ${f1(ry + 62)}H${f1(ix + iw)}" stroke="${P.rule}" stroke-width="1.5"/>`);
-    out.push(`<path d="M${f1(ix + iw - tot)} ${f1(ry + 4)}V${f1(ry + STRIP.rowH - 4)}" stroke="${P.rule}" stroke-width="1.5"/>`);
+    base.push(T(name, tx, ry + 23, 17, P.accent, { spacing: 2, anchor: 'middle' }));
+    base.push(T(String(par), tx, ry + 49, ps, P.faint, { weight: 600, anchor: 'middle' }));
+    if (hs.some((hh) => hh.complete)) cells.push(`<g data-sx="tot" data-k="${k}" data-last="${k * 9 + hs.length - 1}" data-cx="${f1(tx)}" data-cy="${f1(sy)}">${T(String(sc), tx, sy + ss * 0.36, ss, P.ink, { anchor: 'middle' })}</g>`);
+    base.push(`<path d="M${f1(ix + lab - 10)} ${f1(ry + 62)}H${f1(ix + iw)}" stroke="${P.rule}" stroke-width="1.5"/>`);
+    base.push(`<path d="M${f1(ix + iw - tot)} ${f1(ry + 4)}V${f1(ry + STRIP.rowH - 4)}" stroke="${P.rule}" stroke-width="1.5"/>`);
   });
-  return `<g data-sx="strip">${out.join('')}</g>`;
+  return { base: `<g data-sx="strip">${base.join('')}</g>`, cells: `<g data-sx="cells">${cells.join('')}</g>` };
 }
 
 // ---------- the paper card (Card) ----------
@@ -648,7 +652,7 @@ function stampFor(L, D, theme, id) {
   const ink = best ? Q.gold : Q.stamp;
   const k = (s.r * 2) / 100; // drawn in a 100 × 100 box, 2r across on the card
   const words = `${arcTextSvg(name, { r: 33.6, size: top.fs, spacing: top.ls, at: 'top' })}${arcTextSvg(foot, { r: 39.6 - bot.fs * 0.7, size: bot.fs, spacing: bot.ls, at: 'bottom' })}`;
-  return `<g transform="translate(${f1(s.x)} ${f1(s.y)}) scale(${f2(k)})"><g data-sx="stamp" data-turn="${f1(turn)}" transform="rotate(${f1(turn)})" opacity="${theme === 'dark' ? 0.86 : 0.92}">
+  return `<g transform="translate(${f1(s.x)} ${f1(s.y)}) scale(${f2(k)})"><circle r="46" fill="none" stroke="${ink}" stroke-width="2.4" opacity="0" data-sx="ripple"/><g data-sx="stamp" data-turn="${f1(turn)}" data-o="${theme === 'dark' ? 0.86 : 0.92}" transform="rotate(${f1(turn)})" opacity="${theme === 'dark' ? 0.86 : 0.92}">
     <defs>${linear(`${id}-stp`, [f1(gx * 50), f1(gy * 50), f1(-gx * 50), f1(-gy * 50)], [[0, '#fff'], [0.6, '#f2f2f2'], [1, '#b4b4b4']], true)}
       <mask id="${id}-stm" maskUnits="userSpaceOnUse" x="-50" y="-50" width="100" height="100"><rect x="-50" y="-50" width="100" height="100" fill="url(#${id}-stp)"/><g fill="#000">${specks}</g><g fill="none" stroke="#000">${scuffs}</g></mask></defs>
     <g mask="url(#${id}-stm)" fill="${ink}">
@@ -722,8 +726,11 @@ function teeSvg(id, r, theme) {
 }
 
 // ---------- the layouts ----------
-// Each returns { defs, under (what stays still), top (what the share sheet
-// brings in: the round on the course, the stamp and pencil on the card) }.
+// Each returns { defs (for what stays still), under (what stays still),
+// topDefs, top (what the share sheet brings in, in its final place: the
+// round across the course and the scores written on the strip, or the
+// stamp and the pencil on the card; and in both the score, which counts
+// up, its score to par and the ribbon) }.
 function courseLayout(D, P, F, id) {
   const { w: W, h: H } = F;
   const story = F.h > 1500;
@@ -743,17 +750,20 @@ function courseLayout(D, P, F, id) {
   const bd = backdrop(id, W, H, P, { glowAt: [0.5, (frame.y + frame.h / 2) / H], glowR: 0.7 });
   const map = courseSvg(D, P, frame, id, { scale: story ? 1.05 : 0.95 });
   const head = heading(D, P, x0, kickBase, inner, { size: kick, sub });
-  const sb = scoreBlock(D, P, x0 - 6, scoreBase, scoreSize, { id });
+  const sb = scoreBlock(D, P, x0 - 6, scoreBase, scoreSize);
   const statsX = Math.max(sb.pillRight ?? x0 + sb.w, x0 + 300) + (story ? 34 : 26);
   const statsW = W - x0 - statsX + 10;
   const ribbon = D.best ? bestRibbon(D, P, statsX + 4, capTop - 2, statsW, { size: story ? 23 : 20, id }) : '';
   const stats = statRow(D, P, statsX, scoreBase - (story ? 40 : 30), statsW, { size: story ? 56 : 46, label: story ? 21 : 18 });
+  const strip = scoreStrip(D, P, x0 - 18, stripTop, inner + 36);
   const credit = map.osm ? T('© OpenStreetMap contributors (ODbL)', story ? W - x0 : W - x0 + 12, story ? F.bottom + 56 : H - 16, story ? 19 : 16, P.faint, { weight: 600, spacing: 0.3, anchor: 'end' }) : '';
+  const hills = story ? [[0.1, 0.06, 1.1], [0.95, 0.36, 1], [0.04, 0.66, 0.9], [0.9, 0.97, 1.2]] : [[0.08, 0.08, 0.9], [0.96, 0.62, 1], [0.12, 0.98, 1]];
   return {
     defs: `${bd.defs}${map.defs}`,
-    under: `${bd.under}${contours(W, H, P, D.seed, story ? [[0.1, 0.06, 1.1], [0.95, 0.36, 1], [0.04, 0.66, 0.9], [0.9, 0.97, 1.2]] : [[0.08, 0.08, 0.9], [0.96, 0.62, 1], [0.12, 0.98, 1]])}${map.base}${bd.over}${head}${ribbon}${sb.svg}${stats}${scoreStrip(D, P, x0 - 18, stripTop, inner + 36)}
+    under: `${bd.under}${contours(W, H, P, D.seed, hills)}${map.base}${bd.over}${head}${sb.holes}${stats}${strip.base}
       ${footer(P, W, story ? F.bottom + 120 : H - 16, { align: story ? 'middle' : 'start', x: story ? W / 2 : x0 - 12, small: !story })}${credit}`,
-    top: map.top,
+    topDefs: '',
+    top: `${map.top}${strip.cells}${sb.num}${sb.pill}${ribbon}`,
   };
 }
 
@@ -769,7 +779,7 @@ function cardLayoutPic(D, P, F, id, theme) {
   const head = heading(D, P, x0, top + kick * 0.7, inner - br * 2 - 40, { size: kick, sub });
   const scoreSize = story ? 240 : 168;
   const scoreBase = top + kick * 0.7 + sub * 1.55 + (story ? 48 : 34) + capHeight(scoreSize);
-  const sb = scoreBlock(D, P, x0 - 6, scoreBase, scoreSize, { id });
+  const sb = scoreBlock(D, P, x0 - 6, scoreBase, scoreSize);
   const rx = Math.max(sb.pillRight ?? 0, x0 + sb.w) + 30;
   const ribbon = D.best ? bestRibbon(D, P, rx, scoreBase - (story ? 50 : 38), W - x0 - rx, { size: story ? 23 : 20, id }) : '';
   const tee = { x: ball.x - br * 1.05, y: ball.y + br * 0.95, a: 152 };
@@ -785,27 +795,33 @@ function cardLayoutPic(D, P, F, id, theme) {
   const tilt = -1.6;
   const tf = `translate(${f1(cx)} ${f1(cy)}) rotate(${tilt}) translate(${f1(-cwF / 2)} ${f1(-chF / 2)}) scale(${f2(cs * 1000) / 1000})`;
   const bd = backdrop(id, W, H, P, { glowAt: [0.5, cy / H], glowR: 0.78 });
-  const shadow = `<defs><filter id="${id}-sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="22"/></filter><filter id="${id}-sh2" x="-10%" y="-10%" width="120%" height="130%"><feGaussianBlur stdDeviation="5"/></filter><filter id="${id}-sh3" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="1.6"/></filter></defs>
-    <g transform="translate(${f1(cx)} ${f1(cy)}) rotate(${tilt})"><rect x="${f1(-cwF / 2 + 10)}" y="${f1(-chF / 2 + 34)}" width="${f1(cwF - 20)}" height="${f1(chF - 10)}" rx="26" fill="#000" opacity="${theme === 'dark' ? 0.75 : 0.5}" filter="url(#${id}-sh)"/>
+  const shadow = `<g transform="translate(${f1(cx)} ${f1(cy)}) rotate(${tilt})"><rect x="${f1(-cwF / 2 + 10)}" y="${f1(-chF / 2 + 34)}" width="${f1(cwF - 20)}" height="${f1(chF - 10)}" rx="26" fill="#000" opacity="${theme === 'dark' ? 0.75 : 0.5}" filter="url(#${id}-sh)"/>
     <rect x="${f1(-cwF / 2 + 3)}" y="${f1(-chF / 2 + 8)}" width="${f1(cwF - 6)}" height="${f1(chF - 2)}" rx="22" fill="#000" opacity="${theme === 'dark' ? 0.55 : 0.32}" filter="url(#${id}-sh2)"/></g>`;
   const stats = story ? statRow(D, P, x0, F.bottom - 52, inner, { size: 54, label: 21 }) : '';
   const pen = card.pen;
   return {
-    defs: bd.defs,
-    under: `${bd.under}${bd.over}${head}${sb.svg}${ribbon}${props}${shadow}<g transform="${tf}">${card.svg}</g>${stats}
+    defs: `${bd.defs}<filter id="${id}-sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="22"/></filter><filter id="${id}-sh2" x="-10%" y="-10%" width="120%" height="130%"><feGaussianBlur stdDeviation="5"/></filter>`,
+    under: `${bd.under}${bd.over}${head}${sb.holes}${props}${shadow}<g transform="${tf}">${card.svg}</g>${stats}
       ${footer(P, W, story ? F.bottom + 120 : H - 16, { align: story ? 'middle' : 'start', x: story ? W / 2 : x0 - 12, small: !story })}`,
-    top: `<g transform="${tf}">${card.stamp}<g transform="translate(${f1(pen.x)} ${f1(pen.y)}) rotate(${pen.a})"><g data-sx="pencil">${pencilSvg(`${id}-p`, theme, `${id}-sh3`)}</g></g></g>`,
+    topDefs: `<filter id="${id}-sh3" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="1.6"/></filter>`,
+    top: `<g transform="${tf}">${card.stamp}<g transform="translate(${f1(pen.x)} ${f1(pen.y)}) rotate(${pen.a})"><g data-sx="pencil">${pencilSvg(`${id}-p`, theme, `${id}-sh3`)}</g></g></g>${sb.num}${sb.pill}${ribbon}`,
   };
 }
 
 // The whole picture. opts: format ('story' | 'post'), look ('course' |
 // 'card'), theme ('light' | 'dark'), id (unique in the page: the share sheet
 // shows several at once). Returns { w, h, svg (the whole picture, for the
-// PNG), base (all but what moves in), overlay (what moves in, same size) }.
+// PNG), base (all but what moves in), overlay (what moves in, in its final
+// place, the same size) }.
 export function shareSvg(D, { format = 'story', look = 'course', theme = 'light', id = 'shr' } = {}) {
   const F = FORMATS[format] ?? FORMATS.story;
   const P = PALETTES[theme] ?? PALETTES.light;
   const lay = look === 'card' ? cardLayoutPic(D, P, F, id, P.id) : courseLayout(D, P, F, id);
-  const open = (body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${F.w}" height="${F.h}" viewBox="0 0 ${F.w} ${F.h}"><defs>${lay.defs}</defs>${body}</svg>`;
-  return { w: F.w, h: F.h, svg: open(`${lay.under}${lay.top}`), base: open(lay.under), overlay: open(lay.top) };
+  const open = (defs, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${F.w}" height="${F.h}" viewBox="0 0 ${F.w} ${F.h}">${defs ? `<defs>${defs}</defs>` : ''}${body}</svg>`;
+  return {
+    w: F.w, h: F.h,
+    svg: open(`${lay.defs}${lay.topDefs}`, `${lay.under}${lay.top}`),
+    base: open(lay.defs, lay.under),
+    overlay: open(lay.topDefs, lay.top),
+  };
 }

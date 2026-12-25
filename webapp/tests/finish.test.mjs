@@ -384,7 +384,10 @@ test('styles: the finish\'s classes are its own, not ones other pages style bare
   const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
   const start = css.indexOf('the round\'s finish: the card signed and stamped');
   assert.ok(start > 0);
-  const block = css.slice(start), before = css.slice(0, start);
+  // The finish's block runs to the next page's (the share sheet's, 0.30.0,
+  // which tests/sharepicture.test.mjs checks the same way).
+  const next = css.indexOf('---------- share a round as a picture', start);
+  const block = css.slice(start, next > start ? next : undefined), before = css.slice(0, start);
   assert.ok(block.length > 4000);
   const src = ['../js/views/finish.js', '../js/views/finishart.js'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   const used = new Set();

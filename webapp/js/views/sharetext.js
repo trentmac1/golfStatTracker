@@ -114,6 +114,14 @@ export function textSvg(text, { x = 0, y = 0, size = 100, weight = 700, spacing 
   return `<path${attrs ? ` ${attrs}` : ''} transform="translate(${f1(x0)} ${f1(y)}) scale(${f4(L.scale)})" d="${d}"/>`;
 }
 
+// A line's outline in font units from its start, as textSvg puts it in its
+// path's d: for a number that changes as it counts up (the share sheet sets
+// it on the same path, whose place and scale stay).
+export function textD(text, { weight = 700, size = 100, spacing = 0 } = {}) {
+  const L = layout(text, { weight, size, spacing });
+  return L.glyphs.map(({ g, x }) => moved(g.d, x, 0)).join('');
+}
+
 // Text round an arc, as on a rubber stamp: centred on the top of a circle
 // (reading clockwise, the letters standing outward) or on its foot (reading
 // left to right along the bottom, the letters standing inward). (cx, cy):

@@ -2,9 +2,10 @@
 // green in the theme's bar colour (theme-boot.js has set the theme before the
 // first paint), so opening the app never shows a blank page. Once the first
 // screen has drawn, the pin is pulled out of the cup and the launch screen
-// lifts away to show it. On an iPhone the Home Screen app's own launch image (launch/,
-// apple-touch-startup-image) is a picture of the same screen, so it hands
-// over without a jump; theme.js points those images at the theme in use.
+// lifts away to show it. On an iPhone the Home Screen app's own launch
+// picture (launch/, apple-touch-startup-image) is a picture of this screen,
+// so it hands over without a jump; theme.js points those pictures at the
+// theme in use.
 
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 

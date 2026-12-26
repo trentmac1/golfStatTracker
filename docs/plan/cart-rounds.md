@@ -29,9 +29,9 @@ What the 26 Dec round at Wantima taught: swings made sitting in a cart or gettin
 
 ## The double presses
 
-- Two registered on 26 Dec, on holes 4 (3:10 pm) and 13 (5:05 pm), and both became pins. Trent pressed on "a few holes"; the others left no record. The firmware counts a double press only when the two presses are within 0.7 s of each other with no other press within 2.5 s. Two presses further apart, or three or more, are taken as the button rubbing while walking and dropped; the Tracker screen counts them, the export doesn't.
+- Trent double pressed on holes 4 (3:10 pm) and 13 (5:05 pm) on 26 Dec, and both registered and became pins (he confirmed the same day: those were the only two). The firmware counts a double press only when the two presses are within 0.7 s of each other with no other press within 2.5 s. Two presses further apart, or three or more, are taken as the button rubbing while walking and dropped; the Tracker screen counts them, the export doesn't.
 - On both rounds, the last putt the tracker felt came 10–18 s before the press and the bend for the ball 4–8 s before it. The bend is no use on its own for finding hole-outs: it happens at every hole.
-- To ask Trent: which holes he pressed on, and whether the presses were quick. If they were slower than 0.7 s apart, the firmware could allow up to about 1 s (a pair with nothing else for 2.5 s either side isn't walking) and write a record for dropped presses, so the export shows them. Not done: it needs his answer and a reflash.
+- No press was lost, so the firmware's rule stays. If one ever goes missing, the firmware could allow up to about 1 s between the two (a pair with nothing else for 2.5 s either side isn't walking) and write a record for dropped presses, so the export shows them. That needs a reflash.
 
 ## Checked
 

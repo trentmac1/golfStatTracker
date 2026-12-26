@@ -482,6 +482,12 @@ test('the app: the hole rules are cached, and the screens use them', async () =>
   // Held after a hole chosen by hand, from the round's own log (0.34.0).
   assert.match(hole, /heldByHand\(round, play\.events\)/);
   assert.doesNotMatch(hole, /let hold\b/);
+  // Mark ball puts the shot on the hole on screen, and nothing moves it
+  // (Trent, 26 Dec): no asking the rules, no holeAuto, no moving on after.
+  const mark = hole.slice(hole.indexOf('async function markBall()'), hole.indexOf('function openShot('));
+  assert.match(mark, /hole: n, seq/);
+  assert.doesNotMatch(mark, /rules\(|holeAuto|maybeHole|moveOn\(/);
+  assert.equal(holeFixed({ id: 'm', source: 'manual', hole: 5, time: 0 }), true);
   // The start sheet's switch, and every round starts with its first hole logged.
   const home = read('../js/views/home.js');
   assert.match(home, /lay-next/);

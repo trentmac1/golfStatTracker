@@ -9,7 +9,8 @@
 - **Moving on by itself**: the hole screen moves to the next hole once the app is sure the last one is finished and you've moved on (putts felt or entered, or time on the green, then the next tee; or a tee shot on the next hole confirmed by what came after it). Walking past the next tee on the way to your ball, or parking the bag by it before putting, doesn't move it. A glass note says where it went, with **Back to 6**. On by default, with a switch on the start sheet (remembered). The last hole never moves on: *Finish round* stays yours.
 - **Any shot can be moved by hand**: the shot sheet gains a **Hole** row (the hole before, this one, the hole after). Arccos and Golf Pad both offer this, because no detection is perfect.
 - Finished rounds aren't changed by the update. A tracker round's scorecard gets **Check shots are on the right holes**, which runs the new rules over the round's shots and lists what it moved, with **Put them back**.
-- A shot marked with Mark ball when the rules can't tell counts on the likelier hole, and on the hole on screen when the two are close (a lead under 0.5), so a near tie doesn't take the shot off the screen you're looking at.
+- A shot marked with Mark ball when the rules can't tell counts on the likelier hole, and on the hole on screen when the two are close (a lead under 0.5), so a near tie doesn't take the shot off the screen you're looking at. *Replaced 26 Dec, below.*
+- **26 Dec 2026, Trent: "Make sure when marking a shot by hand it goes to the hole on the screen."** From 0.34.0, Mark ball always marks the shot on the hole on screen and the rules never move it, whatever the round looks like: no asking the rules, no shot on two holes, no moving on after it. A tee shot marked before the screen has moved on goes on the hole before; move to the next hole first, or use the shot's Hole row. Marks from 0.32.0–0.33.0 that the rules placed (`holeAuto`) stay theirs to move.
 
 ## How it decides (`js/holeplay.js`)
 
@@ -27,7 +28,7 @@ The round is a line of holes in the order they're played (`playOrder`, so a nine
 | The round finished | Finish round | play ended on the last hole |
 | Where the phone is now | GPS while the hole screen is open | on a tee (after about 10 s there), on a green, or along a hole |
 | Hole chosen by hand | moving forward on the hole screen and staying 45 s; or going back within 3 minutes of the app moving on by itself (*Back to 5*) and staying 45 s | where you thought you were |
-| Shots fixed by hand | Mark ball (when the app was sure), a hole chosen in the shot sheet, a ? accepted, a shot dragged or renumbered | that shot's hole |
+| Shots fixed by hand | Mark ball (always the hole on screen, from 0.34.0), a hole chosen in the shot sheet, a ? accepted, a shot dragged or renumbered | that shot's hole |
 
 Every possible way of playing the round in order (stay on a hole, or move on to the next; skipping one costs a lot) is scored, and the best is kept (dynamic programming over the timeline, with a hole and "teed off yet / putted yet" as the state). The scores, as log-odds (positive for, negative against):
 
@@ -59,7 +60,7 @@ Worked examples (tests in `tests/holeplay.test.mjs`):
 
 - **Moving on**: the header's number rolls over as for a tap on ›, and a glass note at the foot of the map (in reach of a thumb; the aim card steps aside) says *On to hole 6* with **Back to 5** for six seconds. It waits while a sheet is open, the map is being dragged or the tee and green are being marked, and leaves the screen alone while you look back over earlier holes (two or more behind the furthest you've opened). It checks every few seconds with the phone's GPS, and after each tracker sync. Moving to a hole by hand stops it from moving on again until there's something new (a shot, putts felt or entered, time on a green, or waiting on a tee). From 0.34.0 (26 Dec, after the screen went from 5 to 6 five times in half a minute at Wantima while Trent kept going back): never within a minute of the choice, time on the tee or green you were already on when you chose isn't new, and the choice is read from the round's hole log, so it holds when the app reopens (`heldByHand`, [cart-rounds.md](cart-rounds.md)).
 - **A shot that could be either hole**: on the hole it counts on, its number has a dashed ring and *or 6?*; on the other hole it's a dashed **?** on the map and a row *Could be this hole's tee shot · counted on hole 5*. Either opens **Which hole was this shot on?** with the two holes and what the app knows (*12:42 · 6 m from the 6th tee, 24 m from the 5th green*).
-- **Mark ball** asks the same rules first: sure it's another hole, it marks it there (and moves on when that's the next hole); unsure, it marks it on both, counted on the likelier hole (the one on screen when they're close), to settle with the next shot. The toast says which.
+- **Mark ball** marks the shot on the hole on screen, and nothing moves it there (0.34.0, Trent's choice on 26 Dec). From 0.32.0 to 0.33.0 it asked the rules first: sure it was another hole, it marked it there and moved on; unsure, it marked it on both.
 - **The shot sheet** has a **Hole** row to move any shot to the hole before or after. A hole chosen there (or in *Which hole*) is the player's: the rules leave that shot alone from then on. Putting a shot on the next hole says play has moved on, so the screen follows a few seconds later (with *Back to*).
 - A tracker sync that finishes while the hole screen is opening is caught (the session counts its passes that changed anything; the screen reads the shots again when the count moved).
 
@@ -71,7 +72,7 @@ Worked examples (tests in `tests/holeplay.test.mjs`):
 ## Settings and records
 
 - Start sheet: **Next hole: By itself / I'll move it** (setting `autoAdvance`, kept on the round as `round.autoAdvance`).
-- Shot: `maybeHole` (the other hole it could be on), `holeByHand` (the player chose its hole), `holeAuto` (Mark ball put it where the rules said).
+- Shot: `maybeHole` (the other hole it could be on), `holeByHand` (the player chose its hole), `holeAuto` (Mark ball put it where the rules said; 0.32.0–0.33.0 only).
 - Hole stat: `doneAt` (when putts or a score were first entered by hand).
 - Round: `holeLog` entries gain `by` (`hand`, `auto`, `start`), and every round keeps one now, not only tracker rounds.
 - Nothing new goes to the course server. The CSV gains `maybe_hole`.

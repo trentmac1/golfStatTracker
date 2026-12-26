@@ -5,7 +5,7 @@
 // shots and putts fill in each hole's count, both correctable.
 import * as db from './db.js';
 import { tracker, OP } from './transport.js';
-import { decodeRecord, sessions, notShots, REJECT } from './capturelog.js';
+import { decodeRecord, sessions, notShots, REJECT, CART, tiltDeg, inRide, SAME_SPOT_M, SAME_SPOT_MS } from './capturelog.js';
 import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole, sortShots } from './stats.js';
@@ -280,10 +280,12 @@ export function metresFromGreen(course, p) {
 
 // ---------- turning swings into shots ----------
 // Swings and short-game presses saved during the round, from capture rows
-// (any logs). Swings the app marks as not shots (thud, knock, same spot)
-// come back separately as `hidden`, and the tracker's reject records
-// (firmware 0.4.0) as `rejects`: both can be shown as possible shots.
-// The button's own jolt is left out altogether.
+// (any logs). Swings the app marks as not shots (in a cart, thud, knock,
+// same spot) come back separately as `hidden`, and the tracker's reject
+// records (firmware 0.4.0) as `rejects`: both can be shown as possible
+// shots. The button's own jolt is left out altogether, and so are rejects
+// and chip or putt candidates around a cart ride, and candidates made
+// sitting down (capturelog.js, 0.34.0).
 export function roundWindow(round, now = Date.now()) {
   return {
     from: Date.parse(round.date) - 2 * 60000,
@@ -304,14 +306,16 @@ export function roundTrackerData(round, rows, now = Date.now()) {
     if (!list.some(inRound)) continue;
     for (const s of sessions(list)) {
       const mine = s.swings.filter((w) => inRound(w) && !s.pressSeqs.has(w.seq));
-      const not = notShots(mine, s.labelledSeqs);
+      const not = notShots(mine, s.labelledSeqs, { up: s.up, rides: s.rides });
       for (const w of mine) {
         if (!not.has(w.seq)) swings.push({ ...w, logId });
         else hidden.push({ ...w, logId, why: not.get(w.seq) });
       }
+      const riding = (r) => inRide(r.deviceMs, s.rides);
+      const seated = (c) => (tiltDeg(c.gravity, s.up) ?? 0) >= CART.seated;
       for (const l of s.labels) if (inRound(l) && l.swingSeq == null) presses.push({ ...l, logId });
-      for (const j of s.rejects ?? []) if (inRound(j)) rejects.push({ ...j, logId });
-      for (const c of s.strokes ?? []) if (inRound(c)) strokes.push({ ...c, logId });
+      for (const j of s.rejects ?? []) if (inRound(j) && !riding(j)) rejects.push({ ...j, logId });
+      for (const c of s.strokes ?? []) if (inRound(c) && !riding(c) && !seated(c)) strokes.push({ ...c, logId });
       for (const k of s.tracks ?? []) if (inRound(k) && k.pos) tracks.push({ time: k.time, pos: k.pos, hdop: k.hdop });
     }
   }
@@ -337,7 +341,9 @@ export function nearMiss(j) {
   if (j.reasons === REJECT.moving && j.still <= N.still && j.impactLevel >= N.movingImpact) return 'you were moving just before';
   return null;
 }
-export const HIDDEN_WHY = { thud: 'it sounded like a thud', jolt: 'the tracker jumped like a knock', 'same spot': 'a louder swing was saved nearby' };
+// Why a hidden swing wasn't counted, on its ? pin. Swings from a cart get no
+// pin (planTrackerShots), so they have no line here.
+export const HIDDEN_WHY = { thud: 'it sounded like a thud', jolt: 'the tracker jumped like a knock', 'same spot': 'another swing from here was saved' };
 
 // Possible shots are one per spot and stay clear of shots: none within
 // POSSIBLE_M and POSSIBLE_MS of a shot or of a louder possible shot. Was 15 m
@@ -374,14 +380,15 @@ export function teeLies(course, shots, holes) {
 }
 
 // What to change so the round's tracker shots match the synced swings: add
-// new ones, drop untouched ones the checks no longer count (a louder swing
+// new ones, drop untouched ones the checks no longer count (a better swing
 // from the same spot arrived later), and never bring back one the player
-// deleted. Nothing on a green counts (onGreen). A swing within 10 m and 3
-// minutes of a shot marked by hand is already that shot. Then every shot
-// whose hole isn't the player's goes on the hole the whole round says
-// (holeplay.js), on two holes while that's unclear (maybeHole). Also lists
-// possible shots: swings the checks hid and near-miss rejects, not deleted,
-// not next to a shot already there, one per spot (the loudest).
+// deleted, nor another swing from its spot. Nothing on a green counts
+// (onGreen). A swing within 10 m and 3 minutes of a shot marked by hand is
+// already that shot. Then every shot whose hole isn't the player's goes on
+// the hole the whole round says (holeplay.js), on two holes while that's
+// unclear (maybeHole). Also lists possible shots: swings the checks hid
+// (not in a cart) and near-miss rejects, not deleted, not next to a shot
+// already there, one per spot (the loudest).
 // Returns { add: [shot], remove: [id], update: [shot] (changed in place:
 // hole, maybeHole, lie), moved: n, moves: [{ id, from, to, time }], presses: {hole: n},
 // possible: [{ id, hole, lat, lon, time, why, ... }], pins, play, evidence }.
@@ -395,19 +402,31 @@ export function teeLies(course, shots, holes) {
 // tracker shot from a log that isn't, such as deleted training data, stays).
 export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null }) {
   const dismissed = new Set(round.trackerDismissed ?? []);
+  const isChip = (s) => s.shortGame === 'chip';
+  const have = new Set(shots.map((s) => s.id));
+  // The player has already answered for a spot (SAME_SPOT_M and _MS): they
+  // deleted the swing the app chose there (it's now hidden as the same spot
+  // as another), or kept and changed a tracker shot there. A different swing
+  // from that spot isn't added: the rules for choosing one change (0.34.0),
+  // and it would bring back a shot they deleted, or be the same shot twice.
+  const spotTaken = (w, id) => {
+    const t = w.time * 1000;
+    const near = (p, ms) => p != null && p.lat != null && Math.abs(ms - t) <= SAME_SPOT_MS && distance(p, w.pos) <= SAME_SPOT_M;
+    return hidden.some((h) => h.why === 'same spot' && dismissed.has(shotId(h.logId, h.seq)) && near(h.pos, h.time * 1000))
+      || shots.some((s) => s.source === 'tracker' && !isChip(s) && s.id !== id && touched(s) && near(s, s.time));
+  };
   const want = new Map();
   for (const w of swings) {
     const id = shotId(w.logId, w.seq);
     if (dismissed.has(id) || !w.pos || onGreen(course, w.pos)) continue;
     const t = w.time * 1000;
     const marked = shots.some((s) => s.source !== 'tracker' && s.lat != null && distance(s, w.pos) < 10 && t - s.time >= -60000 && t - s.time < 180000);
-    if (!marked) want.set(id, w);
+    if (marked || (!have.has(id) && spotTaken(w, id))) continue;
+    want.set(id, w);
   }
-  const isChip = (s) => s.shortGame === 'chip';
   const gone = (s) => present && s.tracker?.logId != null && !present.has(s.tracker.logId);
   const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s) && !gone(s)).map((s) => s.id);
   const kept = shots.filter((s) => !remove.includes(s.id));
-  const have = new Set(shots.map((s) => s.id));
   let seq = shots.reduce((a, s) => Math.max(a, s.seq ?? 0), 0);
   const add = [];
   for (const [id, w] of want) {
@@ -488,7 +507,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   // Possible shots.
   const near = (a, b, m, ms) => distance(a, b) <= m && Math.abs(a.time - b.time) <= ms;
   const cands = [
-    ...hidden.map((w) => ({ w, why: HIDDEN_WHY[w.why] ?? w.why, kind: 'hidden' })),
+    ...hidden.filter((w) => w.why !== 'cart').map((w) => ({ w, why: HIDDEN_WHY[w.why] ?? w.why, kind: 'hidden' })),
     ...rejects.map((j) => ({ w: j, why: nearMiss(j), kind: 'reject' })).filter((c) => c.why),
   ].filter(({ w }) => w.pos && !onGreen(course, w.pos) && !dismissed.has(shotId(w.logId, w.seq)) && !have.has(shotId(w.logId, w.seq)))
     .filter(({ w, kind }) => kind !== 'hidden' || !(metresFromGreen(course, w.pos) > HIDDEN_GREEN_M))

@@ -351,3 +351,68 @@ test('storage filling up mid-round is cleared only with the checked erase', asyn
   assert.equal(storageNearlyFull({ usedKb: 1900, totalKb: 2048 }, '0.7.1'), false);
   assert.equal(storageNearlyFull(null, '0.8.0'), false);
 });
+
+// ---------- a round in a cart (0.34.0) ----------
+const STAND = [-0.17, 0.98, -0.07].map((v) => v / Math.hypot(-0.17, 0.98, -0.07));
+const SIT = [0.2, 0.15, 0.97].map((v) => v / Math.hypot(0.2, 0.15, 0.97));
+
+test('from capture records in a cart: nothing from sitting in it or getting in or out is a shot, a possible shot or a putt', async () => {
+  const { encodeTrack, encodeStroke, KIND, REJECT } = await import('../js/capturelog.js');
+  const logId = 0x52;
+  const ctx = (ms, p) => ({ time: Math.floor((t0 + ms) / 1000), deviceMs: 100000 + ms, pos: p, hdop: 1, sats: 9 });
+  const golf = (seq, ms, p) => encodeSwing(seq, ctx(ms, p), { turn: 1, still: 5, up: STAND });
+  // Tee shot, a 30 s ride up hole 1 (sitting, 120 m), second shot, a pitch, putts.
+  const rideFrom = 100000, rideTo = 130000;
+  const secs = [];
+  for (let ms = 60000; ms < 200000; ms += 1000) secs.push({ ms, gravity: ms >= rideFrom && ms < rideTo ? SIT : STAND });
+  const tracks = [];
+  for (let i = 0; i < secs.length; i += 8) {
+    const ms = secs[i].ms, y = ms < rideFrom ? 2 : ms >= rideTo ? 122 : 2 + ((ms - rideFrom) / 30000) * 120;
+    tracks.push(encodeTrack(200 + i / 8, ctx(ms, at(0, y)), secs.slice(i, i + 8), ms >= rideFrom && ms < rideTo ? 4.5 : 0.3));
+  }
+  const reject = (seq, ms, p) => ({ ...ctx(ms, p), kind: KIND.reject, type: 'reject', seq, crcOk: true, peakGyro: 600, impactLevel: 900, lowImpact: 2500, buildup: 170, still: 40, jolt: 1, impactMs: 10, reasons: REJECT.noImpact, trigger: 250, turn: 5 });
+  const bytes = [
+    encodeLogStart(0, logId), encodeSession(1, true, ctx(0, at(0, 0)), 250, 1000),
+    golf(2, 60000, at(0, 2)),                                                   // tee shot
+    encodeSwing(3, ctx(rideTo + 2000, at(0, 122)), { up: STAND }),              // getting out of the cart: a knock
+    encodeSwing(4, ctx(rideFrom + 10000, at(0, 42)), { up: SIT }),              // a bump while riding, sitting
+    golf(5, 160000, at(1, 124)),                                                // second shot
+    golf(6, 400000, at(2, 320)),                                                // pitch 30 m short
+    golf(7, 700000, at(80, 40)),                                                // hole 3's tee shot (the axis needs three)
+    encodeStroke(30, ctx(rideFrom + 5000, at(0, 22))),                          // rattling about in the cart
+    encodeStroke(31, ctx(420000, at(2, 330)), { gravity: SIT }),                // crouched: picking up a ball marker
+    encodeStroke(32, ctx(500000, at(1, 348)), { gravity: STAND }),              // a putt
+    ...tracks,
+  ];
+  const rows = [...bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId })), { ...reject(40, rideTo + 4000, at(0, 122)), logId }, { ...reject(41, 300000, at(1, 250)), logId }];
+  const data = roundTrackerData(round, rows, t0 + 3600000);
+  assert.deepEqual(data.swings.map((w) => w.seq), [2, 5, 6, 7]);
+  assert.deepEqual(data.hidden.map((w) => [w.seq, w.why]), [[4, 'cart'], [3, 'cart']]);
+  assert.deepEqual(data.rejects.map((j) => j.seq), [41]);
+  assert.deepEqual(data.strokes.map((c) => c.seq), [32]);
+  // Hidden in a cart: never offered as a possible shot, even by a green.
+  const near = data.hidden.map((w) => ({ ...w, pos: at(3, 330) }));
+  const plan = planTrackerShots({ round, course, shots: [], ...data, hidden: near });
+  assert.ok(!plan.possible.some((p) => p.kind === 'hidden'));
+  assert.deepEqual(plan.possible.map((p) => p.seq), [41]);
+});
+
+test('planning: another swing from a spot the player already answered for is not added', () => {
+  const pick = swing(7, 5, 400000, at(1, 201));                  // the swing the rules choose now
+  const other = { ...swing(7, 4, 380000, at(2, 200)), why: 'same spot' };   // the one they chose before
+  const old = (extra = {}) => ({ id: shotId(7, 4), roundId: 'r1', hole: 1, seq: 1, lat: other.pos.lat, lon: other.pos.lon, time: other.time * 1000, source: 'tracker', ...extra });
+  // Deleted there: the other swing doesn't come back in its place.
+  const gone = planTrackerShots({ round: { ...round, trackerDismissed: [shotId(7, 4)] }, course, shots: [], swings: [pick], presses: [], hidden: [other] });
+  assert.equal(gone.add.length, 0);
+  // Kept and changed (a club): it stays the shot there, with no twin.
+  const mine = planTrackerShots({ round, course, shots: [old({ club: '7i' })], swings: [pick], presses: [], hidden: [other] });
+  assert.deepEqual([mine.add.length, mine.remove.length], [0, 0]);
+  // Untouched: the better swing takes its place.
+  const swap = planTrackerShots({ round, course, shots: [old()], swings: [pick], presses: [], hidden: [other] });
+  assert.deepEqual(swap.remove, [shotId(7, 4)]);
+  assert.deepEqual(swap.add.map((s) => s.id), [shotId(7, 5)]);
+  // A cart swing deleted nearby doesn't stop a real shot from there.
+  const cart = planTrackerShots({ round: { ...round, trackerDismissed: [shotId(7, 4)] }, course, shots: [], swings: [pick], presses: [], hidden: [{ ...other, why: 'cart' }] });
+  assert.deepEqual(cart.add.map((s) => s.id), [shotId(7, 5)]);
+});
+

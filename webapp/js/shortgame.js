@@ -28,6 +28,13 @@ export const STROKE = {
   afterPuttM: 15,                                      // after a putt, a stroke this close to the green is a putt
   shotM: 10, shotMs: 60000,                            // a shot already there (marked or tracker) is this stroke
   afterFullMs: 8000,                                   // nothing straight after a full swing (its follow-through)
+  // Bending down to take the ball out of the hole: a sharp turn back and still
+  // moving after it. Most bends twist too much to be a stroke (maxOther), not
+  // all. 18 and 26 Dec: the bend 4-8 s before four of the five double presses
+  // turned back 110-155 deg/s and kept moving (still_after 55-64); on 26 Dec
+  // one of them, and another on hole 5, were counted as putts. Every other
+  // putt felt on those rounds turned back 50 or less.
+  pickBack: 60, pickPost: 50,
 };
 
 // Putts on a finished hole from the putts the tracker felt. A putt of a
@@ -50,6 +57,11 @@ export function isStroke(c, R = STROKE) {
 export function isTapIn(c, R = STROKE) {
   return !isStroke(c, R) && c.peak >= R.tapPeak && c.area >= R.tapArea && c.pre <= R.pre && c.durMs >= R.tapDurLo && c.durMs <= R.durHi
     && (c.other ?? 0) <= R.tapOther && (c.neg ?? 0) <= R.tapBack;
+}
+
+// Picking the ball out of the hole (pickBack, pickPost): never a putt.
+export function isPickUp(c, R = STROKE) {
+  return (c.neg ?? 0) > R.pickBack && (c.post ?? 0) >= R.pickPost;
 }
 
 // What it sounded and felt like, for when the green can't say.
@@ -88,10 +100,11 @@ export function planShortGame({ round, course, strokes, shots, holeAt, R = STROK
   const full = shots.filter((s) => s.shortGame !== 'chip' && s.time != null);
   // One per 3 s: a full-size stroke before a tap-in, then the cleanest (least
   // twist back), then the biggest. Picking the biggest kept the bend or step
-  // just after a putt and dropped the putt (27 Nov).
+  // just after a putt and dropped the putt (27 Nov). A pick-up comes last, so
+  // it can't crowd out a tap-in just before it.
   const pass = strokes.filter((c) => c.pos && c.time && (isStroke(c, R) || isTapIn(c, R)))
-    .map((c) => ({ c, tap: !isStroke(c, R) }))
-    .sort((a, b) => (a.tap - b.tap) || ((a.c.neg ?? 0) - (b.c.neg ?? 0)) || (b.c.peak - a.c.peak));
+    .map((c) => ({ c, tap: !isStroke(c, R), pick: isPickUp(c, R) }))
+    .sort((a, b) => (a.pick - b.pick) || (a.tap - b.tap) || ((a.c.neg ?? 0) - (b.c.neg ?? 0)) || (b.c.peak - a.c.peak));
   const kept = [];
   for (const x of pass) if (!kept.some((k) => Math.abs(k.c.deviceMs - x.c.deviceMs) <= R.gapMs && k.c.logId === x.c.logId)) kept.push(x);
 
@@ -117,6 +130,7 @@ export function planShortGame({ round, course, strokes, shots, holeAt, R = STROK
     // After a putt on this hole it's a putt: nobody chips after putting, and
     // the edge of the green is within GPS error (27 Nov, hole 20).
     if (kind === 'chip' && place.edge <= R.afterPuttM && found.some((f) => f.hole === hole && f.kind === 'putt')) kind = 'putt';
+    if (kind === 'putt' && isPickUp(c, R)) continue;                     // the ball coming out of the hole
     if (t < approach(hole)) continue;                                    // before the approach: not on this green yet
     if (full.some((s) => t - s.time >= 0 && t - s.time < R.afterFullMs)) continue;
     // A chip already on the map (marked, or a ? accepted) is this chip. Only

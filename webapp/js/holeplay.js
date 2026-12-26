@@ -615,3 +615,29 @@ export function settle(shot, r) {
   if (shot.hole === r.other && r.lead < 0.5) return { hole: r.other, maybeHole: r.hole };
   return { hole: r.hole, maybeHole: r.other };
 }
+
+// ---------- moving on by itself after a hole chosen by hand ----------
+// Once the player chooses a hole by hand, the hole screen doesn't move on by
+// itself again until something new has happened since: a shot, putts felt or
+// entered, a pin, a chip, time on a green or a tee. From 0.34.0, after the
+// 26 Dec round at Wantima, where the screen went from hole 5 to 6 by itself
+// five times in half a minute while Trent kept going back to 5:
+// - never within HOLD_MS of the choice, whatever comes in;
+// - time on the same tee or green as when they chose (within HOLD_MS before)
+//   isn't new: a visit there starts again after a gap in fixes or a fix off
+//   the tee;
+// - the choice is the latest 'hand' entry of round.holeLog, so it holds after
+//   the app reopens too (it was only in memory).
+// events: planPlay's. Returns true while the screen should stay.
+export const HOLD_MS = 60000;
+export const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
+export function heldByHand(round, events, now = Date.now()) {
+  let hand = null;
+  for (const e of round?.holeLog ?? []) if (e.by === 'hand' && (!hand || e.at >= hand.at)) hand = e;
+  if (!hand) return false;
+  if (now - hand.at < HOLD_MS) return true;
+  const visit = (e) => e.kind === 'tee' || e.kind === 'dwell';
+  const was = events.filter((e) => visit(e) && e.t <= hand.at && (e.end ?? e.t) >= hand.at - HOLD_MS);
+  const again = (e) => visit(e) && was.some((v) => v.kind === e.kind && v.base === e.base);
+  return !events.some((e) => e.t > hand.at && NEW_EVIDENCE.has(e.kind) && !again(e));
+}

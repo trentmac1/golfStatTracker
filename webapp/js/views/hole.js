@@ -5,7 +5,7 @@ import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible, teeLies } from '../trackerround.js';
-import { planPlay, holeFixed, settle, ADVANCE, EITHER } from '../holeplay.js';
+import { planPlay, holeFixed, settle, heldByHand, ADVANCE, EITHER } from '../holeplay.js';
 import { noteFix, trail } from '../trail.js';
 import { nth } from '../bests.js';
 import { finishRound } from '../roundend.js';
@@ -40,12 +40,9 @@ const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par'
 
 // Moving on by itself (0.32.0, docs/plan/hole-tracking.md). `nav` is set
 // just before the app moves the screen on (the next hole says so and offers
-// Back); `hold` is when the player last chose a hole by hand: the app
-// doesn't move on again until something new happens (a shot, putts, time on
-// a green or a tee).
+// Back). After the player chooses a hole by hand, the app doesn't move on
+// again until something new happens (heldByHand in holeplay.js).
 let nav = null;
-let hold = null;
-const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
 
 export async function holeView(root, { roundId, hole }) {
   const round = await db.get('rounds', roundId);
@@ -72,7 +69,6 @@ export async function holeView(root, { roundId, hole }) {
     if (live && round.holeLog?.at(-1)?.hole !== n) {
       const by = arrived?.by ?? (round.holeLog?.length ? 'hand' : 'start');
       logHole(round, n, by);
-      if (by === 'hand') hold = { roundId, at: Date.now() };
     }
     await db.put('rounds', round);
   }
@@ -1401,7 +1397,7 @@ export async function holeView(root, { roundId, hole }) {
     const b = play.beyond(n);
     if (!b || b.lead < ADVANCE) return;
     // Chosen by hand: only something new since moves it on again.
-    if (hold?.roundId === roundId && !play.events.some((e) => e.t > hold.at && NEW_EVIDENCE.has(e.kind))) return;
+    if (heldByHand(round, play.events)) return;
     if (document.querySelector('dialog[open]') || editing || aimDragging || targetFor || Date.now() - userMovedAt < 5000) {
       checkTimer = setTimeout(checkAdvance, 4000);
       return;

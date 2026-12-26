@@ -1,4 +1,4 @@
-# Cart rounds and hole-outs (app 0.34.0)
+# Cart rounds and hole-outs (app 0.34.0, PR #31)
 
 What the 26 Dec round at Wantima taught: swings made sitting in a cart or getting in and out of it aren't shots, the better swing is kept when two come from one spot, picking the ball out of the hole isn't a putt, and the hole screen stays where it's put.
 

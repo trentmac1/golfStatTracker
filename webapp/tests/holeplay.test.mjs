@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planPlay, trackerEvidence, settle, teeScore, teeDist, playScore, holeShapes, holeFixed, EITHER, ADVANCE } from '../js/holeplay.js';
+import { planPlay, trackerEvidence, settle, teeScore, teeDist, playScore, holeShapes, holeFixed, heldByHand, HOLD_MS, EITHER, ADVANCE } from '../js/holeplay.js';
 import { fromLocal, distance } from '../js/geo.js';
 
 // A made-up six-hole loop where every next tee is 15-20 m off the green
@@ -326,6 +326,29 @@ test('moving on: going back straight after the app moved on counts as the player
   assert.deepEqual(screens(run(g, { phone: true, now: true, round: peek })).filter(([k]) => k === 0), []);
 });
 
+test('moving on after a hole chosen by hand: not for a minute, then only for something new', () => {
+  // 26 Dec at Wantima: standing on the 6th tee after putting out on 5, the
+  // screen moved on to 6 and Trent went back to 5 five times in half a minute.
+  const t = Date.parse('2026-12-26T05:21:19Z');
+  const log = [{ hole: 5, at: t - 500000, by: 'hand' }, { hole: 6, at: t - 1000, by: 'auto' }, { hole: 5, at: t, by: 'hand' }];
+  const round = { holeLog: log };
+  const tee6 = { kind: 'tee', base: 6, t: t - 21000, end: t + 50000 };
+  const events = [{ kind: 'putt', base: 5, t: t - 180000, end: t - 90000 }, { kind: 'done', k: 4, t: t - 16000 }, tee6];
+  assert.equal(heldByHand({ holeLog: [] }, events, t), false);
+  assert.equal(heldByHand({ holeLog: log.slice(0, 2) }, events, t), false);   // chosen by hand long ago: something new since
+  // Within a minute of going back, nothing moves it on, not even a shot.
+  assert.equal(heldByHand(round, [...events, { kind: 'shot', t: t + 20000 }], t + 30000), true);
+  assert.equal(HOLD_MS, 60000);
+  // After that: still on the same tee (its visit started over after a gap) isn't new.
+  assert.equal(heldByHand(round, [...events, { kind: 'tee', base: 6, t: t + 40000, end: t + 90000 }], t + 90000), true);
+  // A shot since is; so is time on another tee or green, or putts entered.
+  assert.equal(heldByHand(round, [...events, { kind: 'shot', t: t + 70000 }], t + 90000), false);
+  assert.equal(heldByHand(round, [...events, { kind: 'tee', base: 7, t: t + 40000, end: t + 90000 }], t + 90000), false);
+  assert.equal(heldByHand(round, [...events, { kind: 'done', k: 4, t: t + 50000 }], t + 90000), false);
+  // The screen's own moves don't count as the player's.
+  assert.equal(heldByHand({ holeLog: [...log, { hole: 6, at: t + 5000, by: 'auto' }] }, events, t + 90000), true);
+});
+
 test('holeAt: the hole being played at a time', () => {
   const g = new Golfer();
   g.hole(1);
@@ -456,6 +479,15 @@ test('the app: the hole rules are cached, and the screens use them', async () =>
   assert.match(hole, /data-a="advback"/);
   assert.match(hole, /data-a="either"/);
   assert.match(hole, /round\.autoAdvance !== false/);
+  // Held after a hole chosen by hand, from the round's own log (0.34.0).
+  assert.match(hole, /heldByHand\(round, play\.events\)/);
+  assert.doesNotMatch(hole, /let hold\b/);
+  // Mark ball puts the shot on the hole on screen, and nothing moves it
+  // (Trent, 26 Dec): no asking the rules, no holeAuto, no moving on after.
+  const mark = hole.slice(hole.indexOf('async function markBall()'), hole.indexOf('function openShot('));
+  assert.match(mark, /hole: n, seq/);
+  assert.doesNotMatch(mark, /rules\(|holeAuto|maybeHole|moveOn\(/);
+  assert.equal(holeFixed({ id: 'm', source: 'manual', hole: 5, time: 0 }), true);
   // The start sheet's switch, and every round starts with its first hole logged.
   const home = read('../js/views/home.js');
   assert.match(home, /lay-next/);

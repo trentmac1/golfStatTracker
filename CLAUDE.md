@@ -13,6 +13,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [aim.md](docs/plan/aim.md): the club and aim circle on the hole map (wind, layups, miss size)
   - [shot-spread.md](docs/plan/shot-spread.md): each club's shot spread on Stats › Clubs and in a club's sheet (which shots, the line each was hit along, wild shots, the 4-in-5 oval)
   - [hole-tracking.md](docs/plan/hole-tracking.md): which hole each shot is on (the whole-round rules in `js/holeplay.js`), shots that could be either hole, and moving on to the next hole by itself
+  - [cart-rounds.md](docs/plan/cart-rounds.md): rounds in a cart (sitting and getting in or out aren't shots, from the tracker's posture and the motion track), the better swing from one spot, the ball coming out of the hole isn't a putt, double presses, and the hole screen's hold after a hole chosen by hand
   - [stats-motion.md](docs/plan/stats-motion.md): the Stats page's moving scenes, glass tiles and scroll motion
   - [home-motion.md](docs/plan/home-motion.md): the home page's scenes and glass, the shared scroll engine, and the Light and Dark themes
   - [rounds-page.md](docs/plan/rounds-page.md): the Rounds page's sorting, filters, seasons scene and glass, and Add a past round

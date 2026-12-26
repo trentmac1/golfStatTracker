@@ -9,6 +9,9 @@ export const REJECT = { noImpact: 1, noBuildup: 2, moving: 4 };
 export const GYRO_DPS_PER_LSB = 0.07;
 export const ACC_G_PER_LSB = 0.000488;
 const HEADER = 8, CTX = 20;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// A vector scaled to length 1, or null if it's too short to say (under 0.3).
+const unit = (v) => { const l = v ? Math.hypot(...v) : 0; return l >= 0.3 ? v.map((x) => x / l) : null; };
 
 export function crc16(bytes, start = 0, end = bytes.length, crc = 0xffff) {
   for (let i = start; i < end; i++) {
@@ -284,7 +287,10 @@ export function encodeLabel(seq, ctx, refSeq = null, gapMs = null) {
 // `turn`: the rotation is about the vertical (+1 a right-hander's downswing,
 // −1 the other way) instead of across it. `lowImpact`: adds a low band whose
 // level at the strike is that (a thud when it's over the click's 40000).
-export function encodeSwing(seq, ctx, { peak = 900, trigger = 150, impactMs = 20, loud = true, turn = 0, lowImpact = null } = {}) {
+// `still`: the rotation before it (deg/s; 20 is not quite still). `up`:
+// which way gravity is on the tracker's axes (a unit vector, z by default;
+// another way is the tracker sitting differently, as when seated).
+export function encodeSwing(seq, ctx, { peak = 900, trigger = 150, impactMs = 20, loud = true, turn = 0, lowImpact = null, still = 20, up = [0, 0, 1] } = {}) {
   const count = 416, envCount = 2000, lowCount = lowImpact == null ? 0 : 500;
   const b = new Uint8Array(CTX + 20 + count * 12 + envCount + (lowCount ? 8 + lowCount : 0)), dv = new DataView(b.buffer);
   b.set(ctxBytes(ctx));
@@ -293,14 +299,20 @@ export function encodeSwing(seq, ctx, { peak = 900, trigger = 150, impactMs = 20
   dv.setUint16(x + 4, count, true); dv.setUint16(x + 6, 312, true);
   dv.setUint16(x + 8, 20800, true); dv.setUint16(x + 10, envCount, true);
   dv.setInt16(x + 12, -1500, true); dv.setUint16(x + 14, 10000, true);
+  // A turn about the vertical is about `up`; otherwise across it (x when up is z).
+  const ref = Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const k = ref[0] * up[0] + ref[1] * up[1] + ref[2] * up[2];
+  const across = unit(ref.map((v, c) => v - k * up[c]));
   for (let i = 0; i < count; i++) {
     const d = (i - 312) / 12;
-    const g = 20 + (peak - 20) * Math.exp(-d * d);
+    const g = still + (peak - still) * Math.exp(-d * d);
     const o = x + 20 + i * 12;
-    // Gravity is along z, so a turn about the vertical is gz.
-    if (turn) dv.setInt16(o + 4, Math.round((turn * g) / GYRO_DPS_PER_LSB), true);
-    else dv.setInt16(o, Math.round(g / GYRO_DPS_PER_LSB), true);
-    dv.setInt16(o + 10, Math.round(1 / ACC_G_PER_LSB), true);
+    for (let c = 0; c < 3; c++) {
+      const w = Math.round(((turn ? turn * up[c] : across[c]) * g) / GYRO_DPS_PER_LSB);
+      if (w) dv.setInt16(o + c * 2, w, true);
+      const a = Math.round(up[c] / ACC_G_PER_LSB);
+      if (a) dv.setInt16(o + 6 + c * 2, a, true);
+    }
   }
   const e0 = x + 20 + count * 12;
   let audioPeak = 0;
@@ -319,6 +331,38 @@ export function encodeSwing(seq, ctx, { peak = 900, trigger = 150, impactMs = 20
     b.fill(10, l0 + 8, l0 + 8 + lowCount);
   }
   return finish(KIND.swing, seq, b);
+}
+
+// A made-up round track record (firmware 0.6.0): one summary a second from
+// ctx.deviceMs, each { gravity: [gx, gy, gz] g, ... }; speed in m/s.
+export function encodeTrack(seq, ctx, seconds, speed = null) {
+  const size = 12;
+  const b = new Uint8Array(CTX + 8 + seconds.length * size), dv = new DataView(b.buffer);
+  b.set(ctxBytes(ctx));
+  const x = CTX;
+  dv.setUint16(x, speed == null ? 0xffff : Math.round(speed * 100), true);
+  dv.setUint8(x + 2, seconds.length); dv.setUint8(x + 3, size); dv.setUint16(x + 4, 1000, true);
+  seconds.forEach((e, i) => {
+    const o = x + 8 + i * size;
+    dv.setUint16(o, e.gyroPeak ?? 30, true); dv.setUint16(o + 2, Math.round((e.gyroMean ?? 8) * 4), true);
+    dv.setUint8(o + 4, Math.round((e.accelSd ?? 0.05) * 100)); dv.setUint8(o + 5, e.jolts ?? 0);
+    (e.gravity ?? [0, 0, 1]).forEach((g, c) => dv.setInt8(o + 6 + c, Math.round(g * 100)));
+    dv.setInt8(o + 9, e.turn ?? 0); dv.setUint8(o + 10, e.high ?? 0); dv.setUint8(o + 11, e.low ?? 0);
+  });
+  return finish(KIND.track, seq, b);
+}
+
+// A made-up chip or putt candidate (firmware 0.7.0), as decodeRecord gives it.
+export function encodeStroke(seq, ctx, { peak = 40, area = 20, durMs = 600, pre = 2, post = 2, high = 4, low = 2, gravity = [0, 0, 1], other = 4, neg = 0 } = {}) {
+  const b = new Uint8Array(CTX + 16), dv = new DataView(b.buffer);
+  b.set(ctxBytes(ctx));
+  const x = CTX;
+  dv.setUint16(x, Math.round(peak * 10), true); dv.setInt16(x + 2, Math.round(area * 10), true); dv.setUint16(x + 4, durMs, true);
+  dv.setUint8(x + 6, Math.round(pre * 4)); dv.setUint8(x + 7, Math.round(post * 4));
+  dv.setUint8(x + 8, high); dv.setUint8(x + 9, low);
+  gravity.forEach((g, c) => dv.setInt8(x + 10 + c, Math.round(g * 100)));
+  dv.setUint8(x + 13, other); dv.setUint8(x + 14, neg); dv.setUint8(x + 15, 0);
+  return finish(KIND.stroke, seq, b);
 }
 
 // ---------- sessions ----------
@@ -377,14 +421,11 @@ export function isPressSnippet(swing, labels) {
 //   louder wins. Two real shots that close came up once in 122.
 export const THUD_RATIO = 1.0, JOLT_G = 8, SAME_SPOT_MS = 180000, SAME_SPOT_M = 15, TURN_SHOT = 40;
 
-// Degrees the tracker turned about the vertical through the downswing (from
-// 0.2 s before the peak rotation to 0.07 s after), with gravity taken from
-// the accelerometer at address (1.4-0.7 s before the peak). The dot product
-// doesn't depend on how the tracker sits in the pocket. Positive is a
-// right-hander's downswing (hips turning towards the target): real shots
-// 44-115°, walking and handling around 0. A left-hander's would be negative.
-// imu: rows of raw [gx, gy, gz, ax, ay, az] counts.
-export function turnDeg(imu, peakIndex, rateHz = 208) {
+// Which way gravity pointed at address (g, the tracker's own axes): the mean
+// acceleration from 1.4 to 0.7 s before the peak rotation, or the record's
+// first quarter second if that's no good. imu: rows of raw
+// [gx, gy, gz, ax, ay, az] counts.
+export function addressGravity(imu, peakIndex) {
   if (!imu?.length || peakIndex == null) return null;
   const mean = (a, b) => {
     const s = [0, 0, 0];
@@ -394,8 +435,19 @@ export function turnDeg(imu, peakIndex, rateHz = 208) {
   };
   let g = mean(peakIndex - 300, Math.max(1, peakIndex - 150));
   if (Math.hypot(...g) < 0.3) g = mean(0, 50);
+  return Math.hypot(...g) < 0.3 ? null : g;
+}
+
+// Degrees the tracker turned about the vertical through the downswing (from
+// 0.2 s before the peak rotation to 0.07 s after), with gravity taken at
+// address (addressGravity). The dot product doesn't depend on how the
+// tracker sits in the pocket. Positive is a right-hander's downswing (hips
+// turning towards the target): real shots 44-115°, walking and handling
+// around 0. A left-hander's would be negative.
+export function turnDeg(imu, peakIndex, rateHz = 208) {
+  const g = addressGravity(imu, peakIndex);
+  if (!g) return null;
   const len = Math.hypot(...g);
-  if (len < 0.3) return null;
   const u = g.map((v) => v / len);
   let sum = 0;
   for (let i = Math.max(0, peakIndex - 40); i < Math.min(imu.length, peakIndex + 15); i++) {
@@ -431,7 +483,7 @@ export function swingShape(bytes) {
   }
   const thud = r.impactLevel && r.lowImpact != null ? r.lowImpact / r.impactLevel : null;
   const out = { still: mean(pk - 312, pk - 208), build: mean(pk - 62, pk), jolt, thud, impact: r.impactLevel ?? r.audioPeak ?? 0,
-    turn: turnDeg(r.imu, pk, hz) };
+    turn: turnDeg(r.imu, pk, hz), gravity: addressGravity(r.imu, pk) };
   shapes.set(bytes, out);
   return out;
 }
@@ -441,14 +493,122 @@ function metres(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-// Map seq -> reason ('thud' | 'jolt' | 'same spot') for swings that aren't shots.
-export function notShots(swings, labelled = new Map()) {
+// ---------- round mode: sitting in a cart ----------
+// Added 26 Dec 2026 (app 0.34.0), from the 26 Dec round at Wantima in a cart
+// (and the 18 Dec round at Keperra, walked, to check against). The tracker
+// lies along the thigh in the front trouser pocket, so which way gravity
+// pulls on it says how the thigh lies: about vertical standing, walking or
+// over a putt; about level sitting down. In a cart nearly every false shot
+// was sitting in it, or getting in or out. Details: docs/plan/cart-rounds.md.
+// - up: the tracker's own "up" in the pocket, from the session's clear golf
+//   swings (a downswing turn of TURN_SHOT or more after standing still at
+//   address): the way gravity pointed at address. Needs CART.clear of them.
+// - tilt: how far the thigh leaned from up. Every shot kept on 26 and 18 Dec
+//   was addressed at 28° or less (a bunker shot); swings saved while sitting
+//   in the cart, 47-83°.
+// - rides: sitting (CART.seated or more) for CART.minMs or longer while the
+//   cart moved (CART.rideM between fixes, or a speed of CART.rideSpeed).
+//   Every false swing next to a ride came within CART.beforeMs before sitting
+//   down or CART.afterMs after getting up (0-6 s); the closest real shot was
+//   14 s. Crouching to read a putt or pick up a ball (6-24 s, 0-12 m, under
+//   1.5 m/s) isn't a ride.
+export const CART = { seated: 45, clear: 3, clearStill: 20, agree: 30, minMs: 6000, gapMs: 3000, rideM: 15, rideSpeed: 2.5, fixMs: 4000, beforeMs: 4000, afterMs: 8000 };
+
+// Degrees between gravity g and the axis `up` (either way along it: the
+// tracker can be upside down in the pocket), or null.
+export function tiltDeg(g, up) {
+  const n = unit(g);
+  if (!n || !up) return null;
+  return (Math.acos(Math.min(1, Math.abs(dot(n, up)))) * 180) / Math.PI;
+}
+
+// A clear golf swing: a downswing turn after standing still at address.
+// Practice swings look the same; bumps, knocks and handling don't.
+export function clearSwing(sh) {
+  return sh.turn != null && sh.turn >= TURN_SHOT && sh.still <= CART.clearStill;
+}
+
+// The tracker's "up" in the pocket (a unit vector on its own axes) from
+// swings (decoded records with bytes), or null with fewer than CART.clear
+// clear swings that agree. The main axis of their address gravity, so a
+// tracker turned over in the pocket halfway through still counts, then
+// again without any more than CART.agree degrees off it.
+export function uprightAxis(swings) {
+  const gs = [];
+  for (const w of swings) {
+    if (!w.bytes) continue;
+    const sh = swingShape(w.bytes);
+    const n = clearSwing(sh) ? unit(sh.gravity) : null;
+    if (n) gs.push(n);
+  }
+  const axis = (list) => {
+    if (list.length < CART.clear) return null;
+    const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (const n of list) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += n[i] * n[j];
+    let k = 0;
+    for (let i = 1; i < 3; i++) if (m[i][i] > m[k][k]) k = i;
+    let v = [m[0][k], m[1][k], m[2][k]];
+    for (let it = 0; it < 40; it++) {
+      const next = unit(m.map((row) => dot(row, v)));
+      if (!next) return null;
+      v = next;
+    }
+    // Pointing the way most of them did (for reading the export).
+    return list.reduce((t, n) => t + dot(n, v), 0) < 0 ? v.map((x) => -x) : v;
+  };
+  const first = axis(gs);
+  return first && axis(gs.filter((n) => tiltDeg(n, first) <= CART.agree));
+}
+
+// Rides in a cart from the session's track records (decoded, one a second
+// of summaries, a fix every 8 s): [{ from, to, moved, speed }], device ms.
+export function cartRides(tracks, up) {
+  if (!up || !tracks?.length) return [];
+  const spans = [];
+  let cur = null;
+  for (const k of tracks) {
+    for (const e of k.seconds ?? []) {
+      const t = tiltDeg(e.gravity, up);
+      if (t == null || t < CART.seated) continue;
+      if (cur && e.deviceMs - cur.to <= CART.gapMs) cur.to = e.deviceMs + 1000;
+      else spans.push((cur = { from: e.deviceMs, to: e.deviceMs + 1000 }));
+    }
+  }
+  const fixes = tracks.filter((k) => k.pos).sort((a, b) => a.deviceMs - b.deviceMs);
+  const out = [];
+  for (const x of spans) {
+    if (x.to - x.from < CART.minMs) continue;
+    const near = fixes.filter((k) => k.deviceMs >= x.from - CART.fixMs && k.deviceMs <= x.to + CART.fixMs);
+    const speed = Math.max(0, ...near.map((k) => k.speed ?? 0));
+    const moved = near.length > 1 ? metres(near[0].pos, near.at(-1).pos) : 0;
+    if (moved >= CART.rideM || speed >= CART.rideSpeed) out.push({ from: x.from, to: x.to, moved: Math.round(moved), speed });
+  }
+  return out;
+}
+
+// Around a ride (getting in, riding, getting out), on the session's clock.
+export const inRide = (deviceMs, rides) => !!rides?.some((r) => deviceMs >= r.from - CART.beforeMs && deviceMs <= r.to + CART.afterMs);
+
+// Sitting (or crouching) when the swing started: no golf shot is played so.
+export const seatedSwing = (sh, up) => !!up && (tiltDeg(sh.gravity, up) ?? 0) >= CART.seated;
+
+// Map seq -> reason ('cart' | 'thud' | 'jolt' | 'same spot') for swings that
+// aren't shots. up, rides: the session's (sessions()); without them the cart
+// check is off.
+//
+// Same spot, from 26 Dec 2026: a clear golf swing beats one without a golf
+// turn (a waggle, a knock, the club going back in the bag), after a
+// labelled one. At 7 of the 33 shots kept on 26 Dec (5 of 35 on 18 Dec) the
+// swing chosen had no golf turn, and the real one beside it was quieter or
+// sounded like a thud.
+export function notShots(swings, labelled = new Map(), { up = null, rides = [] } = {}) {
   const out = new Map();
   for (const w of swings) {
     if (labelled.has(w.seq) || !w.bytes) continue;
     const sh = swingShape(w.bytes);
     const thud = sh.thud != null && sh.thud >= THUD_RATIO;
-    if (thud && !(sh.turn != null && sh.turn >= TURN_SHOT)) out.set(w.seq, 'thud');
+    if (seatedSwing(sh, up) || inRide(w.deviceMs, rides)) out.set(w.seq, 'cart');
+    else if (thud && !(sh.turn != null && sh.turn >= TURN_SHOT)) out.set(w.seq, 'thud');
     else if (sh.jolt != null && sh.jolt >= JOLT_G) out.set(w.seq, 'jolt');
   }
   const list = swings.filter((w) => !out.has(w.seq)).sort((a, b) => a.seq - b.seq);
@@ -457,6 +617,8 @@ export function notShots(swings, labelled = new Map()) {
     const la = labelled.has(a.seq), lb = labelled.has(b.seq);
     if (la !== lb) return la;
     if (!a.bytes || !b.bytes) return a.seq > b.seq;
+    const ga = clearSwing(swingShape(a.bytes)), gb = clearSwing(swingShape(b.bytes));
+    if (ga !== gb) return ga;
     const ca = clean(a), cb = clean(b);
     if (ca !== cb) return ca;
     return swingShape(a.bytes).impact > swingShape(b.bytes).impact;
@@ -479,7 +641,7 @@ export function notShots(swings, labelled = new Map()) {
   flush();
   return out;
 }
-export const NOT_SHOT_TEXT = { thud: 'a thud, not a strike', jolt: 'a knock', 'same spot': 'same spot as another swing' };
+export const NOT_SHOT_TEXT = { cart: 'in or getting out of a cart', thud: 'a thud, not a strike', jolt: 'a knock', 'same spot': 'same spot as another swing' };
 
 // rows: stored captures for one log (any order). Returns sessions, each with
 // its swings (labelled or not), labels, and missed shots (labels with no swing).
@@ -513,7 +675,22 @@ export function sessions(rows) {
     }
     s.labelledSeqs = labelled;
     s.pressSeqs = new Set(s.swings.filter((w) => !labelled.has(w.seq) && isPressSnippet(w, s.labels)).map((w) => w.seq));
-    s.notShot = s.soundGate ? notShots(s.swings.filter((w) => !s.pressSeqs.has(w.seq)), labelled) : new Map();
+    s.up = uprightAxis(s.swings.filter((w) => !s.pressSeqs.has(w.seq)));
+  }
+  // A session with too few clear swings to say (a restart mid-round) takes
+  // its log's, the same tracker in the same pocket, once one of its own
+  // clear swings agrees (not a session with the tracker on a table).
+  const logUp = out.some((s) => !s.up) ? uprightAxis(out.flatMap((s) => s.swings.filter((w) => !s.pressSeqs.has(w.seq)))) : null;
+  const agrees = (w) => {
+    if (!w.bytes) return false;
+    const sh = swingShape(w.bytes);
+    return clearSwing(sh) && (tiltDeg(sh.gravity, logUp) ?? 90) <= CART.agree;
+  };
+  for (const s of out) {
+    const labelled = s.labelledSeqs;
+    if (!s.up && logUp && s.swings.some((w) => !s.pressSeqs.has(w.seq) && agrees(w))) s.up = logUp;
+    s.rides = cartRides(s.tracks, s.up);
+    s.notShot = s.soundGate ? notShots(s.swings.filter((w) => !s.pressSeqs.has(w.seq)), labelled, { up: s.up, rides: s.rides }) : new Map();
     s.real = s.swings.filter((w) => labelled.has(w.seq)).length;
     s.missed = s.labels.filter((l) => l.swingSeq == null && !l.double).length;
     s.start ??= s.swings[0]?.time ?? s.labels[0]?.time ?? null;
@@ -559,6 +736,17 @@ function exportTrack(tracks) {
     columns: TRACK_COLUMNS, rows, fixes };
 }
 
+// The wall-clock time (ISO) of a moment on a session's clock (device ms),
+// from its nearest record with a time.
+function wallTime(s, deviceMs) {
+  let best = null;
+  for (const r of [...s.tracks, ...s.swings]) {
+    if (r.time && (!best || Math.abs(r.deviceMs - deviceMs) < Math.abs(best.deviceMs - deviceMs))) best = r;
+  }
+  return best ? new Date(best.time * 1000 + (deviceMs - best.deviceMs)).toISOString() : null;
+}
+const tiltOrNull = (g, up) => { const t = tiltDeg(g, up); return t == null ? null : Math.round(t); };
+
 // ---------- export ----------
 // One JSON file for the Phase 4 notebook. IMU values are raw sensor counts:
 // multiply by `scale` (gyro deg/s, accel g). Envelope values are √ of the
@@ -579,8 +767,12 @@ export function exportJson(rows, { appVersion } = {}) {
         end: s.end ? new Date(s.end * 1000).toISOString() : null,
         trigger_dps: s.trigger,
         sound_gate: s.soundGate || null,
+        upright_axis: s.up ? s.up.map((v) => Math.round(v * 1000) / 1000) : null,
+        cart_rides: s.rides.map((r) => ({ start: wallTime(s, r.from), end: wallTime(s, r.to), from_device_ms: r.from, to_device_ms: r.to,
+          moved_m: r.moved, speed_ms: r.speed })),
         swings: s.swings.map((w) => {
           const d = decodeRecord(w.bytes, { full: true });
+          const g = swingShape(w.bytes).gravity, tilt = tiltDeg(g, s.up);
           return {
             seq: w.seq, time: w.time ? new Date(w.time * 1000).toISOString() : null, device_ms: w.deviceMs,
             lat: w.pos?.lat ?? null, lon: w.pos?.lon ?? null, hdop: w.hdop, sats: w.sats,
@@ -594,6 +786,7 @@ export function exportJson(rows, { appVersion } = {}) {
             not_shot: s.notShot.get(w.seq) ?? null,
             still_dps: Math.round(swingShape(w.bytes).still), buildup_dps: Math.round(swingShape(w.bytes).build),
             jolt_g: swingShape(w.bytes).jolt, thud_ratio: swingShape(w.bytes).thud, turn_deg: swingShape(w.bytes).turn,
+            address_gravity_g: g ? g.map((v) => Math.round(v * 1000) / 1000) : null, address_tilt_deg: tilt == null ? null : Math.round(tilt),
           };
         }),
         labels: s.labels.map((l) => ({ seq: l.seq, time: l.time ? new Date(l.time * 1000).toISOString() : null,
@@ -604,15 +797,15 @@ export function exportJson(rows, { appVersion } = {}) {
         strokes: s.strokes.map((c) => ({ seq: c.seq, time: c.time ? new Date(c.time * 1000).toISOString() : null, device_ms: c.deviceMs,
           lat: c.pos?.lat ?? null, lon: c.pos?.lon ?? null, hdop: c.hdop, peak_dps: c.peak, turn_deg: c.area, dur_ms: c.durMs,
           still_before_dps: c.pre, still_after_dps: c.post, sound_high: c.high, sound_low: c.low, gravity: c.gravity,
-          other_dps: c.other, back_dps: c.neg })),
+          other_dps: c.other, back_dps: c.neg, tilt_deg: tiltOrNull(c.gravity, s.up), in_cart_ride: inRide(c.deviceMs, s.rides) })),
         rejects: (s.rejects ?? []).map((j) => ({ seq: j.seq, time: j.time ? new Date(j.time * 1000).toISOString() : null, device_ms: j.deviceMs,
           lat: j.pos?.lat ?? null, lon: j.pos?.lon ?? null, peak_gyro_dps: j.peakGyro, impact_level: j.impactLevel, low_impact: j.lowImpact,
           audio_peak: j.audioPeak, buildup_dps: j.buildup, still_dps: j.still, jolt_g: j.jolt, impact_ms: j.impactMs, turn_deg: j.turn ?? null,
-          reasons: Object.entries(REJECT).filter(([, v]) => j.reasons & v).map(([k]) => k) })),
+          reasons: Object.entries(REJECT).filter(([, v]) => j.reasons & v).map(([k]) => k), in_cart_ride: inRide(j.deviceMs, s.rides) })),
       })),
     });
   }
-  return { app: 'golftracker-capture', version: 9, appVersion: appVersion ?? null, exportedAt: new Date().toISOString(),
+  return { app: 'golftracker-capture', version: 10, appVersion: appVersion ?? null, exportedAt: new Date().toISOString(),
     format: 'docs/ble-protocol.md, Capture log',
     label_rule: `a press labels the latest swing whose peak was ${LABEL_MIN_MS}-${LABEL_MAX_MS} ms before it (swing_seq); a swing peaking under ${PRESS_SNIPPET_MS} ms before a press is the press itself (button_press)`, logs };
 }

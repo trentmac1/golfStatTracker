@@ -282,8 +282,9 @@ export function phoneFixes(phone) {
 
 // A shot's hole is the player's (the rules leave it) once they've chosen it
 // (holeByHand), moved the shot on the map, accepted it as a shot or put the
-// hole's shots in order, and for a shot marked by hand unless the rules
-// placed it (holeAuto: Mark ball while the app was moving on by itself).
+// hole's shots in order, and for a shot marked by hand: Mark ball puts it on
+// the hole on screen (0.34.0). Only marks from 0.32.0-0.33.0 can have
+// holeAuto, when the rules placed them, and stay theirs to move.
 export const holeFixed = (s) => !!(s.holeByHand || s.edited || s.accepted || s.order != null || (s.source !== 'tracker' && !s.holeAuto));
 
 // The longest run of fixed shots in hole order (by time); the rest (a shot
@@ -312,8 +313,6 @@ function inOrder(fixed) {
 //             ({ time, lat, lon, accuracy })
 //   now       the phone's position now ({ time, lat, lon }): where play is at
 //             this moment, for moving on by itself
-//   free      ids of shots to place even if their hole is fixed (a shot
-//             being marked)
 // Returns { order, shot(id), holeAt(ms), current, beyond(n) }:
 //   shot(id)   { hole, maybeHole, other, lead } for a shot the rules place
 //              (null for one whose hole is fixed)
@@ -321,14 +320,13 @@ function inOrder(fixed) {
 //   current    { hole, lead }: where play is at the end (now, with `now`)
 //   beyond(n)  { hole, lead }: the likeliest hole after n and how far it
 //              leads n and every hole before, or null
-export function planPlay({ course, round, shots = [], evidence = null, strokes, presses, track, phone = [], now = null, free = [] }) {
+export function planPlay({ course, round, shots = [], evidence = null, strokes, presses, track, phone = [], now = null }) {
   const order = playOrder(course, round);
   const K = order.length;
   const shapes = holeShapes(course, order);
   const all = courseShapes(course);
   const kOf = (n) => { const i = order.indexOf(n); return i < 0 ? null : i; };
   const ev = evidence ?? trackerEvidence(course, { strokes, presses, track });
-  const freeIds = new Set(free);
 
   // The hole on screen when each shot was hit, while the player chose it
   // (an entry the app made itself says nothing of theirs).
@@ -338,12 +336,12 @@ export function planPlay({ course, round, shots = [], evidence = null, strokes, 
   const events = [];
   // Full shots. A fixed shot out of order (marked on an earlier hole later)
   // is left out.
-  const fixedList = shots.filter((s) => s.time != null && holeFixed(s) && !freeIds.has(s.id) && kOf(s.hole) != null)
+  const fixedList = shots.filter((s) => s.time != null && holeFixed(s) && kOf(s.hole) != null)
     .map((s) => ({ id: s.id, t: s.time, k: kOf(s.hole) })).sort((a, b) => a.t - b.t);
   const fixedKeep = inOrder(fixedList);
   for (const s of shots) {
     if (s.time == null) continue;
-    const fixed = holeFixed(s) && !freeIds.has(s.id);
+    const fixed = holeFixed(s);
     if (fixed && !fixedKeep.has(s.id)) continue;
     const p = s.lat != null && s.lon != null ? { lat: s.lat, lon: s.lon } : null;
     events.push({ kind: 'shot', t: s.time, id: s.id, p, fixed: fixed ? kOf(s.hole) : null,
@@ -614,4 +612,30 @@ export function settle(shot, r) {
   if (sure) return { hole: r.hole, maybeHole: null };
   if (shot.hole === r.other && r.lead < 0.5) return { hole: r.other, maybeHole: r.hole };
   return { hole: r.hole, maybeHole: r.other };
+}
+
+// ---------- moving on by itself after a hole chosen by hand ----------
+// Once the player chooses a hole by hand, the hole screen doesn't move on by
+// itself again until something new has happened since: a shot, putts felt or
+// entered, a pin, a chip, time on a green or a tee. From 0.34.0, after the
+// 26 Dec round at Wantima, where the screen went from hole 5 to 6 by itself
+// five times in half a minute while Trent kept going back to 5:
+// - never within HOLD_MS of the choice, whatever comes in;
+// - time on the same tee or green as when they chose (within HOLD_MS before)
+//   isn't new: a visit there starts again after a gap in fixes or a fix off
+//   the tee;
+// - the choice is the latest 'hand' entry of round.holeLog, so it holds after
+//   the app reopens too (it was only in memory).
+// events: planPlay's. Returns true while the screen should stay.
+export const HOLD_MS = 60000;
+export const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
+export function heldByHand(round, events, now = Date.now()) {
+  let hand = null;
+  for (const e of round?.holeLog ?? []) if (e.by === 'hand' && (!hand || e.at >= hand.at)) hand = e;
+  if (!hand) return false;
+  if (now - hand.at < HOLD_MS) return true;
+  const visit = (e) => e.kind === 'tee' || e.kind === 'dwell';
+  const was = events.filter((e) => visit(e) && e.t <= hand.at && (e.end ?? e.t) >= hand.at - HOLD_MS);
+  const again = (e) => visit(e) && was.some((v) => v.kind === e.kind && v.base === e.base);
+  return !events.some((e) => e.t > hand.at && NEW_EVIDENCE.has(e.kind) && !again(e));
 }

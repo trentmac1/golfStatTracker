@@ -5,7 +5,7 @@ import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible, teeLies } from '../trackerround.js';
-import { planPlay, holeFixed, settle, ADVANCE, EITHER } from '../holeplay.js';
+import { planPlay, holeFixed, heldByHand, ADVANCE } from '../holeplay.js';
 import { noteFix, trail } from '../trail.js';
 import { nth } from '../bests.js';
 import { finishRound } from '../roundend.js';
@@ -40,12 +40,9 @@ const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par'
 
 // Moving on by itself (0.32.0, docs/plan/hole-tracking.md). `nav` is set
 // just before the app moves the screen on (the next hole says so and offers
-// Back); `hold` is when the player last chose a hole by hand: the app
-// doesn't move on again until something new happens (a shot, putts, time on
-// a green or a tee).
+// Back). After the player chooses a hole by hand, the app doesn't move on
+// again until something new happens (heldByHand in holeplay.js).
 let nav = null;
-let hold = null;
-const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
 
 export async function holeView(root, { roundId, hole }) {
   const round = await db.get('rounds', roundId);
@@ -72,7 +69,6 @@ export async function holeView(root, { roundId, hole }) {
     if (live && round.holeLog?.at(-1)?.hole !== n) {
       const by = arrived?.by ?? (round.holeLog?.length ? 'hand' : 'start');
       logHole(round, n, by);
-      if (by === 'hand') hold = { roundId, at: Date.now() };
     }
     await db.put('rounds', round);
   }
@@ -1042,39 +1038,25 @@ export async function holeView(root, { roundId, hole }) {
       // Read stored shots too, so a second open copy of the app can't reuse a number.
       const stored = await db.shotsForRound(roundId);
       const seq = [...shots, ...stored].reduce((a, s) => Math.max(a, s.seq ?? 0), 0) + 1;
+      // Always on the hole on screen, and it stays there: the hole rules
+      // never move a shot marked by hand (holeFixed). Trent, 26 Dec 2026;
+      // from 0.32.0 to 0.33.0 the rules could put it on another hole or both.
       const shot = {
         id: db.uid(), roundId, hole: n, seq, lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy,
         time: pos.time, club: null, source: 'manual', confidence: null, penalty: false,
         lie: null, mishit: false, target: null,
       };
-      // Which hole: the one on screen, unless the round moves on by itself
-      // and the hole rules say it's another (then it goes there) or can't
-      // tell (then it's on both, counted on the likelier; on the one on
-      // screen when it's close to even).
-      if (autoOn() && n !== order.at(-1)) {
-        const r = rules({ shots: [...modelShots(), shot], free: [shot.id], now: pos }).shot(shot.id);
-        if (r && (r.hole !== n || r.lead < EITHER)) {
-          const to = settle({ hole: n }, r);
-          shot.holeAuto = true;
-          shot.hole = to.hole;
-          if (to.maybeHole != null) shot.maybeHole = to.maybeHole;
-        }
-      }
       // The tee shot if it's its hole's first; on a mapped hole, fairway,
       // rough or bunker from where the ball is.
       shots.push(shot);
-      for (const x of new Set([shot, ...teeLies(course, shots, [shot.hole])])) await db.put('shots', x);
+      for (const x of new Set([shot, ...teeLies(course, shots, [n])])) await db.put('shots', x);
       marked = true;
       vibrate();
       render();
       if (map && !orient(pos, true) && !map.getBounds().contains(ll(pos))) fit(map, [...derived().shots.map((s) => s.start), ch().green], 18, pads());
       const lieNote = shot.lieAuto ? ` from the ${shot.lie}` : '';
-      const k = sortShots(shots.filter((x) => x.hole === shot.hole)).findIndex((x) => x.id === shot.id) + 1;
-      const where = shot.hole !== n ? ` on hole ${holeLabel(shot.hole)}` : '';
-      const maybe = shot.maybeHole != null ? ` · could be hole ${holeLabel(shot.maybeHole)}: your next shot should settle it` : '';
-      toast(pos.accuracy > 12 ? `Shot ${k} marked${where}${lieNote}, weak GPS ±${Math.round(pos.accuracy)} m. Drag it on the map if it's off.` : `Shot ${k} marked${where}${lieNote}${maybe}`, pos.accuracy > 12 ? 'warn' : '');
-      // Sure it's the next hole's: the screen follows.
-      if (shot.maybeHole == null && order.indexOf(shot.hole) > order.indexOf(n)) setTimeout(() => moveOn(shot.hole), 900);
+      const k = sortShots(holeShots()).findIndex((x) => x.id === shot.id) + 1;
+      toast(pos.accuracy > 12 ? `Shot ${k} marked${lieNote}, weak GPS ±${Math.round(pos.accuracy)} m. Drag it on the map if it's off.` : `Shot ${k} marked${lieNote}`, pos.accuracy > 12 ? 'warn' : '');
     } catch (e) {
       toast(e.message, 'warn');
     } finally {
@@ -1401,7 +1383,7 @@ export async function holeView(root, { roundId, hole }) {
     const b = play.beyond(n);
     if (!b || b.lead < ADVANCE) return;
     // Chosen by hand: only something new since moves it on again.
-    if (hold?.roundId === roundId && !play.events.some((e) => e.t > hold.at && NEW_EVIDENCE.has(e.kind))) return;
+    if (heldByHand(round, play.events)) return;
     if (document.querySelector('dialog[open]') || editing || aimDragging || targetFor || Date.now() - userMovedAt < 5000) {
       checkTimer = setTimeout(checkAdvance, 4000);
       return;

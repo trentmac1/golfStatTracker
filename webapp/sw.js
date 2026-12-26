@@ -5,7 +5,7 @@
 // can't leave a mix of old and new modules (architecture review M2). A new
 // version installs in the background and waits; the app shows "Update ready"
 // and applies it (SKIP_WAITING) when no round is in play.
-const VERSION = 'v0.33.0';
+const VERSION = 'v0.34.0';
 const SHELL = `shell-${VERSION}`;
 const OLD_FONTS = 'runtime-v1';  // Google Fonts, kept by versions before 0.31.0 (fonts now come with the app)
 const DATA = 'data-v1';

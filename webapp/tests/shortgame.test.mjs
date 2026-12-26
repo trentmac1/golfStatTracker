@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planTrackerShots, applyShortGame, roundTrackerData } from '../js/trackerround.js';
-import { isStroke, isTapIn, strokeType, greenPlace, strokeId, planShortGame, countChips, puttEstimate, STROKE } from '../js/shortgame.js';
+import { isStroke, isTapIn, isPickUp, strokeType, greenPlace, strokeId, planShortGame, countChips, puttEstimate, STROKE } from '../js/shortgame.js';
 import { decodeRecord, KIND, sessions } from '../js/capturelog.js';
 import { fromLocal } from '../js/geo.js';
 
@@ -108,6 +108,28 @@ test('27 Nov round: tap-ins, the bend after a putt, a late ? shot, a putt just a
   assert.equal(one({ high: 14 }).chips.length, 1);
   // Chips: shots after the first that finish near the green, off it.
   assert.equal(countChips(course, 2, [...shots, shot(2, at(60, 58), 930000)]), 1);
+});
+
+test('26 Dec round: taking the ball out of the hole is not a putt, and it does not crowd out a tap-in', () => {
+  // Hole 4: two putts, then the bend for the ball 5 s before the double press
+  // (a stroke by size, other 8, but it turns back 110 deg/s and keeps moving).
+  const bend = { peak: 50, area: 21.7, durMs: 549, pre: 3.25, post: 63.75, other: 8, neg: 110 };
+  assert.equal(isStroke(putt(1, 0, at(0, 0), bend)), true);
+  assert.equal(isPickUp(putt(1, 0, at(0, 0), bend)), true);
+  assert.equal(isPickUp(putt(1, 0, at(0, 0), { post: 63.75, neg: 9 })), false);   // a putt, then walking after the ball
+  assert.equal(isPickUp(putt(1, 0, at(0, 0), { post: 8, neg: 110 })), false);     // a turn back, then still
+  const shots = [{ hole: 1, lat: at(0, 0).lat, lon: at(0, 0).lon, time: t0 + 60000 }, { hole: 1, ...at(5, 200), time: t0 + 300000 }];
+  const holeAt = () => 1;
+  const plan = (strokes) => planShortGame({ round: { trackerDismissed: [] }, course, strokes, shots, holeAt });
+  const two = [
+    putt(20, 500000, at(0, 345), { peak: 31.5, durMs: 745, post: 16.25, other: 6, neg: 6 }),
+    putt(21, 528000, at(1, 350), { peak: 38.1, durMs: 549, post: 7.5, other: 9, neg: 9 }),
+    putt(22, 541000, at(1, 351), bend),
+  ];
+  assert.deepEqual(plan(two).putts[1].map((p) => p.c.seq), [20, 21]);
+  // A tap-in 2 s before the bend is kept: the bend comes last in its 3 s.
+  const tap = putt(23, 539000, at(1, 351), { peak: 15, area: 5, durMs: 200, post: 20, other: 6, neg: 5 });
+  assert.deepEqual(plan([two[0], tap, two[2]]).putts[1].map((p) => p.c.seq), [20, 23]);
 });
 
 test('1 and 4 Dec rounds: a finished hole allows for the tap-in; inside a traced green is a putt', () => {

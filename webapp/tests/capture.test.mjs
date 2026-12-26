@@ -303,7 +303,7 @@ test('motion records from firmware 0.6.0: a practice recording and a round track
   const practice = ss.find((s) => s.practice);
   assert.ok(practice && Math.abs(practice.recordedMs - streams.length * 1003.4) < 5);
   const out = exportJson(rows);
-  assert.equal(out.version, 9);
+  assert.equal(out.version, 10);
   const xs = out.logs[0].sessions.find((s) => s.recording);
   assert.deepEqual(xs.labels.map((l) => l.stroke), ['putt', 'chip']);
   assert.equal(xs.recording.imu.raw.length, streams.length * 52);
@@ -314,3 +314,112 @@ test('motion records from firmware 0.6.0: a practice recording and a round track
   assert.equal(xt.track.rows[0].length, xt.track.columns.length);
   assert.equal(xt.track.rows.length, xt.track.fixes.reduce((n, f) => n + f.seconds, 0));
 });
+
+// ---------- sitting in a cart (0.34.0) ----------
+// The tracker lies along the thigh: standing, gravity is along its y axis
+// (as Trent's, 26 Dec); sitting, the thigh is level and gravity is across it.
+const STAND = [-0.17, 0.98, -0.07].map((v) => v / Math.hypot(-0.17, 0.98, -0.07));
+const SIT = [0.2, 0.15, 0.97].map((v) => v / Math.hypot(0.2, 0.15, 0.97));
+const cartCtx = (ms, p = { lat: -27.33, lon: 152.97 }) => ({ time: 1798250000 + Math.floor(ms / 1000), deviceMs: 100000 + ms, pos: p, hdop: 1, sats: 9 });
+const away = (i) => ({ lat: -27.33 + i * 0.002, lon: 152.97 });   // 220 m apart
+// Clear golf swings (a full turn after standing still) on four holes.
+const golf = (seq0, up = STAND) => [0, 1, 2, 3].map((i) => encodeSwing(seq0 + i, cartCtx(i * 600000, away(i)), { turn: 1, still: 5, up }));
+
+test('cart: the tracker\'s up comes from clear golf swings, and a swing made sitting down is not a shot', async () => {
+  const { uprightAxis, tiltDeg, swingShape } = await import('../js/capturelog.js');
+  const rows = (bytes) => bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 }));
+  const seated = encodeSwing(20, cartCtx(2700000, away(6)), { up: SIT });                    // a bump in the cart, sitting
+  const bunker = encodeSwing(21, cartCtx(3300000, away(8)), { up: [0, 0.9, 0.44] });         // knees bent 26°: still standing
+  const [s] = sessions(rows([encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2), seated, bunker]));
+  assert.ok(s.up && tiltDeg(STAND, s.up) < 1, `up ${s.up}`);
+  assert.ok(tiltDeg(swingShape(seated).gravity, s.up) > 70);
+  assert.equal(s.notShot.get(20), 'cart');
+  assert.equal(s.notShot.get(21), undefined);
+  assert.equal([...s.notShot.values()].filter((v) => v === 'cart').length, 1);
+  // The tracker turned over in the pocket halfway: the same axis.
+  const flipped = [...golf(2).slice(0, 2), ...golf(4, STAND.map((v) => -v)).slice(2)];
+  const up2 = uprightAxis(rows(flipped));
+  assert.ok(tiltDeg(STAND, up2) < 1);
+  // Under three clear swings: no axis, so nothing is hidden for sitting.
+  const [few] = sessions(rows([encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2).slice(0, 2), seated]));
+  assert.equal(few.up, null);
+  assert.equal(few.notShot.get(20), undefined);
+  // One seated "clear" swing among them doesn't tip the axis.
+  assert.ok(tiltDeg(STAND, uprightAxis(rows([...golf(2), encodeSwing(9, cartCtx(9e6, away(12)), { turn: 1, still: 5, up: SIT })]))) < 1);
+});
+
+test('cart: a restart mid-round takes the log\'s up once one of its clear swings agrees; a session on a table doesn\'t', () => {
+  const later = (ms) => cartCtx(5e6 + ms, away(20 + ms / 1e5));
+  const bytes = [
+    encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2),
+    encodeSession(10, true, later(0), 250, 1000),                    // restarted on the 5th hole
+    encodeSwing(11, later(100000), { turn: 1, still: 5, up: STAND }),
+    encodeSwing(12, later(400000), { up: SIT }),                     // sitting in the cart
+    encodeSession(20, true, later(9e6), 250, 1000),                  // at home, the tracker flat on a table
+    encodeSwing(21, later(9.1e6), { up: [0, 0, 1] }),
+  ];
+  const [, restart, table] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+  assert.ok(restart.up);
+  assert.equal(restart.notShot.get(12), 'cart');
+  assert.equal(table.up, null);
+  assert.equal(table.notShot.get(21), undefined);
+});
+
+test('cart: rides from the track (sitting while the cart moves), and swings around them are not shots', async () => {
+  const { encodeTrack, cartRides, CART } = await import('../js/capturelog.js');
+  const start = 2400000, o = away(5);
+  const step = (m) => ({ lat: o.lat + m / 111000, lon: o.lon });
+  // A second a summary: 40 s standing, 24 s sitting while the cart drives
+  // 96 m, 40 s standing, 16 s crouched over a putt in one place, 40 s standing.
+  const plan = [['stand', 40], ['ride', 24], ['stand', 40], ['crouch', 16], ['stand', 40]];
+  const secs = [];
+  let metre = 0;
+  for (const [what, n] of plan) for (let i = 0; i < n; i++) { secs.push({ what, gravity: what === 'stand' ? STAND : SIT, m: metre }); if (what === 'ride') metre += 4; }
+  const tracks = [];
+  for (let i = 0; i < secs.length; i += 8) {
+    const part = secs.slice(i, i + 8);
+    tracks.push(encodeTrack(100 + i / 8, cartCtx(start + i * 1000, step(part[0].m)), part, part[0].what === 'ride' ? 4 : 0.2));
+  }
+  const rideEnd = start + 64000, crouchEnd = start + 120000;
+  const bytes = [
+    encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2),
+    encodeSwing(30, cartCtx(rideEnd + 3000, step(96)), { up: STAND }),                     // getting out: 3 s after standing up
+    encodeSwing(31, cartCtx(rideEnd + 25000, away(9)), { turn: 1, still: 5, up: STAND }),   // a shot 25 s later
+    encodeSwing(32, cartCtx(crouchEnd + 2000, away(11)), { up: STAND }),                   // 2 s after the crouch: no ride, so not hidden for it
+    ...tracks,
+  ];
+  const [s] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+  assert.equal(s.rides.length, 1);
+  const r = s.rides[0];
+  assert.equal(r.from, 100000 + start + 40000);
+  assert.equal(r.to, 100000 + rideEnd);
+  assert.ok(r.moved >= 80 && r.speed === 4, `moved ${r.moved} speed ${r.speed}`);
+  assert.equal(s.notShot.get(30), 'cart');
+  assert.equal(s.notShot.get(31), undefined);
+  assert.notEqual(s.notShot.get(32), 'cart');
+  // A ride needs CART.minMs of sitting: a short sit isn't one.
+  assert.equal(cartRides(s.tracks.map((k) => ({ ...k, seconds: k.seconds.slice(0, 1) })), s.up).length, 0);
+  assert.equal(CART.afterMs, 8000);
+  // The export carries the axis, the rides and each swing's lean.
+  const out = exportJson(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+  assert.equal(out.version, 10);
+  const xs = out.logs[0].sessions[0];
+  assert.equal(xs.upright_axis.length, 3);
+  assert.equal(xs.cart_rides.length, 1);
+  assert.ok(xs.cart_rides[0].start < xs.cart_rides[0].end);
+  assert.equal(xs.swings.find((w) => w.seq === 30).not_shot, 'cart');
+  assert.ok(xs.swings.every((w) => w.address_tilt_deg != null && w.address_gravity_g.length === 3));
+});
+
+test('same spot: a clear golf swing beats a knock or waggle beside it, even one as loud', () => {
+  const p = { lat: -27.33, lon: 152.97 };
+  const bytes = [
+    encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2),
+    encodeSwing(10, cartCtx(9000000, p), { still: 60, up: STAND }),              // a knock at address: loud, no turn, moving before
+    encodeSwing(11, cartCtx(9030000, p), { turn: 1, still: 5, impactMs: 25, up: STAND }),   // the shot 30 s later
+  ];
+  const [s] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+  assert.equal(s.notShot.get(10), 'same spot');
+  assert.equal(s.notShot.get(11), undefined);
+});
+

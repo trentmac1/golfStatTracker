@@ -46,6 +46,10 @@ Replaces two parts of [short-game.md](short-game.md): "Capture mode additions (P
 
 **Round use:** chosen per round ("Chips and putts: From the tracker (beta)" when picking Shot tracker; `round.shortGame`; remembered as `roundShortGame`). Putts fill `holes[n].putts` with `puttsAuto`; chips become tracker shots (`shortGame: 'chip'`, ids `stk-<log>-<seq>`, deletable like any tracker shot) and fill `chips` with `chipsAuto`. Only holes play has reached. Dashed outline when from the tracker; tapping the tracker's putt count confirms it; anything the player sets stays. The hole screen warns if the tracker's firmware is older than 0.7.0. "Enter them" rounds are unchanged.
 
+## Taking the ball out of the hole (26 Dec, app 0.34.0)
+
+Trent's double presses as he took the ball out (two on 26 Dec at Wantima, three on 18 Dec at Keperra) mark the hole-out. On all five, the last putt the tracker felt came 10–18 s before the press, then the bend for the ball 4–8 s before it. Most bends twist too much to be a stroke (other over 20), but four of the five turned back 110–155 deg/s and kept moving (still-after 55–64), and on 26 Dec one of them (hole 4) and the same shape on hole 5 were counted as putts. Every other putt felt on both rounds turned back 50 or less. Rule (`isPickUp`): on the green, back over 60 and still-after 50 or more is the ball coming out of the hole, not a putt; it also comes last within 3 s, so it can't crowd out a tap-in. Holes where the putt estimate matches Trent's count: 26 Dec 9 → 10 of 14, 18 Dec 11 of 18 unchanged; chips unchanged. Also from 0.34.0: no chip or putt candidates made sitting down or around a cart ride ([cart-rounds.md](cart-rounds.md)).
+
 ## IMU glitch (fixed in 0.7.0)
 
 About 3.7% of raw IMU samples since October had their tail words replaced by copies of the word before (read while the LSM6DS3 was still writing them). `imu::poll()` now leaves the newest whole sample in the FIFO. Swing thresholds were tuned on the glitchy data; recheck them on the next round.

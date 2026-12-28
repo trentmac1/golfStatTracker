@@ -349,6 +349,8 @@ export function nearMiss(j) {
 // pin (planTrackerShots), so they have no line here.
 export const HIDDEN_WHY = { thud: 'it sounded like a thud', jolt: 'the tracker jumped like a knock', 'no turn': 'your hips hardly turned', 'same spot': 'another swing from near here was saved' };
 
+const SETTLED_WHY = 'the round was already finished';
+
 // Possible shots are one per spot and stay clear of shots: none within
 // POSSIBLE_M and POSSIBLE_MS of a shot or of a louder possible shot. Was 15 m
 // and 90 s from shots, 10 m and 60 s between them; 3 minutes (7 Nov 2026)
@@ -410,7 +412,8 @@ export function teeLies(course, shots, holes) {
 // settled: a finished round, already put right by the player: shots only
 // change hole, and none come or go, however the rules for finding them have
 // changed since it was played. A round reopened after it was finished is
-// settled up to then (round.settledTo, ms).
+// settled up to then (round.settledTo, ms). A shot they'd add there is a ?
+// pin instead.
 export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null, settled = false }) {
   const dismissed = new Set(round.trackerDismissed ?? []);
   const isChip = (s) => s.shortGame === 'chip';
@@ -438,10 +441,11 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     .map(([id, w]) => ({ id, lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000 }));
   const late = lateMarks(byHand.filter((s) => !spoken.has(s.id)), isNew);
   for (const id of late.values()) spoken.add(id);   // not a chip's too
-  const want = new Map();
+  const want = new Map(), after = [];   // after: found once the round was settled
   for (const [id, w] of usable) {
-    if (late.has(id) || byHand.some((s) => isMark(s, w)) || (!have.has(id) && (settledAt(w.time * 1000) || spotTaken(w, id)))) continue;
-    want.set(id, w);
+    if (late.has(id) || byHand.some((s) => isMark(s, w)) || (!have.has(id) && spotTaken(w, id))) continue;
+    if (!have.has(id) && settledAt(w.time * 1000)) after.push({ w, why: SETTLED_WHY, kind: 'hidden' });
+    else want.set(id, w);
   }
   const gone = (s) => present && s.tracker?.logId != null && !present.has(s.tracker.logId);
   const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s) && !gone(s) && !settledAt(s.time)).map((s) => s.id);
@@ -508,7 +512,8 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
         }
         continue;
       }
-      if (settledAt(c.time) || have.has(c.id) || answered(c)) continue;
+      if (have.has(c.id) || answered(c)) continue;
+      if (settledAt(c.time)) { after.push({ w: { ...c.c, peakGyro: Math.round(c.c.peak) }, why: SETTLED_WHY, kind: 'chip' }); continue; }
       add.push({
         id: c.id, roundId: round.id, hole: c.hole, seq: ++seq, lat: c.lat, lon: c.lon,
         accuracy: c.hdop != null ? Math.max(2.5, c.hdop * 2.5) : 5, time: c.time,
@@ -548,7 +553,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     ...hidden.filter((w) => w.why !== 'cart').map((w) => ({ w, why: HIDDEN_WHY[w.why] ?? w.why, kind: 'hidden' })),
     ...rejects.map((j) => ({ w: j, why: nearMiss(j), kind: 'reject' })).filter((c) => c.why),
   ].filter(({ w, kind }) => (w.maybe ?? (kind !== 'hidden' || !w.pos || !(metresFromGreen(course, w.pos) > HIDDEN_GREEN_M))) && w.pos && !over(w))
-    .concat(unsure.map(({ c }) => ({ w: { ...c, peakGyro: Math.round(c.peak) }, why: 'it moved more like a practice chip', kind: 'chip' })))
+    .concat(unsure.map(({ c }) => ({ w: { ...c, peakGyro: Math.round(c.peak) }, why: 'it moved more like a practice chip', kind: 'chip' })), after)
     .map(({ w, why, kind }) => ({ id: (kind === 'chip' ? strokeId : shotId)(w.logId, w.seq), lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000, why, kind,
       peakGyro: w.peakGyro ?? null, impact: w.impactLevel ?? null, logId: w.logId, seq: w.seq, hdop: w.hdop }))
     .filter((c) => !onGreen(course, c) && !dismissed.has(c.id) && !have.has(c.id))

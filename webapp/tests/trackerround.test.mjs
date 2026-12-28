@@ -508,6 +508,9 @@ test('checking a finished round only moves shots between holes: none come or go'
   const on = [...swings, swing(7, 5, 960000, at(63, 360))];
   const again = planTrackerShots({ round: { ...beta, settledTo: t0 + 800000 }, course, shots: shots(), swings: on, presses: [], strokes });
   assert.deepEqual([again.add.map((s) => s.id), again.remove], [[shotId(7, 5)], []]);
+  // The ones it would have found before that are ? pins, to add with a tap.
+  const why = 'the round was already finished';
+  assert.deepEqual(again.possible.map((p) => [p.id, p.hole, p.why]), [[shotId(7, 3), 1, why], [strokeId(7, 22), 1, why]]);
 });
 
 test('chips: one the player has changed isn\'t added a second time when the real stroke turns up beside it', () => {

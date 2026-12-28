@@ -7,7 +7,7 @@ Every shot of three tracker rounds was timed from the raw motion and compared wi
 - Trent, with **Export all three** after a round on 0.34.0: "This includes new data using the updated fixes. Improve the detection using max effort where beneficial."
 - **App only, no reflash.** Everything the new rules need is already in the tracker's records.
 - **A shot needs a golf turn.** All 15 false full shots the old rules saved on the three rounds were made with the hips hardly turning: walking, handling a club, a waggle, a knock.
-- **A round you've finished keeps its shots.** *Check shots* on a finished round only moves shots between holes; it never adds or removes one, however the rules have changed since (you've already put the round right). The same goes for a round opened again with *Reopen round*, up to when it was finished (`round.settledTo`); shots played after that are found as usual. Without this, the new rules would add 2 to 4 shots to each of the three rounds, beside the marks and ? pins Trent used for them.
+- **A round you've finished keeps its shots.** *Check shots* on a finished round only moves shots between holes; it never adds or removes one, however the rules have changed since (you've already put the round right). The same goes for a round opened again with *Reopen round*, up to when it was finished (`round.settledTo`); shots played after that are found as usual. A shot the new rules find in the settled part, with none on the map near it, is a **?** pin (*the round was already finished*) to add with a tap. Without this, the new rules would add 2 to 4 shots to each of the three rounds, most of them beside the marks and ? pins Trent used for the same shots.
 - **The hole screen waits for you.** It moves on once the hole's putts or score are in and you've stopped touching it (below). Trent puts the putts in while walking off, which is when 0.34.0 kept moving the screen.
 - Claude chose the rules and thresholds; each is a named constant that can be changed without a reflash.
 
@@ -113,6 +113,8 @@ Each round replayed from the raw records with nothing entered by hand, old rules
 - **Check shots**, and opening the round again, adds, removes and moves nothing on the three saved rounds.
 - The hole screen in Chromium on a made-up course: it stays while the putts aren't in, moves 30 s after they are, a double tap on › doesn't skip a hole, *Back* holds, and reopening the app on a finished hole goes straight on.
 - Tests (made-up data): `capture`, `shortgame`, `trackerround` and `holeplay`.
+
+One swing on 26 Dec looks like a real shot that isn't in the round: hole 6 at 3:32 pm, 130 m after the 3-wood and 78 m before the chip, a 53° turn from standing still and a loud strike. It isn't counted either way in the table. Reopening the round offers it as a ? pin.
 
 Not found by themselves: a wedge that went 14 m, taken for the same spot as the shot after it (28 Dec, hole 6), and a putt from off the green (18 Dec, hole 6), both now ? pins; and one chip on 26 Dec's hole 13 that can't be made out in the data.
 

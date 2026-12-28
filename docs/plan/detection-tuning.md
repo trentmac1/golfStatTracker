@@ -107,7 +107,7 @@ Each round replayed from the raw records with nothing entered by hand, old rules
 
 - Every shot found is on the right hole, and none could be either.
 - **These are the rounds the rules were tuned on, so expect the next one to be a little worse.** Two checks of how much:
-  - Each threshold set again from two of the rounds only, then tried on the third: 122 of 123 full shots with none false, 27 of 29 chips with 3 false, and the putt count right on 35 of 50 holes. (The kinds of rule were still chosen with all three in view.)
+  - Every threshold set again from two of the rounds only, then tried on the third (searched two ways): 120 to 122 of 123 full shots with none false, 25 to 27 of 29 chips with 3 or 4 false, and the putt count right on 35 of 50 holes. (The kinds of rule were still chosen with all three in view.)
   - Each threshold moved about 10–20% either way on its own: 24 of the 35 changes made no difference, and the worst lost 4 shots (a turn of 45° instead of 40°). The closest calls are that turn, how quiet a quiet swing can be, and a chip's sound and distance at the edge of the green.
 - **During a round**, syncing every minute: 4 things show that aren't shots over the three rounds (31 before, most of which stayed). Two are on the 1st hole before the app knows which way up the tracker sits. All go within 5 minutes.
 - **Check shots**, and opening the round again, adds, removes and moves nothing on the three saved rounds.

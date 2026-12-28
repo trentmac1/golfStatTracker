@@ -5,7 +5,7 @@ import { distance, bearing } from '../geo.js';
 import { deriveHole, deriveRound, emptyHoleStat, playOrder, sortShots, reorderShots, holeFor, holeLabel, baseHoleN } from '../stats.js';
 import { tracker, canRecord, canDetectStrokes } from '../transport.js';
 import { prepareTracker, dismissTrackerShot, logHole, acceptPossible, dismissPossible, teeLies } from '../trackerround.js';
-import { planPlay, holeFixed, heldByHand, ADVANCE } from '../holeplay.js';
+import { planPlay, holeFixed, entered, finishedWith, moveOnFrom, QUIET_MS } from '../holeplay.js';
 import { noteFix, trail } from '../trail.js';
 import { nth } from '../bests.js';
 import { finishRound } from '../roundend.js';
@@ -40,9 +40,15 @@ const SCORE_NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par'
 
 // Moving on by itself (0.32.0, docs/plan/hole-tracking.md). `nav` is set
 // just before the app moves the screen on (the next hole says so and offers
-// Back). After the player chooses a hole by hand, the app doesn't move on
-// again until something new happens (heldByHand in holeplay.js).
+// Back). When it may is moveOnFrom's (holeplay.js): it needs to know when the
+// screen was last touched and when the app last came to the front.
 let nav = null;
+let touchedAt = 0, openedAt = Date.now();
+globalThis.document?.addEventListener('pointerdown', () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) openedAt = Date.now(); });
+// A tap on › this soon after the screen moved on by itself was meant for the
+// hole before: it would go two holes on.
+const DOUBLE_MS = 2000;
 
 export async function holeView(root, { roundId, hole }) {
   const round = await db.get('rounds', roundId);
@@ -87,6 +93,7 @@ export async function holeView(root, { roundId, hole }) {
   const nowFix = () => { const f = gps.latest(); return f && Date.now() - f.time < 30000 && (f.accuracy ?? 99) <= 25 ? f : null; };
   const rules = (extra = {}) => planPlay({ course, round, shots: modelShots(), evidence: (session.roundId === roundId && session.evidence) || { events: [], trackTimes: [] },
     phone: trail(roundId), now: nowFix(), ...extra });
+  const shownAt = Date.now();
   let checkedAt = 0, checkTimer = null, noteTimer = null;
 
   // Shots marked before the hole map was downloaded get their lie now, and
@@ -1012,7 +1019,7 @@ export async function holeView(root, { roundId, hole }) {
   // by then (the hole rules use it to know you've moved on).
   function noteDone(h) {
     if (!live) return;
-    if (h.score != null || (h.putts != null && !h.puttsAuto)) h.doneAt ??= Date.now();
+    if (entered(h)) h.doneAt ??= Date.now();
     else delete h.doneAt;
   }
   async function save() { noteDone(hs()); await db.put('rounds', round); render(); checkAdvance(); }
@@ -1229,7 +1236,7 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'mark') markBall();
     else if (a === 'either') openEither(b.dataset.id);
     else if (a === 'prev') go(-1);
-    else if (a === 'next') go(1);
+    else if (a === 'next') { if (!(arrived?.by === 'auto' && Date.now() - shownAt < DOUBLE_MS)) go(1); }
     else if (a === 'finish') finishRound(roundId, b);
     else if (a === 'shot') openShot(b.dataset.id);
     else if (a === 'score') editScore();
@@ -1364,32 +1371,29 @@ export async function holeView(root, { roundId, hole }) {
 
   // ---------- moving on by itself ----------
   // The hole rules (holeplay.js) over the whole round with the phone's
-  // position now: once play is on a later hole by ADVANCE or more, the
-  // screen moves on as for a tap on ›. Not while a sheet is open, the map is
-  // being dragged or the tee and green are being marked, and never from the
-  // last hole (Finish round is yours). Off with "I'll move it" on the start
-  // sheet (round.autoAdvance false).
+  // position now: once play is on a later hole, and this one is finished with
+  // (moveOnFrom), the screen moves on as for a tap on ›. Not while a sheet is
+  // open or the tee and green are being marked, and never from the last hole
+  // (Finish round is yours). Off with "I'll move it" on the start sheet
+  // (round.autoAdvance false).
   function checkAdvance() {
     clearTimeout(checkTimer);
     checkTimer = null;
-    if (!autoOn() || pos >= order.length - 1 || !root.isConnected) return;
-    if (Date.now() - checkedAt < 3000) { checkTimer = setTimeout(checkAdvance, 3000); return; }
-    // Looking back over earlier holes: leave the screen where it is.
-    const furthest = Math.max(pos, ...(round.holeLog ?? []).map((e) => order.indexOf(e.hole)));
-    if (furthest - pos > 1) return;
+    if (!autoOn() || pos >= order.length - 1 || !root.isConnected || !finishedWith(round, order, n, shots)) return;
+    const later = (ms) => { checkTimer = setTimeout(checkAdvance, ms); };
+    const touched = touchedAt + QUIET_MS - Date.now();
+    if (touched > 0) { later(touched); return; }
+    if (Date.now() - checkedAt < 3000) { later(3000); return; }
     checkedAt = Date.now();
-    let play;
-    try { play = rules(); } catch (e) { console.warn('hole rules', e); return; }
-    const b = play.beyond(n);
-    if (!b || b.lead < ADVANCE) return;
-    // Chosen by hand: only something new since moves it on again.
-    if (heldByHand(round, play.events)) return;
-    if (document.querySelector('dialog[open]') || editing || aimDragging || targetFor || Date.now() - userMovedAt < 5000) {
-      checkTimer = setTimeout(checkAdvance, 4000);
-      return;
-    }
-    moveOn(b.hole);
+    let to;
+    try { to = moveOnFrom({ round, play: rules(), n, shots, touchedAt, openedAt }); } catch (e) { console.warn('hole rules', e); return; }
+    if (!to) return;
+    if (to.wait) { later(to.wait); return; }
+    if (document.querySelector('dialog[open]') || editing || aimDragging || targetFor) { later(4000); return; }
+    moveOn(to.hole);
   }
+  const onShow = () => { if (!document.hidden) checkAdvance(); };
+  document.addEventListener('visibilitychange', onShow);
   function moveOn(hole) {
     if (!root.isConnected || hole === n) return;
     nav = { roundId, by: 'auto', from: n };
@@ -1420,6 +1424,7 @@ export async function holeView(root, { roundId, hole }) {
       clearInterval(windTimer);
       clearTimeout(checkTimer);
       clearTimeout(noteTimer);
+      document.removeEventListener('visibilitychange', onShow);
       offTracker();
       unsub();
       chrome.destroy();

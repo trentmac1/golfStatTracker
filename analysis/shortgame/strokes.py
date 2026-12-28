@@ -18,18 +18,28 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.join(HERE, '..', '..', 'firmware')
 
-# The app's rules (keep in step with webapp/js/shortgame.js).
-STROKE = dict(peak=18, area=10, pre=8, dur_lo=250, dur_hi=1200, peak_max=150, max_other=20,
-              tap_peak=12, tap_area=4, tap_dur_lo=150, tap_other=12, tap_back=60, gap_ms=3000,
-              chip_sound=11, chip_peak=50)
+# The app's rules (keep in step with webapp/js/shortgame.js). 0.35.0 (28 Dec
+# 2026) retuned them on three rounds (docs/plan/detection-tuning.md); the
+# 26 Nov practice recording hasn't been scored with these values, and its
+# chips, played indoors, were smaller than any on a course.
+STROKE = dict(peak=18, area=10, pre=8, dur_lo=300, dur_hi=1200, peak_max=250, max_other=20, other_share=0.28,
+              tap_peak=12, tap_area=4, tap_dur_lo=300, tap_other=12, tap_back=0.4, gap_ms=3000,
+              chip=dict(peak=45, area=16, pre=18.5, dur_lo=150, dur_hi=900, other=0.35, back=0.4, post=57),
+              chip_sound=12, chip_peak=50)
 
 def is_stroke(c, R=STROKE):
     return (c['peak'] >= R['peak'] and c['area'] >= R['area'] and c['pre'] <= R['pre']
-            and R['dur_lo'] <= c['dur_ms'] <= R['dur_hi'] and c['peak'] <= R['peak_max'] and c['other'] <= R['max_other'])
+            and R['dur_lo'] <= c['dur_ms'] <= R['dur_hi'] and c['peak'] <= R['peak_max']
+            and c['other'] <= max(R['max_other'], R['other_share'] * c['peak']))
 
 def is_tap(c, R=STROKE):
     return (not is_stroke(c, R) and c['peak'] >= R['tap_peak'] and c['area'] >= R['tap_area'] and c['pre'] <= R['pre']
-            and R['tap_dur_lo'] <= c['dur_ms'] <= R['dur_hi'] and c['other'] <= R['tap_other'] and c['neg'] <= R['tap_back'])
+            and R['tap_dur_lo'] <= c['dur_ms'] <= R['dur_hi'] and c['other'] <= R['tap_other'] and c['neg'] <= R['tap_back'] * c['peak'])
+
+def is_chip(c, R=STROKE):
+    C = R['chip']
+    return (c['peak'] >= C['peak'] and c['area'] >= C['area'] and c['pre'] <= C['pre'] and C['dur_lo'] <= c['dur_ms'] <= C['dur_hi']
+            and c['other'] <= C['other'] * c['peak'] and c['neg'] <= C['back'] * c['peak'] and c['post'] <= C['post'])
 
 def build():
     exe = os.path.join(tempfile.gettempdir(), 'replay_strokes')
@@ -66,13 +76,14 @@ def candidates(exe, rec):
 
 def strokes(cands, R=STROKE):
     # One per 3 s: full-size before a tap-in, then least twist back, then biggest.
-    ok = [dict(c, tap=not is_stroke(c, R)) for c in cands if is_stroke(c, R) or is_tap(c, R)]
+    ok = [dict(c, tap=is_tap(c, R) and not is_chip(c, R)) for c in cands if is_stroke(c, R) or is_tap(c, R) or is_chip(c, R)]
     ok.sort(key=lambda c: (c['tap'], c['neg'], -c['peak'])); kept = []
     for c in ok:
         if all(abs(c['t_ms'] - k['t_ms']) > R['gap_ms'] for k in kept): kept.append(c)
     for c in kept:
-        # A tap-in only counts on the green, so it's a putt.
-        c['kind'] = 'putt' if c['tap'] else 'chip' if (c['high'] >= R['chip_sound'] if c['high'] > 0 else c['peak'] >= R['chip_peak']) else 'putt'
+        # On a course the green says which; here, its shape, then its sound.
+        struck = c['high'] >= R['chip_sound'] if c['high'] > 0 else c['peak'] >= R['chip_peak']
+        c['kind'] = 'chip' if is_chip(c, R) and (struck or not is_stroke(c, R)) else 'putt'
     return sorted(kept, key=lambda c: c['t_ms'])
 
 def score(found, labels):

@@ -17,7 +17,7 @@ import { distance, toLocal } from './geo.js';
 import { pointInPolygon } from './greens.js';
 import { holeLine } from './holemap.js';
 import { holeFor, greenRadius, baseHoleN, playOrder } from './stats.js';
-import { isStroke, isTapIn } from './shortgame.js';
+import { isStroke, isTapIn, isChip } from './shortgame.js';
 
 // How sure is sure. A shot whose best hole leads the hole either side by
 // less than EITHER shows on both; one already on both stays so until its
@@ -46,7 +46,7 @@ export const M = {
   greenNear: 35, lineNear: 25, lineMid: 60, lineFar: 150, stall: 8,
   greenZone: 4, pointZone: 2, teeZone: 8, puttBand: 3, chipBand: 40, pinNear: 8,
   dwellGreen: 24, dwellTee: 20, dwellGap: 20, puttGap: 240,
-  screenStay: 45, screenPeek: 180, walk: 1.6, cart: 4, puttTime: 60, cover: 120,
+  screenStay: 45, screenPeek: 180, walk: 1.6, cart: 4, puttTime: 60, cover: 120, putted: 900,
   hdop: 4, phoneAcc: 20, phoneStep: 3, nowTee: 10,
 };
 
@@ -224,13 +224,13 @@ export function strokeVisits(strokes, shapes) {
   const on = [], chips = [];
   for (const c of strokes ?? []) {
     if (!c.pos || !c.time) continue;
-    const stroke = isStroke(c);
-    if (!stroke && !isTapIn(c)) continue;
+    const putt = isStroke(c) || isTapIn(c), chip = isChip(c);
+    if (!putt && !chip) continue;
     const g = greenNear(c.pos, shapes, M.chipBand);
     if (!g) continue;
     const band = g.S.poly ? M.puttBand : 0;
-    if (g.d <= band) on.push({ t: c.time * 1000, base: g.S.base });
-    else if (stroke) chips.push({ kind: 'chip', t: c.time * 1000, base: g.S.base });
+    if (putt && g.d <= band) on.push({ t: c.time * 1000, base: g.S.base });
+    else if (chip) chips.push({ kind: 'chip', t: c.time * 1000, base: g.S.base });
   }
   on.sort((a, b) => a.t - b.t);
   const putts = [];
@@ -262,8 +262,14 @@ export function trackerEvidence(course, { strokes = [], presses = [], track = []
   const shapes = courseShapes(course);
   const fixes = track.filter((r) => r.pos && r.time && (r.hdop == null || r.hdop <= M.hdop))
     .map((r) => ({ t: r.time * 1000, p: r.pos })).sort((a, b) => a.t - b.t);
+  const played = strokeVisits(strokes, shapes), pins = pinVisits(presses, shapes);
+  // Nobody chips at a green they've putted: those are practice swings, often
+  // on the next tee, and said the hole before was still being played (28 Dec,
+  // holes 4 and 12).
+  const done = [...played.filter((e) => e.kind === 'putt'), ...pins];
+  const late = (e) => e.kind === 'chip' && done.some((d) => d.base === e.base && e.t > d.t && e.t - (d.end ?? d.t) <= M.putted * 1000);
   return {
-    events: [...strokeVisits(strokes, shapes), ...pinVisits(presses, shapes), ...trailVisits(fixes, shapes, 'track')],
+    events: [...played.filter((e) => !late(e)), ...pins, ...trailVisits(fixes, shapes, 'track')],
     trackTimes: fixes.map((f) => f.t),
   };
 }
@@ -286,6 +292,9 @@ export function phoneFixes(phone) {
 // the hole on screen (0.34.0). Only marks from 0.32.0-0.33.0 can have
 // holeAuto, when the rules placed them, and stay theirs to move.
 export const holeFixed = (s) => !!(s.holeByHand || s.edited || s.accepted || s.order != null || (s.source !== 'tracker' && !s.holeAuto));
+
+// The player has put the hole's putts or score in (not the beta's own count).
+export const entered = (hs) => !!hs && (hs.score != null || (hs.putts != null && !hs.puttsAuto));
 
 // The longest run of fixed shots in hole order (by time); the rest (a shot
 // marked on an earlier hole after moving on) say nothing about when.
@@ -382,7 +391,7 @@ export function planPlay({ course, round, shots = [], evidence = null, strokes, 
   for (const [n, hs] of Object.entries(round.holes ?? {})) {
     const k = kOf(Number(n));
     if (k == null || !hs) continue;
-    if ((hs.putts != null && !hs.puttsAuto) || hs.score != null) complete.add(k);
+    if (entered(hs)) complete.add(k);
     if (hs.doneAt) events.push({ kind: 'done', t: hs.doneAt, k });
   }
   // A finished round ended on its last hole, played (unless it was cut short).
@@ -614,28 +623,77 @@ export function settle(shot, r) {
   return { hole: r.hole, maybeHole: r.other };
 }
 
-// ---------- moving on by itself after a hole chosen by hand ----------
+// ---------- moving on by itself ----------
 // Once the player chooses a hole by hand, the hole screen doesn't move on by
-// itself again until something new has happened since: a shot, putts felt or
-// entered, a pin, a chip, time on a green or a tee. From 0.34.0, after the
-// 26 Dec round at Wantima, where the screen went from hole 5 to 6 by itself
-// five times in half a minute while Trent kept going back to 5:
+// itself again until something new has happened since: a shot, putts felt, a
+// pin, a chip or time on a green or tee of a later hole, or this hole's putts
+// entered. From 0.34.0, after the 26 Dec round at Wantima, where the screen
+// went from hole 5 to 6 by itself five times in half a minute while Trent
+// kept going back to 5:
 // - never within HOLD_MS of the choice, whatever comes in;
 // - time on the same tee or green as when they chose (within HOLD_MS before)
 //   isn't new: a visit there starts again after a gap in fixes or a fix off
 //   the tee;
+// - nor is anything on the hole on screen itself (0.35.0): it only says that
+//   hole is still being played;
 // - the choice is the latest 'hand' entry of round.holeLog, so it holds after
 //   the app reopens too (it was only in memory).
-// events: planPlay's. Returns true while the screen should stay.
+// play: planPlay's; n: the hole on screen. Returns true while it should stay.
 export const HOLD_MS = 60000;
 export const NEW_EVIDENCE = new Set(['shot', 'putt', 'dwell', 'pin', 'tee', 'done', 'chip']);
-export function heldByHand(round, events, now = Date.now()) {
+export function heldByHand(round, play, n, now = Date.now()) {
   let hand = null;
   for (const e of round?.holeLog ?? []) if (e.by === 'hand' && (!hand || e.at >= hand.at)) hand = e;
   if (!hand) return false;
   if (now - hand.at < HOLD_MS) return true;
+  const { order, events } = play, at = order.indexOf(n);
+  const ahead = new Set(order.slice(at + 1).map(baseHoleN));
+  ahead.delete(baseHoleN(n));
   const visit = (e) => e.kind === 'tee' || e.kind === 'dwell';
   const was = events.filter((e) => visit(e) && e.t <= hand.at && (e.end ?? e.t) >= hand.at - HOLD_MS);
   const again = (e) => visit(e) && was.some((v) => v.kind === e.kind && v.base === e.base);
-  return !events.some((e) => e.t > hand.at && NEW_EVIDENCE.has(e.kind) && !again(e));
+  const onward = (e) => {
+    if (e.kind === 'done') return e.k >= at;
+    if (e.kind === 'shot') return (e.fixed ?? order.indexOf(play.shot(e.id)?.hole)) > at;
+    return ahead.has(e.base);
+  };
+  return !events.some((e) => e.t > hand.at && NEW_EVIDENCE.has(e.kind) && onward(e) && !again(e));
+}
+
+// Whether the hole screen, on hole n, moves on by itself now, and where to
+// (0.35.0). On 28 Dec eight of its ten moves came just as Trent opened the
+// phone to put the hole's putts in, and were undone within two seconds. So,
+// with play on a later hole by ADVANCE or more and no hold (above):
+// - only once the hole is finished with (finishedWith);
+// - not within QUIET_MS of a touch, nor within LOOK_MS of the hole coming on
+//   screen or the app being opened, so never under a finger or while the hole
+//   is being tidied up. A hole whose putts went in before the app was opened
+//   is the exception: it goes straight on;
+// - looking back two or more holes, only once the app has been put away and
+//   opened again;
+// - from a hole that's been entered, to the first later hole with shots on it
+//   that hasn't, up to the one being played (28 Dec: 13 was still on screen
+//   after 14 was holed out). Otherwise to the hole being played.
+// shots: the round's; touchedAt, openedAt: when the screen was last touched
+// and the app last came to the front (ms). Returns { hole } to move to,
+// { wait: ms } to look again then, or null to leave it.
+export const QUIET_MS = 30000, LOOK_MS = 15000;
+const savedOn = (shots, hole) => shots.some((s) => s.hole === hole && s.maybeHole == null);
+// Its putts or score are in, or a shot is already saved on a later hole.
+export function finishedWith(round, order, n, shots) {
+  const at = order.indexOf(n);
+  return at >= 0 && (entered(round.holes?.[n]) || order.some((h, k) => k > at && savedOn(shots, h)));
+}
+export function moveOnFrom({ round, play, n, shots = [], touchedAt = 0, openedAt = 0, now = Date.now() }) {
+  const { order } = play, at = order.indexOf(n), b = play.beyond(n);
+  if (at < 0 || !b || b.lead < ADVANCE || !finishedWith(round, order, n, shots) || heldByHand(round, play, n, now)) return null;
+  const hs = round.holes?.[n], done = entered(hs), to = order.indexOf(b.hole);
+  const log = round.holeLog ?? [], last = log.at(-1), prev = log.at(-2);
+  const lookingBack = last?.by === 'hand' && last.hole === n && prev != null && order.indexOf(prev.hole) > at && to - at > 1;
+  if (lookingBack && !(openedAt > Math.max(touchedAt, last.at))) return null;
+  const shown = last?.hole === n ? last.at : 0;
+  const ready = Math.max(touchedAt + QUIET_MS, shown + LOOK_MS, done && hs.doneAt < openedAt ? 0 : openedAt + LOOK_MS);
+  if (now < ready) return { wait: ready - now };
+  if (done) for (let k = at + 1; k < to; k++) if (savedOn(shots, order[k]) && !entered(round.holes?.[order[k]])) return { hole: order[k] };
+  return { hole: b.hole };
 }

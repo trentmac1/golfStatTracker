@@ -124,12 +124,13 @@ function eitherNote(round, shots) {
 
 // A finished tracker round through the hole rules again (0.32.0), for
 // rounds played before them: each tracker shot goes on the hole the whole
-// round points to. Shots put on a hole by hand stay. What moved is listed,
-// with a way to put it all back (those shots then stay where they were).
+// round points to. Shots put on a hole by hand stay, and none are added or
+// taken away (0.35.0): you've already put the round right. What moved is
+// listed, with a way to put it all back (those shots then stay where they were).
 async function recheck(round, course) {
-  if (!(await confirmSheet('Check that each tracker shot in this round is on the right hole? Shots you put on a hole yourself stay where they are.', 'Check shots', false))) return;
+  if (!(await confirmSheet('Check that each tracker shot in this round is on the right hole? Shots you put on a hole yourself stay where they are, and none are added or taken away.', 'Check shots', false))) return;
   const before = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, { hole: s.hole, lie: s.lie ?? null }]));
-  const res = await reconcileTrackerShots(round, course);
+  const res = await reconcileTrackerShots(round, course, { settled: true });
   const moves = res.moves ?? [];
   const now = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, s]));
   const either = res.either ?? 0;
@@ -369,6 +370,9 @@ export async function cardView(root, { roundId }) {
       await saveNotes();
       await finishRound(roundId, e.target.closest('[data-a]'));
     } else if (a === 'reopen') {
+      // You put it right before finishing: a sync leaves the shots up to then
+      // as they are (planTrackerShots). Not if its last ones never came over.
+      if (round.finishedAt && !round.syncPending) round.settledTo = Date.parse(round.finishedAt);
       round.status = 'active';
       await db.put('rounds', round);
       location.hash = `#/round/${roundId}/hole/${round.currentHole ?? 1}`;

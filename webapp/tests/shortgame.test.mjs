@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planTrackerShots, applyShortGame, roundTrackerData } from '../js/trackerround.js';
-import { isStroke, isTapIn, isPickUp, strokeType, greenPlace, strokeId, planShortGame, countChips, puttEstimate, STROKE } from '../js/shortgame.js';
+import { planTrackerShots, applyShortGame } from '../js/trackerround.js';
+import { isStroke, isTapIn, isPickUp, isChip, maybeChip, strokeAt, strokeType, greenPlace, strokeId, planShortGame, countChips, puttEstimate, lateMarks } from '../js/shortgame.js';
 import { decodeRecord, KIND, sessions } from '../js/capturelog.js';
 import { fromLocal } from '../js/geo.js';
 
@@ -78,9 +78,11 @@ test('beta round: chips become tracker shots, putts fill the count, practice str
 });
 
 test('27 Nov round: tap-ins, the bend after a putt, a late ? shot, a putt just after a marked chip', () => {
-  const tap = { peak: 15, area: 5, durMs: 200, other: 6, neg: 5 };
+  const tap = { peak: 15, area: 5, durMs: 400, other: 6, neg: 5 };
   assert.equal(isTapIn(putt(1, 0, at(0, 0), tap)), true);
   assert.equal(isTapIn(putt(1, 0, at(0, 0), { ...tap, other: 30 })), false);   // bending down
+  assert.equal(isTapIn(putt(1, 0, at(0, 0), { ...tap, durMs: 200 })), false);  // a step or a twitch (0.35.0)
+  assert.equal(isTapIn(putt(1, 0, at(0, 0), { ...tap, neg: 9 })), false);      // a waggle: it turned most of the way back
   assert.equal(isStroke(putt(1, 0, at(0, 0), { other: 30 })), false);
   const sec = (ms) => t0 + ms;
   const shot = (hole, p, ms) => ({ hole, lat: p.lat, lon: p.lon, time: sec(ms) });
@@ -102,10 +104,13 @@ test('27 Nov round: tap-ins, the bend after a putt, a late ? shot, a putt just a
   assert.equal(sg.chips.length, 0);
   assert.deepEqual(sg.putts[1].map((p) => p.c.seq), [20, 23, 24]);
   assert.deepEqual(sg.putts[2].map((p) => p.c.seq), [31]);
-  // A circle is only a guess at the green: 5 m outside it, a putt by its sound.
+  // A circle is only a guess at the green: 5 m outside it, a putt by its size
+  // or its sound (0.35.0: a chip has to be chip-sized too).
   const one = (x) => planShortGame({ round: {}, course, strokes: [putt(40, 950000, at(60, 77), x)], shots: shots.slice(3, 5), holeAt });
   assert.equal(one({}).putts[2].length, 1);
-  assert.equal(one({ high: 14 }).chips.length, 1);
+  assert.equal(one({ high: 14 }).putts[2].length, 1);
+  assert.equal(one({ peak: 90, area: 40, high: 14 }).chips.length, 1);
+  assert.equal(one({ peak: 90, area: 40, high: 7 }).putts[2].length, 1);
   // Chips: shots after the first that finish near the green, off it.
   assert.equal(countChips(course, 2, [...shots, shot(2, at(60, 58), 930000)]), 1);
 });
@@ -128,7 +133,7 @@ test('26 Dec round: taking the ball out of the hole is not a putt, and it does n
   ];
   assert.deepEqual(plan(two).putts[1].map((p) => p.c.seq), [20, 21]);
   // A tap-in 2 s before the bend is kept: the bend comes last in its 3 s.
-  const tap = putt(23, 539000, at(1, 351), { peak: 15, area: 5, durMs: 200, post: 20, other: 6, neg: 5 });
+  const tap = putt(23, 539000, at(1, 351), { peak: 15, area: 5, durMs: 400, post: 20, other: 6, neg: 5 });
   assert.deepEqual(plan([two[0], tap, two[2]]).putts[1].map((p) => p.c.seq), [20, 23]);
 });
 
@@ -150,6 +155,92 @@ test('1 and 4 Dec rounds: a finished hole allows for the tap-in; inside a traced
     shots: [{ hole: 1, ...at(5, 200), time: t0 + 300000 }], holeAt: () => 1 });
   assert.equal(one.chips.length, 0);
   assert.equal(one.putts[1].length, 1);
+});
+
+// ---------- chips and putts retuned (0.35.0, 28 Dec 2026) ----------
+// On a course a chip turns far more than indoors, from a waggle, and its
+// sizes grow together; the numbers below are like those of the three rounds.
+const pitch = (seq, ms, p, x = {}) => putt(seq, ms, p, { peak: 170, area: 55, durMs: 420, pre: 14, post: 35, high: 16, other: 45, neg: 30, ...x });
+const played = (extra = []) => [{ hole: 1, ...at(0, 0), time: t0 + 60000 }, { hole: 1, ...at(5, 200), time: t0 + 300000 }, ...extra];
+const sg1 = (strokes, extra = {}) => planShortGame({ round: { trackerDismissed: [] }, course, strokes, shots: played(), holeAt: () => 1, ...extra });
+
+test('a chip by its shape: settled before it, held after it, everything in step with its size', () => {
+  assert.ok(isChip(pitch(1, 0, at(0, 0))));
+  assert.ok(!isChip(pitch(1, 0, at(0, 0), { pre: 22 })));              // still moving from the last practice swing
+  assert.ok(!isChip(pitch(1, 0, at(0, 0), { post: 63 })));             // straight on into the next
+  assert.ok(!isChip(pitch(1, 0, at(0, 0), { neg: 100 })));             // swung back again
+  assert.ok(!isChip(pitch(1, 0, at(0, 0), { other: 90 })));            // twisting more than turning
+  assert.ok(!isChip(putt(1, 0, at(0, 0))));                            // putt-sized
+  assert.ok(isStroke(putt(1, 0, at(0, 0), { peak: 213, area: 70, other: 50 })));   // a long lag putt (28 Dec, hole 7)
+  // What it is depends on where: off the green a chip, on it a putt.
+  const place = (y) => greenPlace(course.holes[0], at(0, y));
+  const both = pitch(1, 0, at(0, 0), { pre: 6 });
+  assert.equal(strokeAt(both, place(320)), 'chip');
+  assert.equal(strokeAt(both, place(350)), 'putt');
+  assert.equal(strokeAt(both, place(336)), 'chip');                     // 2 m off, and it struck like one
+  assert.equal(strokeAt({ ...both, high: 7 }, place(336)), 'putt');     // 2 m off, no strike: from the fringe
+  assert.equal(strokeAt(pitch(1, 0, at(0, 0)), place(339)), 'chip');    // 1 m inside, not dead still before it: GPS is out
+  assert.equal(strokeAt(putt(1, 0, at(0, 0)), place(320)), null);       // a putt-sized turn 18 m out is nothing
+  assert.equal(strokeAt(both, place(290)), null);                       // 48 m out: the full swing's
+});
+
+test('a chip and its practice swings are one chip: the last that struck something', () => {
+  const p = at(0, 320);
+  const three = [pitch(1, 420000, p, { high: 14 }), pitch(2, 428000, p, { high: 15 }), pitch(3, 440000, p, { high: 6 })];   // brushing the grass, the chip, a rehearsal
+  assert.deepEqual(sg1(three).chips.map((c) => c.c.seq), [2]);
+  // Fluffed 6 m and chipped again: two.
+  assert.deepEqual(sg1([pitch(1, 420000, p), pitch(2, 445000, at(0, 326))]).chips.map((c) => c.c.seq), [1, 2]);
+});
+
+test('no chips after the first putt, nothing after the ball is out of the hole', () => {
+  const two = [putt(1, 500000, at(0, 345)), putt(2, 530000, at(0, 351))];
+  // A practice swing on the way to the next tee (28 Dec, holes 4 and 12), and
+  // a putt from just off the edge once putting has started.
+  assert.deepEqual(sg1([...two, pitch(3, 560000, at(0, 384))]).chips, []);
+  assert.deepEqual(sg1([...two, putt(3, 520000, at(0, 335), { peak: 90, area: 40, other: 20, high: 15 })]).putts[1].map((x) => x.c.seq), [1, 3, 2]);
+  const pinned = sg1([...two, putt(3, 560000, at(0, 348))], { pins: { 1: { time: t0 + 545000 } } });
+  assert.deepEqual(pinned.putts[1].map((x) => x.c.seq), [1, 2]);
+  // A small turn beside the green before the chip was no tap-in, and doesn't stop it.
+  const tap = putt(4, 415000, at(0, 339), { peak: 15, area: 5, durMs: 400, other: 6, neg: 5 });
+  const chipped = sg1([tap, pitch(5, 430000, at(0, 325)), ...two]);
+  assert.deepEqual(chipped.chips.map((c) => c.c.seq), [5]);
+  assert.deepEqual(chipped.putts[1].map((x) => x.c.seq), [1, 2]);
+});
+
+test('nearly a chip by a green with no putt yet: a possible shot, not a chip', () => {
+  // 18 Dec, hole 6: a putter from 4 m off the green, walked after at once.
+  const near = pitch(1, 420000, at(0, 330), { peak: 100, area: 47, durMs: 620, pre: 8, post: 63, neg: 51, other: 15 });
+  assert.ok(!isChip(near) && maybeChip(near));
+  assert.deepEqual([sg1([near]).chips.length, sg1([near]).unsure.map((u) => u.id)], [0, [strokeId(7, 1)]]);
+  assert.equal(sg1([putt(2, 410000, at(0, 345)), near]).unsure.length, 0);        // after a putt: walking off
+  const round = mkRound();
+  const plan = planTrackerShots({ round, course, shots: [], swings: [swing(20, 60000, at(0, 2)), swing(21, 300000, at(5, 200))], presses: [], strokes: [near] });
+  assert.deepEqual(plan.possible.map((p) => [p.id, p.hole, p.kind]), [[strokeId(7, 1), 1, 'chip']]);
+  assert.match(plan.possible[0].why, /practice chip/);
+  // Next to a shot already there, or dismissed: no pin.
+  const there = planTrackerShots({ round, course, shots: [], swings: [swing(20, 60000, at(0, 2)), swing(21, 300000, at(5, 200))], presses: [], strokes: [near, pitch(3, 450000, at(2, 331))] });
+  assert.equal(there.possible.length, 0);
+  const no = planTrackerShots({ round: mkRound({ trackerDismissed: [strokeId(7, 1)] }), course, shots: [], swings: [swing(20, 60000, at(0, 2)), swing(21, 300000, at(5, 200))], presses: [], strokes: [near] });
+  assert.equal(no.possible.length, 0);
+});
+
+test('a shot marked by hand later is the stroke played there, unless the tracker\'s is already on the map', () => {
+  const m = (id, p, ms) => ({ id, ...p, time: t0 + ms });
+  const one = lateMarks([m('hand', at(0, 0), 400000)], [m('a', at(12, 0), 100000), m('b', at(5, 0), 200000), m('c', at(1, 0), 380000)]);
+  assert.deepEqual([...one], [['b', 'hand']]);                                      // the nearest, and not one made just before the mark
+  assert.deepEqual([...lateMarks([m('hand', at(0, 0), 400000)], [m('a', at(16, 0), 200000)])], []);      // too far
+  assert.deepEqual([...lateMarks([m('hand', at(0, 0), 2000000)], [m('a', at(1, 0), 200000)])], []);      // half an hour on
+  const hand = { id: 'hand', hole: 1, ...at(3, 322), time: t0 + 600000, source: 'manual' };
+  const c = pitch(1, 420000, at(0, 320));
+  assert.equal(sg1([c], { shots: played([hand]) }).chips.length, 0);
+  assert.equal(sg1([c], { shots: played([hand]), onMap: new Set([strokeId(7, 1)]) }).chips.length, 1);
+  assert.equal(sg1([c], { shots: played([hand]), spoken: new Set(['hand']) }).chips.length, 1);          // the mark is a full swing's
+  // Marked, then chipped from there within a minute: the mark is that chip,
+  // and the fluffed one three minutes before stays.
+  const next = pitch(3, 585000, at(3, 323));
+  assert.deepEqual(sg1([c, next], { shots: played([hand]) }).chips.map((x) => x.c.seq), [1]);
+  // One mark, two chips from about there: only one of them is it.
+  assert.deepEqual(sg1([c, pitch(2, 470000, at(8, 326))], { shots: played([hand]) }).chips.map((x) => x.c.seq), [2]);
 });
 
 test('without the beta, strokes change nothing', () => {

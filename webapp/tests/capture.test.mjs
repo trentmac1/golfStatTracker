@@ -303,7 +303,7 @@ test('motion records from firmware 0.6.0: a practice recording and a round track
   const practice = ss.find((s) => s.practice);
   assert.ok(practice && Math.abs(practice.recordedMs - streams.length * 1003.4) < 5);
   const out = exportJson(rows);
-  assert.equal(out.version, 10);
+  assert.equal(out.version, 11);
   const xs = out.logs[0].sessions.find((s) => s.recording);
   assert.deepEqual(xs.labels.map((l) => l.stroke), ['putt', 'chip']);
   assert.equal(xs.recording.imu.raw.length, streams.length * 52);
@@ -329,7 +329,7 @@ test('cart: the tracker\'s up comes from clear golf swings, and a swing made sit
   const { uprightAxis, tiltDeg, swingShape } = await import('../js/capturelog.js');
   const rows = (bytes) => bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 }));
   const seated = encodeSwing(20, cartCtx(2700000, away(6)), { up: SIT });                    // a bump in the cart, sitting
-  const bunker = encodeSwing(21, cartCtx(3300000, away(8)), { up: [0, 0.9, 0.44] });         // knees bent 26°: still standing
+  const bunker = encodeSwing(21, cartCtx(3300000, away(8)), { turn: 1, still: 30, up: [0, 0.9, 0.44] });   // knees bent 26°: still standing
   const [s] = sessions(rows([encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2), seated, bunker]));
   assert.ok(s.up && tiltDeg(STAND, s.up) < 1, `up ${s.up}`);
   assert.ok(tiltDeg(swingShape(seated).gravity, s.up) > 70);
@@ -402,7 +402,7 @@ test('cart: rides from the track (sitting while the cart moves), and swings arou
   assert.equal(CART.afterMs, 8000);
   // The export carries the axis, the rides and each swing's lean.
   const out = exportJson(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
-  assert.equal(out.version, 10);
+  assert.equal(out.version, 11);
   const xs = out.logs[0].sessions[0];
   assert.equal(xs.upright_axis.length, 3);
   assert.equal(xs.cart_rides.length, 1);
@@ -413,13 +413,89 @@ test('cart: rides from the track (sitting while the cart moves), and swings arou
 
 test('same spot: a clear golf swing beats a knock or waggle beside it, even one as loud', () => {
   const p = { lat: -27.33, lon: 152.97 };
-  const bytes = [
-    encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2),
-    encodeSwing(10, cartCtx(9000000, p), { still: 60, up: STAND }),              // a knock at address: loud, no turn, moving before
-    encodeSwing(11, cartCtx(9030000, p), { turn: 1, still: 5, impactMs: 25, up: STAND }),   // the shot 30 s later
-  ];
-  const [s] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
-  assert.equal(s.notShot.get(10), 'same spot');
-  assert.equal(s.notShot.get(11), undefined);
+  const at = (ms) => cartCtx(9000000 + ms, p);
+  const why = (...swings) => {
+    const bytes = [encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2), ...swings];
+    const [s] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+    return [10, 11].map((q) => s.notShot.get(q));
+  };
+  const shot = encodeSwing(11, at(30000), { turn: 1, still: 5, impactMs: 25, up: STAND });
+  // Walking into the swing, or a knock with no turn at all (never a shot from 0.35.0).
+  assert.deepEqual(why(encodeSwing(10, at(0), { turn: 1, still: 60, up: STAND }), shot), ['same spot', undefined]);
+  assert.deepEqual(why(encodeSwing(10, at(0), { still: 60, up: STAND }), shot), ['no turn', undefined]);
 });
 
+// ---------- a golf turn, and quiet swings (0.35.0) ----------
+// Six columns a sample as a swing record's: turning about the vertical (z) at
+// `dps` from `from` to `to` seconds from the peak, then the fastest rotation
+// of all across it at 0 (the leg swinging round in the follow-through).
+const imuOf = (dps, from, to, hz = 208) => Array.from({ length: 416 }, (_, i) => {
+  const t = (i - 312) / hz;
+  const turn = t >= from && t < to ? dps : 0, swing = 700 * Math.exp(-((t / 0.03) ** 2));
+  return [Math.round(swing / 0.07), 0, Math.round(turn / 0.07), 0, 0, 2049];
+});
+
+test('a golf turn: the downswing counts wherever it came before the fastest moment', async () => {
+  const { turnDeg, swungDeg, golfTurn, maybeGolf, TURN_SHOT, SWUNG } = await import('../js/capturelog.js');
+  // 28 Dec: a drive's downswing half a second before the peak.
+  const drive = imuOf(300, -0.5, -0.24);
+  assert.ok(turnDeg(drive, 312) < 10, `fixed window ${turnDeg(drive, 312)}`);
+  assert.ok(Math.abs(swungDeg(drive, 312) - 78) < 3, `best window ${swungDeg(drive, 312)}`);
+  // Turning after the ball has gone, or a second before, says nothing.
+  assert.ok(swungDeg(imuOf(300, 0.1, 0.4), 312) < 10);
+  assert.ok(swungDeg(imuOf(300, -1.4, -1.1), 312) < 10);
+  assert.equal(swungDeg([], 0), null);
+  assert.ok(golfTurn({ turn: TURN_SHOT, swung: 0 }) && golfTurn({ turn: 12, swung: SWUNG }));
+  assert.ok(!golfTurn({ turn: 30, swung: 60, build: 900 }));    // with the motion to look at, the build-up isn't asked
+  assert.ok(golfTurn({ turn: 12, build: 420 }) && !golfTurn({ turn: 12, build: 381 }));   // a reject record has no motion
+  assert.ok(maybeGolf({ turn: 26, swung: 10 }) && maybeGolf({ turn: 0, swung: 50 }) && !maybeGolf({ turn: 20, swung: 40 }));
+});
+
+const mkReject = (seq, ms, p, extra = {}) => ({ ...cartCtx(ms, p), logId: 1, kind: KIND.reject, type: 'reject', seq, crcOk: true, peakGyro: 700, impactLevel: 600,
+  lowImpact: 300, buildup: 250, still: 8, jolt: 1, impactMs: 10, reasons: REJECT.noImpact, trigger: 250, turn: 60, ...extra });
+
+test('no golf turn is not a shot, once the session knows which way is up', () => {
+  const rows = (bytes) => bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 }));
+  const waggle = encodeSwing(20, cartCtx(2700000, away(6)), { up: STAND });
+  const [known] = sessions(rows([encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2), waggle]));
+  assert.equal(known.notShot.get(20), 'no turn');
+  // A left-hander turns the other way: no clear swings, no up, nothing lost.
+  const left = [0, 1, 2, 3].map((i) => encodeSwing(2 + i, cartCtx(i * 600000, away(i)), { turn: -1, still: 5, up: STAND }));
+  const [lefty] = sessions(rows([encodeSession(1, true, cartCtx(0), 250, 1000), ...left]));
+  assert.equal(lefty.up, null);
+  assert.equal(lefty.notShot.size, 0);
+});
+
+test('quiet swings: a reject that failed only the sound or the build-up rule, but turned like a golf swing', async () => {
+  const { quietSwing, notShots } = await import('../js/capturelog.js');
+  assert.ok(quietSwing(mkReject(1, 0)));
+  assert.ok(!quietSwing(mkReject(1, 0, undefined, { impactLevel: 416 })));                      // a practice swing in the air
+  assert.ok(!quietSwing(mkReject(1, 0, undefined, { turn: 12 })));                              // no turn
+  assert.ok(!quietSwing(mkReject(1, 0, undefined, { still: 40 })));                             // not from an address
+  assert.ok(quietSwing(mkReject(1, 0, undefined, { turn: 12, buildup: 420 })));                 // a drive whose turn the record missed
+  assert.ok(quietSwing(mkReject(1, 0, undefined, { reasons: REJECT.noBuildup, impactLevel: 0 })));
+  assert.ok(!quietSwing(mkReject(1, 0, undefined, { reasons: REJECT.moving })));
+  assert.ok(!quietSwing(mkReject(1, 0, undefined, { reasons: REJECT.noImpact | REJECT.moving })));
+  // From one spot, the one loud enough for the tracker's gate beats a quiet
+  // practice swing, whichever is cleaner; of two quiet ones, the louder.
+  const why = (...list) => [...notShots(list, new Map(), { up: [0, 0, 1] })];
+  assert.deepEqual(why(mkReject(1, 0), mkReject(2, 30000, undefined, { impactLevel: 3200, lowImpact: 3300 })), [[1, 'same spot']]);
+  assert.deepEqual(why(mkReject(1, 0, undefined, { impactLevel: 700 }), mkReject(2, 30000)), [[2, 'same spot']]);
+});
+
+test('presses made sitting in a cart are the pocket, not Trent: they label no swing', async () => {
+  const { encodeTrack } = await import('../js/capturelog.js');
+  const secs = Array.from({ length: 48 }, (_, i) => ({ gravity: i >= 8 && i < 40 ? SIT : STAND }));
+  const tracks = [];
+  for (let i = 0; i < 48; i += 8) tracks.push(encodeTrack(100 + i / 8, cartCtx(2400000 + i * 1000, { lat: -27.32 + Math.max(0, i - 8) * 4 / 111000, lon: 152.97 }), secs.slice(i, i + 8), 4));
+  const bytes = [encodeSession(1, true, cartCtx(0), 250, 1000), ...golf(2),
+    encodeSwing(30, cartCtx(2415000, { lat: -27.32, lon: 152.97 }), { up: SIT }),               // a bump in the ride
+    encodeLabel(31, cartCtx(2418000, { lat: -27.32, lon: 152.97 }), 30),                         // the button squeezed 3 s later
+    ...tracks];
+  const [s] = sessions(bytes.map((b) => ({ ...decodeRecord(b), bytes: b, logId: 1 })));
+  assert.equal(s.rides.length, 1);
+  assert.equal(s.labels[0].inRide, true);
+  assert.equal(s.labels[0].swingSeq, null);
+  assert.equal(s.notShot.get(30), 'cart');
+  assert.deepEqual([s.real, s.missed], [0, 0]);
+});

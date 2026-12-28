@@ -1,5 +1,7 @@
 # Cart rounds and hole-outs (app 0.34.0, PR #31)
 
+*28 Dec 2026: tried on the course (Wantima, 18 holes in a cart). None of its false shots was made sitting in the cart or getting in or out. What that round showed was missing is in [detection-tuning.md](detection-tuning.md) (app 0.35.0), which adds a turn check for standing knocks and changes when the hole screen moves on.*
+
 What the 26 Dec round at Wantima taught: swings made sitting in a cart or getting in and out of it aren't shots, the better swing is kept when two come from one spot, picking the ball out of the hole isn't a putt, and the hole screen stays where it's put.
 
 ## Decisions (26 Dec 2026)
@@ -24,8 +26,8 @@ What the 26 Dec round at Wantima taught: swings made sitting in a cart or gettin
 - **Rides** (`cartRides`): from the motion track, sitting for 6 s or more (breaks of 3 s or less joined) while moving 15 m or more (fixes within 4 s of each end) or at 2.5 m/s or more. Anything from 4 s before a ride to 8 s after it (getting in, getting out) is from the cart: swings (`notShots` reason `cart`), near-miss rejects (no ? pin) and chip or putt candidates. A candidate made sitting down is left out too. On 26 Dec the closest real shot was 14 s before Trent sat down. 18 Dec's one ride is the drive to the course, outside the round.
 - **Same spot** now keeps, in order: the swing Trent labelled with the button, a clear golf swing, a clean one (no thud or knock), then the louder. A sync won't add a swing at a spot Trent already answered for (he deleted the swing chosen there, or changed a tracker shot there), so a different pick can't bring a deleted shot back or add the same shot twice (`trackerround.js`, `spotTaken`).
 - **Putts** (`shortgame.js`, `isPickUp`): a candidate on the green that turns back more than 60 °/s and keeps moving after it (still-after 50 °/s or more) is the ball coming out of the hole, not a putt. It also comes last among candidates within 3 s, so it can't crowd out a tap-in. On 18 and 26 Dec, the bend 4–8 s before four of the five double presses turned back 110–155 °/s and kept moving; every other putt felt on those rounds turned back 50 or less.
-- **The hole screen** (`holeplay.js`, `heldByHand`): after a hole is chosen by hand it doesn't move on for a minute, then only for something new (a shot, putts, time on a green, or a tee it wasn't already waiting on). The hold comes from the round's hole log, so it lasts when the app reopens.
-- **Training data export** (version 10): each session's `upright_axis` and `cart_rides` (start, end, metres moved, speed); each swing's `address_gravity_g`, `address_tilt_deg` and `not_shot` (`cart` among the reasons); each stroke candidate's `tilt_deg` and `in_cart_ride`; each reject's `in_cart_ride`. The Training data screen says *Not a shot: in or getting out of a cart*.
+- **The hole screen** (`holeplay.js`, `heldByHand`): after a hole is chosen by hand it doesn't move on for a minute, then only for something new (a shot, putts, time on a green, or a tee it wasn't already waiting on). The hold comes from the round's hole log, so it lasts when the app reopens. From 0.35.0 the screen also waits until the hole's putts or score are in and you've stopped touching it ([detection-tuning.md](detection-tuning.md#the-hole-screen-jsholeplayjs-moveonfrom)).
+- **Training data export** (version 10; 11 from 0.35.0): each session's `upright_axis` and `cart_rides` (start, end, metres moved, speed); each swing's `address_gravity_g`, `address_tilt_deg` and `not_shot` (`cart` among the reasons); each stroke candidate's `tilt_deg` and `in_cart_ride`; each reject's `in_cart_ride`. The Training data screen says *Not a shot: in or getting out of a cart*.
 
 ## The double presses
 
@@ -53,5 +55,5 @@ What the 26 Dec round at Wantima taught: swings made sitting in a cart or gettin
 
 - Seated swings are still saved on the tracker and take its storage; only the app leaves them out.
 - A session needs 3 clear golf swings before it knows which way is up. Until then the cart rules can't run, so a cart moment early in the round can show as a shot; it goes at the next sync once the tracker knows (unless it has been changed by hand).
-- Standing knocks (a club against the cart, the bag) are left to the existing checks.
+- Standing knocks (a club against the cart, the bag) are left to the existing checks. *0.35.0: a swing without a golf turn isn't a shot, which takes these out too.*
 - Rides need the motion track (firmware 0.6.0+); seated swings need only the swing.

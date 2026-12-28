@@ -419,7 +419,21 @@ export function isPressSnippet(swing, labels) {
 //   up to about 3 minutes from the same place, so the window is 3 minutes
 //   and 15 m (was 60 s and 10 m). A clean strike beats a thud, then the
 //   louder wins. Two real shots that close came up once in 122.
+//
+// Updated 28 Dec 2026 (app 0.35.0), from every shot played on 18, 26 and
+// 28 Dec, timed from the raw data (docs/plan/detection-tuning.md):
+// - a shot needs a golf turn (golfTurn). The turn is measured round the
+//   fastest moment, and on some drives and long irons that comes after the
+//   ball has gone, so swungDeg looks for the best 0.27 s up to then too:
+//   every full shot turned SWUNG or TURN_SHOT, 75° and up on the shots the
+//   fixed window missed, and nothing else saved got past 60°. Walking,
+//   handling, a waggle and the club going back in the bag don't turn. Only
+//   checked once the session has its up (three clear swings), so a
+//   left-hander, or a pocket the turn can't be read from, loses nothing.
+// - quiet swings (quietSwing): the tracker drops a swing with too little
+//   sound or too sudden a start, but its reject record says how it turned.
 export const THUD_RATIO = 1.0, JOLT_G = 8, SAME_SPOT_MS = 180000, SAME_SPOT_M = 15, TURN_SHOT = 40;
+export const SWUNG = 68, LOUD_IMPACT = 1000, QUIET_IMPACT = 430, HARD_BUILD = 400;
 
 // Which way gravity pointed at address (g, the tracker's own axes): the mean
 // acceleration from 1.4 to 0.7 s before the peak rotation, or the record's
@@ -455,6 +469,25 @@ export function turnDeg(imu, peakIndex, rateHz = 208) {
   }
   return sum / rateHz;
 }
+
+// The most it turned about the vertical in any window that long ending from
+// 0.55 s before the peak rotation to 0.07 s after it (app 0.35.0). In a hard
+// swing the leg can turn fastest in the follow-through, and then turnDeg's
+// window starts after the downswing (18 Dec: seven full shots turned 11-34°
+// by it, 75-112° here).
+export function swungDeg(imu, peakIndex, rateHz = 208) {
+  const g = addressGravity(imu, peakIndex);
+  if (!g) return null;
+  const len = Math.hypot(...g), u = g.map((v) => v / len);
+  const sum = [0];
+  for (const r of imu) sum.push(sum[sum.length - 1] + (r[0] * u[0] + r[1] * u[1] + r[2] * u[2]) * GYRO_DPS_PER_LSB);
+  let best = null;
+  for (let end = Math.max(55, peakIndex - 115); end <= Math.min(imu.length, peakIndex + 15); end++) {
+    const t = sum[end] - sum[end - 55];
+    if (best == null || t > best) best = t;
+  }
+  return best == null ? null : best / rateHz;
+}
 const shapes = new WeakMap();
 export function swingShape(bytes) {
   if (shapes.has(bytes)) return shapes.get(bytes);
@@ -483,7 +516,7 @@ export function swingShape(bytes) {
   }
   const thud = r.impactLevel && r.lowImpact != null ? r.lowImpact / r.impactLevel : null;
   const out = { still: mean(pk - 312, pk - 208), build: mean(pk - 62, pk), jolt, thud, impact: r.impactLevel ?? r.audioPeak ?? 0,
-    turn: turnDeg(r.imu, pk, hz), gravity: addressGravity(r.imu, pk) };
+    turn: turnDeg(r.imu, pk, hz), swung: swungDeg(r.imu, pk, hz), gravity: addressGravity(r.imu, pk) };
   shapes.set(bytes, out);
   return out;
 }
@@ -527,6 +560,39 @@ export function tiltDeg(g, up) {
 export function clearSwing(sh) {
   return sh.turn != null && sh.turn >= TURN_SHOT && sh.still <= CART.clearStill;
 }
+// The hips turned as they do in a golf shot. A reject record has no motion to
+// look through, so there a long hard build-up stands in for a turn its window
+// missed: 419 and 434 deg/s on two drives of 18 Dec, 381 at most on anything
+// else that started still.
+export function golfTurn(sh) {
+  return (sh.turn != null && sh.turn >= TURN_SHOT) || (sh.swung !== undefined ? (sh.swung ?? 0) >= SWUNG : sh.build >= HARD_BUILD);
+}
+
+// Some of a golf turn (or, with no motion to look through, nearly as hard a
+// build-up): worth asking about, on a ? pin, when it isn't counted as a shot.
+export const MAYBE = { turn: 25, swung: 45, build: 300 };
+export function maybeGolf(sh) {
+  return (sh.turn ?? 0) >= MAYBE.turn || (sh.swung !== undefined ? (sh.swung ?? 0) >= MAYBE.swung : sh.build >= MAYBE.build);
+}
+
+// A reject record's shape, as swingShape() gives a swing's (no motion, so
+// nothing about how the tracker sat).
+export function rejectShape(j) {
+  return { still: j.still, build: j.buildup, jolt: j.jolt, thud: j.impactLevel ? (j.lowImpact ?? 0) / j.impactLevel : null,
+    impact: j.impactLevel ?? 0, turn: j.turn ?? null, gravity: null };
+}
+// A golf swing the tracker dropped: one that failed only the sound gate, with
+// some strike heard (QUIET_IMPACT), or only the build-up rule, and that was a
+// clear golf swing or a very hard one. On 18, 26 and 28 Dec all but one of
+// these were shots (or a practice swing beside one); practice swings alone
+// were 416 or quieter, real ones 444 and up.
+export function quietSwing(j) {
+  if (j.reasons === REJECT.noImpact ? !(j.impactLevel >= QUIET_IMPACT) : j.reasons !== REJECT.noBuildup) return false;
+  const sh = rejectShape(j);
+  return clearSwing(sh) || sh.build >= HARD_BUILD;
+}
+// The shape of a saved swing or a reject record, or null.
+export const shapeOf = (w) => (w.bytes ? swingShape(w.bytes) : w.kind === KIND.reject ? rejectShape(w) : null);
 
 // The tracker's "up" in the pocket (a unit vector on its own axes) from
 // swings (decoded records with bytes), or null with fewer than CART.clear
@@ -592,36 +658,40 @@ export const inRide = (deviceMs, rides) => !!rides?.some((r) => deviceMs >= r.fr
 // Sitting (or crouching) when the swing started: no golf shot is played so.
 export const seatedSwing = (sh, up) => !!up && (tiltDeg(sh.gravity, up) ?? 0) >= CART.seated;
 
-// Map seq -> reason ('cart' | 'thud' | 'jolt' | 'same spot') for swings that
-// aren't shots. up, rides: the session's (sessions()); without them the cart
-// check is off.
+// Map seq -> reason ('cart' | 'thud' | 'jolt' | 'no turn' | 'same spot') for
+// swings that aren't shots. swings: saved swings, and rejects that were golf
+// swings (quietSwing). up, rides: the session's (sessions()); without them
+// the cart and turn checks are off.
 //
 // Same spot, from 26 Dec 2026: a clear golf swing beats one without a golf
 // turn (a waggle, a knock, the club going back in the bag), after a
 // labelled one. At 7 of the 33 shots kept on 26 Dec (5 of 35 on 18 Dec) the
 // swing chosen had no golf turn, and the real one beside it was quieter or
-// sounded like a thud.
+// sounded like a thud. From 28 Dec, then one loud enough for the tracker's
+// sound gate beats a quiet one (a practice swing that brushed the grass),
+// before a clean strike beats a thud.
 export function notShots(swings, labelled = new Map(), { up = null, rides = [] } = {}) {
   const out = new Map();
   for (const w of swings) {
-    if (labelled.has(w.seq) || !w.bytes) continue;
-    const sh = swingShape(w.bytes);
-    const thud = sh.thud != null && sh.thud >= THUD_RATIO;
+    const sh = shapeOf(w);
+    if (labelled.has(w.seq) || !sh) continue;
+    const thud = sh.thud != null && sh.thud >= THUD_RATIO, turned = golfTurn(sh);
     if (seatedSwing(sh, up) || inRide(w.deviceMs, rides)) out.set(w.seq, 'cart');
-    else if (thud && !(sh.turn != null && sh.turn >= TURN_SHOT)) out.set(w.seq, 'thud');
+    else if (thud && !turned) out.set(w.seq, 'thud');
     else if (sh.jolt != null && sh.jolt >= JOLT_G) out.set(w.seq, 'jolt');
+    else if (up && !turned) out.set(w.seq, 'no turn');
   }
   const list = swings.filter((w) => !out.has(w.seq)).sort((a, b) => a.seq - b.seq);
-  const clean = (w) => { const t = swingShape(w.bytes).thud; return t == null || t < THUD_RATIO; };
+  const rank = (w) => {   // most likely the shot first
+    const sh = shapeOf(w);
+    return [labelled.has(w.seq), ...(sh ? [clearSwing(sh), sh.impact >= LOUD_IMPACT, sh.thud == null || sh.thud < THUD_RATIO] : [])];
+  };
   const better = (a, b) => {   // is a more likely the shot than b?
-    const la = labelled.has(a.seq), lb = labelled.has(b.seq);
-    if (la !== lb) return la;
-    if (!a.bytes || !b.bytes) return a.seq > b.seq;
-    const ga = clearSwing(swingShape(a.bytes)), gb = clearSwing(swingShape(b.bytes));
-    if (ga !== gb) return ga;
-    const ca = clean(a), cb = clean(b);
-    if (ca !== cb) return ca;
-    return swingShape(a.bytes).impact > swingShape(b.bytes).impact;
+    const ra = rank(a), rb = rank(b);
+    if (ra[0] !== rb[0]) return ra[0];
+    if (ra.length === 1 || rb.length === 1) return a.seq > b.seq;
+    for (let i = 1; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i];
+    return shapeOf(a).impact > shapeOf(b).impact;
   };
   const close = (a, b) => b.deviceMs - a.deviceMs <= SAME_SPOT_MS && b.deviceMs >= a.deviceMs
     && (!a.pos || !b.pos || metres(a.pos, b.pos) <= SAME_SPOT_M);
@@ -641,7 +711,7 @@ export function notShots(swings, labelled = new Map(), { up = null, rides = [] }
   flush();
   return out;
 }
-export const NOT_SHOT_TEXT = { cart: 'in or getting out of a cart', thud: 'a thud, not a strike', jolt: 'a knock', 'same spot': 'same spot as another swing' };
+export const NOT_SHOT_TEXT = { cart: 'in or getting out of a cart', thud: 'a thud, not a strike', jolt: 'a knock', 'no turn': 'the hips didn\'t turn as in a golf shot', 'same spot': 'same spot as another swing' };
 
 // rows: stored captures for one log (any order). Returns sessions, each with
 // its swings (labelled or not), labels, and missed shots (labels with no swing).
@@ -690,9 +760,16 @@ export function sessions(rows) {
     const labelled = s.labelledSeqs;
     if (!s.up && logUp && s.swings.some((w) => !s.pressSeqs.has(w.seq) && agrees(w))) s.up = logUp;
     s.rides = cartRides(s.tracks, s.up);
+    // Sitting in a cart squeezes the pocket: three of the five single presses
+    // on 28 Dec were made in one. They label nothing (a double press still
+    // marks the pin: the firmware wants its two within 0.7 s).
+    for (const l of s.labels) {
+      l.inRide = !l.double && inRide(l.deviceMs, s.rides);
+      if (l.inRide && l.swingSeq != null) { labelled.delete(l.swingSeq); l.swingSeq = null; }
+    }
     s.notShot = s.soundGate ? notShots(s.swings.filter((w) => !s.pressSeqs.has(w.seq)), labelled, { up: s.up, rides: s.rides }) : new Map();
     s.real = s.swings.filter((w) => labelled.has(w.seq)).length;
-    s.missed = s.labels.filter((l) => l.swingSeq == null && !l.double).length;
+    s.missed = s.labels.filter((l) => l.swingSeq == null && !l.double && !l.inRide).length;
     s.start ??= s.swings[0]?.time ?? s.labels[0]?.time ?? null;
     // A practice recording: one press after a putt, a double press after a chip.
     s.practice = s.streams.length > 0;
@@ -772,7 +849,7 @@ export function exportJson(rows, { appVersion } = {}) {
           moved_m: r.moved, speed_ms: r.speed })),
         swings: s.swings.map((w) => {
           const d = decodeRecord(w.bytes, { full: true });
-          const g = swingShape(w.bytes).gravity, tilt = tiltDeg(g, s.up);
+          const g = swingShape(w.bytes).gravity, tilt = tiltDeg(g, s.up), swung = swingShape(w.bytes).swung;
           return {
             seq: w.seq, time: w.time ? new Date(w.time * 1000).toISOString() : null, device_ms: w.deviceMs,
             lat: w.pos?.lat ?? null, lon: w.pos?.lon ?? null, hdop: w.hdop, sats: w.sats,
@@ -786,12 +863,13 @@ export function exportJson(rows, { appVersion } = {}) {
             not_shot: s.notShot.get(w.seq) ?? null,
             still_dps: Math.round(swingShape(w.bytes).still), buildup_dps: Math.round(swingShape(w.bytes).build),
             jolt_g: swingShape(w.bytes).jolt, thud_ratio: swingShape(w.bytes).thud, turn_deg: swingShape(w.bytes).turn,
+            swung_deg: swung == null ? null : Math.round(swung * 10) / 10,
             address_gravity_g: g ? g.map((v) => Math.round(v * 1000) / 1000) : null, address_tilt_deg: tilt == null ? null : Math.round(tilt),
           };
         }),
         labels: s.labels.map((l) => ({ seq: l.seq, time: l.time ? new Date(l.time * 1000).toISOString() : null,
           device_ms: l.deviceMs, swing_seq: l.swingSeq ?? null, tracker_ref_seq: l.refSeq, tracker_gap_ms: l.gapMs, double: l.double,
-          stroke: s.practice ? (l.double ? 'chip' : 'putt') : null, lat: l.pos?.lat ?? null, lon: l.pos?.lon ?? null })),
+          in_cart_ride: !!l.inRide, stroke: s.practice ? (l.double ? 'chip' : 'putt') : null, lat: l.pos?.lat ?? null, lon: l.pos?.lon ?? null })),
         recording: s.practice ? exportRecording(s.streams) : null,
         track: s.tracks.length ? exportTrack(s.tracks) : null,
         strokes: s.strokes.map((c) => ({ seq: c.seq, time: c.time ? new Date(c.time * 1000).toISOString() : null, device_ms: c.deviceMs,
@@ -801,11 +879,11 @@ export function exportJson(rows, { appVersion } = {}) {
         rejects: (s.rejects ?? []).map((j) => ({ seq: j.seq, time: j.time ? new Date(j.time * 1000).toISOString() : null, device_ms: j.deviceMs,
           lat: j.pos?.lat ?? null, lon: j.pos?.lon ?? null, peak_gyro_dps: j.peakGyro, impact_level: j.impactLevel, low_impact: j.lowImpact,
           audio_peak: j.audioPeak, buildup_dps: j.buildup, still_dps: j.still, jolt_g: j.jolt, impact_ms: j.impactMs, turn_deg: j.turn ?? null,
-          reasons: Object.entries(REJECT).filter(([, v]) => j.reasons & v).map(([k]) => k), in_cart_ride: inRide(j.deviceMs, s.rides) })),
+          reasons: Object.entries(REJECT).filter(([, v]) => j.reasons & v).map(([k]) => k), golf_swing: quietSwing(j), in_cart_ride: inRide(j.deviceMs, s.rides) })),
       })),
     });
   }
-  return { app: 'golftracker-capture', version: 10, appVersion: appVersion ?? null, exportedAt: new Date().toISOString(),
+  return { app: 'golftracker-capture', version: 11, appVersion: appVersion ?? null, exportedAt: new Date().toISOString(),
     format: 'docs/ble-protocol.md, Capture log',
     label_rule: `a press labels the latest swing whose peak was ${LABEL_MIN_MS}-${LABEL_MAX_MS} ms before it (swing_seq); a swing peaking under ${PRESS_SNIPPET_MS} ms before a press is the press itself (button_press)`, logs };
 }

@@ -5,12 +5,12 @@
 // shots and putts fill in each hole's count, both correctable.
 import * as db from './db.js';
 import { tracker, OP } from './transport.js';
-import { decodeRecord, sessions, notShots, REJECT, CART, tiltDeg, inRide, SAME_SPOT_M, SAME_SPOT_MS } from './capturelog.js';
+import { decodeRecord, sessions, notShots, quietSwing, shapeOf, clearSwing, maybeGolf, REJECT, CART, tiltDeg, inRide, SAME_SPOT_M, SAME_SPOT_MS } from './capturelog.js';
 import { distance, toLocal } from './geo.js';
 import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole, sortShots } from './stats.js';
 import { pointInPolygon } from './greens.js';
-import { planShortGame, countChips, puttEstimate, strokeId, greenPlace } from './shortgame.js';
+import { STROKE, planShortGame, countChips, puttEstimate, strokeId, greenPlace, lateMarks } from './shortgame.js';
 import { syncPuttLine, applyPinMark } from './puttline.js';
 import { planPlay, trackerEvidence, settle, holeFixed } from './holeplay.js';
 
@@ -305,16 +305,20 @@ export function roundTrackerData(round, rows, now = Date.now()) {
   for (const [logId, list] of byLog) {
     if (!list.some(inRound)) continue;
     for (const s of sessions(list)) {
-      const mine = s.swings.filter((w) => inRound(w) && !s.pressSeqs.has(w.seq));
+      const quiet = (s.rejects ?? []).filter((j) => inRound(j) && quietSwing(j));
+      const mine = [...s.swings.filter((w) => inRound(w) && !s.pressSeqs.has(w.seq)), ...quiet];
       const not = notShots(mine, s.labelledSeqs, { up: s.up, rides: s.rides });
+      // For the ? pins: clear, a clear golf swing; maybe, some of a golf turn
+      // (only once the session has its up).
+      const golf = (w) => { const sh = shapeOf(w); return sh ? { clear: clearSwing(sh), ...(s.up && { maybe: maybeGolf(sh) }) } : {}; };
       for (const w of mine) {
         if (!not.has(w.seq)) swings.push({ ...w, logId });
-        else hidden.push({ ...w, logId, why: not.get(w.seq) });
+        else hidden.push({ ...w, logId, why: not.get(w.seq), ...golf(w) });
       }
       const riding = (r) => inRide(r.deviceMs, s.rides);
       const seated = (c) => (tiltDeg(c.gravity, s.up) ?? 0) >= CART.seated;
-      for (const l of s.labels) if (inRound(l) && l.swingSeq == null) presses.push({ ...l, logId });
-      for (const j of s.rejects ?? []) if (inRound(j) && !riding(j)) rejects.push({ ...j, logId });
+      for (const l of s.labels) if (inRound(l) && l.swingSeq == null && !l.inRide) presses.push({ ...l, logId });
+      for (const j of s.rejects ?? []) if (inRound(j) && !riding(j) && !quiet.includes(j)) rejects.push({ ...j, logId, ...golf(j) });
       for (const c of s.strokes ?? []) if (inRound(c) && !riding(c) && !seated(c)) strokes.push({ ...c, logId });
       for (const k of s.tracks ?? []) if (inRound(k) && k.pos) tracks.push({ time: k.time, pos: k.pos, hdop: k.hdop });
     }
@@ -343,14 +347,16 @@ export function nearMiss(j) {
 }
 // Why a hidden swing wasn't counted, on its ? pin. Swings from a cart get no
 // pin (planTrackerShots), so they have no line here.
-export const HIDDEN_WHY = { thud: 'it sounded like a thud', jolt: 'the tracker jumped like a knock', 'same spot': 'another swing from here was saved' };
+export const HIDDEN_WHY = { thud: 'it sounded like a thud', jolt: 'the tracker jumped like a knock', 'no turn': 'your hips hardly turned', 'same spot': 'another swing from near here was saved' };
 
 // Possible shots are one per spot and stay clear of shots: none within
 // POSSIBLE_M and POSSIBLE_MS of a shot or of a louder possible shot. Was 15 m
 // and 90 s from shots, 10 m and 60 s between them; 3 minutes (7 Nov 2026)
 // drops the practice swings and rehearsals made while partners play: about
 // 1 in 5 of the empty ? pins on 31 Oct-6 Nov, with no shot lost.
-export const POSSIBLE_M = 15, POSSIBLE_MS = 180000;
+export const POSSIBLE_M = 15, POSSIBLE_MS = 180000, APART_M = 10;
+// Nor any this close to a green, this soon after its putts.
+export const OVER_M = 15, OVER_MS = 600000;
 
 // A hidden swing (a thud or knock that didn't turn like a downswing) more
 // than HIDDEN_GREEN_M from every green isn't a ?: too far out for a chip,
@@ -384,7 +390,8 @@ export function teeLies(course, shots, holes) {
 // from the same spot arrived later), and never bring back one the player
 // deleted, nor another swing from its spot. Nothing on a green counts
 // (onGreen). A swing within 10 m and 3 minutes of a shot marked by hand is
-// already that shot. Then every shot whose hole isn't the player's goes on
+// already that shot, and so is a new one from where a shot was marked later
+// (lateMarks). Then every shot whose hole isn't the player's goes on
 // the hole the whole round says (holeplay.js), on two holes while that's
 // unclear (maybeHole). Also lists possible shots: swings the checks hid
 // (not in a cart) and near-miss rejects, not deleted, not next to a shot
@@ -400,10 +407,15 @@ export function teeLies(course, shots, holes) {
 // tracks: the tracker's positions (roundTrackerData); phone: the phone's
 // fixes while the hole screen was open; present: logs on the phone (a
 // tracker shot from a log that isn't, such as deleted training data, stays).
-export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null }) {
+// settled: a finished round, already put right by the player: shots only
+// change hole, and none come or go, however the rules for finding them have
+// changed since it was played. A round reopened after it was finished is
+// settled up to then (round.settledTo, ms).
+export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null, settled = false }) {
   const dismissed = new Set(round.trackerDismissed ?? []);
   const isChip = (s) => s.shortGame === 'chip';
   const have = new Set(shots.map((s) => s.id));
+  const settledAt = (ms) => settled || ms <= (round.settledTo ?? -Infinity);
   // The player has already answered for a spot (SAME_SPOT_M and _MS): they
   // deleted the swing the app chose there (it's now hidden as the same spot
   // as another), or kept and changed a tracker shot there. A different swing
@@ -415,17 +427,24 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     return hidden.some((h) => h.why === 'same spot' && dismissed.has(shotId(h.logId, h.seq)) && near(h.pos, h.time * 1000))
       || shots.some((s) => s.source === 'tracker' && !isChip(s) && s.id !== id && touched(s) && near(s, s.time));
   };
+  // Shots marked by hand: a swing there up to 3 minutes after the mark (Mark
+  // ball, then the shot) or a minute before it is that shot. So is one from
+  // longer before, if it isn't on the map yet (lateMarks).
+  const usable = new Map(swings.map((w) => [shotId(w.logId, w.seq), w]).filter(([id, w]) => !dismissed.has(id) && w.pos && !onGreen(course, w.pos)));
+  const byHand = shots.filter((s) => s.source !== 'tracker' && s.lat != null && s.time != null);
+  const isMark = (s, w) => { const ms = w.time * 1000 - s.time; return ms >= -60000 && ms < 180000 && distance(s, w.pos) < 10; };
+  const spoken = new Set(byHand.filter((s) => [...usable.values()].some((w) => isMark(s, w))).map((s) => s.id));
+  const isNew = [...usable].filter(([id, w]) => !have.has(id) && !settledAt(w.time * 1000) && !byHand.some((s) => isMark(s, w)))
+    .map(([id, w]) => ({ id, lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000 }));
+  const late = lateMarks(byHand.filter((s) => !spoken.has(s.id)), isNew);
+  for (const id of late.values()) spoken.add(id);   // not a chip's too
   const want = new Map();
-  for (const w of swings) {
-    const id = shotId(w.logId, w.seq);
-    if (dismissed.has(id) || !w.pos || onGreen(course, w.pos)) continue;
-    const t = w.time * 1000;
-    const marked = shots.some((s) => s.source !== 'tracker' && s.lat != null && distance(s, w.pos) < 10 && t - s.time >= -60000 && t - s.time < 180000);
-    if (marked || (!have.has(id) && spotTaken(w, id))) continue;
+  for (const [id, w] of usable) {
+    if (late.has(id) || byHand.some((s) => isMark(s, w)) || (!have.has(id) && (settledAt(w.time * 1000) || spotTaken(w, id)))) continue;
     want.set(id, w);
   }
   const gone = (s) => present && s.tracker?.logId != null && !present.has(s.tracker.logId);
-  const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s) && !gone(s)).map((s) => s.id);
+  const remove = shots.filter((s) => s.source === 'tracker' && !isChip(s) && !want.has(s.id) && !touched(s) && !gone(s) && !settledAt(s.time)).map((s) => s.id);
   const kept = shots.filter((s) => !remove.includes(s.id));
   let seq = shots.reduce((a, s) => Math.max(a, s.seq ?? 0), 0);
   const add = [];
@@ -464,13 +483,21 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     update.add(s);
   }
 
+  // Double presses: holed out, the pin.
+  const pins = pinMarks(course, round, presses, play.holeAt);
+
   // Chips and putts (beta).
-  let shortGame = null;
+  let shortGame = null, unsure = [];
   if (round.shortGame) {
     const fullNow = [...kept, ...add].filter((s) => !isChip(s));
-    const sg = planShortGame({ round, course, strokes, shots: fullNow, holeAt: (p, t) => play.holeAt(t) });
+    const sg = planShortGame({ round, course, strokes, shots: fullNow, holeAt: (p, t) => play.holeAt(t), pins, onMap: have, spoken });
+    unsure = sg.unsure;
     const wantChip = new Map(sg.chips.map((c) => [c.id, c]));
-    for (const s of shots) if (isChip(s) && !wantChip.has(s.id) && !touched(s)) remove.push(s.id);
+    for (const s of shots) if (isChip(s) && !wantChip.has(s.id) && !touched(s) && !settledAt(s.time)) remove.push(s.id);
+    // A chip the player has changed that the rules now take for a practice
+    // swing: one from the same spot just before or after it is that chip.
+    const same = shots.filter((s) => isChip(s) && !wantChip.has(s.id) && touched(s));
+    const answered = (c) => same.some((s) => Math.abs(s.time - c.time) <= STROKE.chipSpotMs && distance(s, c) <= SAME_SPOT_M);
     for (const c of sg.chips) {
       const old = kept.find((s) => s.id === c.id);
       if (old) {
@@ -481,7 +508,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
         }
         continue;
       }
-      if (have.has(c.id)) continue;
+      if (settledAt(c.time) || have.has(c.id) || answered(c)) continue;
       add.push({
         id: c.id, roundId: round.id, hole: c.hole, seq: ++seq, lat: c.lat, lon: c.lon,
         accuracy: c.hdop != null ? Math.max(2.5, c.hdop * 2.5) : 5, time: c.time,
@@ -506,14 +533,26 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
 
   // Possible shots.
   const near = (a, b, m, ms) => distance(a, b) <= m && Math.abs(a.time - b.time) <= ms;
+  // A clear golf swing dropped for another nearby, but from this far off it,
+  // may be a shot of its own (a mishit and the next one: 28 Dec, hole 6).
+  const apart = new Set(hidden.filter((w) => w.why === 'same spot' && w.clear).map((w) => shotId(w.logId, w.seq)));
+  // By a green that's been putted or holed out: picking the ball up, putting
+  // the clubs away, a practice swing on the way.
+  const putted = evidence.events.filter((e) => e.kind === 'putt' || e.kind === 'pin');
+  const greenOf = new Map(putted.map((e) => [e.base, roundHole(course, e.base)]));
+  const over = (w) => putted.some((e) => {
+    const t = w.time * 1000 - (e.end ?? e.t), g = t > 0 && t <= OVER_MS ? greenPlace(greenOf.get(e.base), w.pos) : null;
+    return g && (g.inside || g.edge <= OVER_M);
+  });
   const cands = [
     ...hidden.filter((w) => w.why !== 'cart').map((w) => ({ w, why: HIDDEN_WHY[w.why] ?? w.why, kind: 'hidden' })),
     ...rejects.map((j) => ({ w: j, why: nearMiss(j), kind: 'reject' })).filter((c) => c.why),
-  ].filter(({ w }) => w.pos && !onGreen(course, w.pos) && !dismissed.has(shotId(w.logId, w.seq)) && !have.has(shotId(w.logId, w.seq)))
-    .filter(({ w, kind }) => kind !== 'hidden' || !(metresFromGreen(course, w.pos) > HIDDEN_GREEN_M))
-    .map(({ w, why, kind }) => ({ id: shotId(w.logId, w.seq), lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000, why, kind,
+  ].filter(({ w, kind }) => (w.maybe ?? (kind !== 'hidden' || !w.pos || !(metresFromGreen(course, w.pos) > HIDDEN_GREEN_M))) && w.pos && !over(w))
+    .concat(unsure.map(({ c }) => ({ w: { ...c, peakGyro: Math.round(c.peak) }, why: 'it moved more like a practice chip', kind: 'chip' })))
+    .map(({ w, why, kind }) => ({ id: (kind === 'chip' ? strokeId : shotId)(w.logId, w.seq), lat: w.pos.lat, lon: w.pos.lon, time: w.time * 1000, why, kind,
       peakGyro: w.peakGyro ?? null, impact: w.impactLevel ?? null, logId: w.logId, seq: w.seq, hdop: w.hdop }))
-    .filter((c) => !final.some((s) => s.lat != null && near(c, s, POSSIBLE_M, POSSIBLE_MS)))
+    .filter((c) => !onGreen(course, c) && !dismissed.has(c.id) && !have.has(c.id))
+    .filter((c) => !final.some((s) => s.lat != null && near(c, s, apart.has(c.id) ? APART_M : POSSIBLE_M, POSSIBLE_MS)))
     .sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
   const possible = [];
   for (const c of cands) if (!possible.some((p) => near(c, p, POSSIBLE_M, POSSIBLE_MS))) possible.push(c);
@@ -521,7 +560,6 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   possible.sort((a, b) => a.time - b.time);
 
   // Single presses: chips and putts ("Enter them" rounds show the count).
-  // Double presses: holed out, the pin (pinMarks).
   const pressHoles = {};
   for (const p of presses) {
     if (p.double) continue;
@@ -529,7 +567,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     pressHoles[h] = (pressHoles[h] ?? 0) + 1;
   }
   return { add, remove, update: [...update], moved: moved.size, moves, presses: pressHoles, possible, shortGame,
-    pins: pinMarks(course, round, presses, play.holeAt), play, evidence };
+    pins, play, evidence };
 }
 
 // A double press of the button when taking the ball out of the hole marks the
@@ -609,8 +647,10 @@ export function applyShortGame(round, shortGame, holes, finished = []) {
 // planTrackerShots) and saves the changes. phone: the phone's fixes while
 // the hole screen was open (roundsession.js keeps them). Returns what
 // changed, and the evidence and current hole for the hole screen's own runs
-// of the rules.
-export async function reconcileTrackerShots(round, course, { phone = [] } = {}) {
+// of the rules. settled (Check shots on a finished round): shots only change
+// hole, and putts and chips are counted again only on holes that gained or
+// lost one. So it is for a reopened round up to when it was finished.
+export async function reconcileTrackerShots(round, course, { phone = [], settled = false } = {}) {
   const logs = await roundLogs(round);
   if (!Array.isArray(round.trackerLogs)) {
     round.trackerLogs = logs;
@@ -622,7 +662,7 @@ export async function reconcileTrackerShots(round, course, { phone = [] } = {}) 
   const shots = await db.shotsForRound(round.id);
   // A tracker shot whose log isn't on the phone (training data deleted) stays.
   const present = new Set(rows.filter((r) => !r.damaged).map((r) => r.logId));
-  const plan = planTrackerShots({ round, course, shots, ...data, phone, present });
+  const plan = planTrackerShots({ round, course, shots, ...data, phone, present, settled });
   for (const id of plan.remove) await db.del('shots', id);
   for (const s of plan.add) await db.put('shots', s);
   for (const s of plan.update) await db.put('shots', s);
@@ -634,7 +674,11 @@ export async function reconcileTrackerShots(round, course, { phone = [] } = {}) 
   const reached = order.slice(0, Math.max(order.indexOf(screen), order.indexOf(plan.play.current.hole), 0) + 1);
   if (plan.shortGame) {
     const finished = round.finishedAt ? reached : reached.slice(0, -1);
-    holesChanged = applyShortGame(round, plan.shortGame, reached, finished);
+    const since = settled ? Infinity : round.settledTo;
+    const other = new Set([...plan.moves.flatMap((m) => [m.from, m.to]), ...plan.add.map((s) => s.hole),
+      ...plan.remove.map((id) => shots.find((s) => s.id === id)?.hole)]);
+    const recount = since == null ? reached : reached.filter((h) => other.has(h) || plan.shortGame.puttSpots[h]?.some((p) => p.time > since));
+    holesChanged = applyShortGame(round, plan.shortGame, recount, finished);
   }
   if (applyPins(round, plan.pins)) holesChanged = true;
   if (holesChanged) await db.put('rounds', round);

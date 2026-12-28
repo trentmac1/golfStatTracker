@@ -66,7 +66,7 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
         ${useTracker ? `<p class="sheet-label">Chips and putts</p>
         <div class="seg lay-sg">${[[false, 'Enter them'], [true, 'From the tracker (beta)']].map(([v, t]) => `<button data-sg="${v}" class="${shortGame === v ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
         ${titled('p', 'Next hole', 'lay-next', autoAdvance
-          ? 'The hole screen moves on once the app is sure you\'ve finished a hole and moved on: putts felt or entered (or time on the green), then the next tee, or a tee shot there that the shots after it confirm. A note says where it went, with a button back. It never moves on from the last hole.'
+          ? 'Put in a hole\'s putts or its score, and once you\'re on the next hole the screen goes there by itself: half a minute after you last touched it, or when you next open the app. A hole you leave without putts waits until a shot is saved on a later one. A note says where it went, with a button back. It never moves on from the last hole.'
           : 'Move to the next hole yourself with the arrows. Shots still go on the hole the whole round says, and a shot the app can\'t place shows on both holes.', 'class="sheet-label"')}
         <div class="seg lay-next">${[[true, 'By itself'], [false, 'I\'ll move it']].map(([v, t]) => `<button data-next="${v}" class="${autoAdvance === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
     };

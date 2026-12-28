@@ -32,16 +32,18 @@ Replaces two parts of [short-game.md](short-game.md): "Capture mode additions (P
 - **Bugs found:** within 3 s the biggest was kept (the bend, not the putt); a shot already on the map swallowed the putt just after a chip; a ? shot accepted near the green after the putts set the "approach" late and hid all of them; the 12 m circle round a green point (Virginia has no OSM outlines) typed putts as chips.
 - **Result** (0.9.0 → 0.9.2 rules on the same data): putt count right on 4 → 8 of 18 holes, chip count right on 11 of 18. Almost all the remaining putt misses are unrecorded tap-ins, which needs firmware 0.7.1 data.
 
-## The beta now (firmware 0.7.1, app 0.9.2)
+## The beta now (firmware 0.7.1 or later, app 0.35.0)
 
 **Firmware** (`stroke.cpp`, fed by `motion.cpp` at a quarter rate with sound per sample): median of 3; gravity from a centred ~1 s mean of acceleration; v = gyro along gravity; vs = v smoothed over 5 samples; a peak of vs that's the highest within 0.4 s; span over half the peak; median |gyro| 1.2 s before and after. Written if peak ≥ 8, turn ≥ 3°, 0.15–1.5 s, still-before ≤ 25 (0.7.1; was 12 / 5 / 0.2 / 15). Runs about 2.8 s behind. Practice replay: 126 candidates (60 with 0.7.0), **36/38 found, 36/36 typed right**.
 
-**App** (`webapp/js/shortgame.js`, `STROKE`):
-- Stroke: peak 18–150 deg/s, turn ≥ 10°, 250–1200 ms, still-before ≤ 8, other ≤ 20.
-- Tap-in (on the green only, always a putt): peak ≥ 12, turn ≥ 4°, ≥ 150 ms, still-before ≤ 8, other ≤ 12, back ≤ 30.
+**App** (`webapp/js/shortgame.js`, `STROKE`), retuned on 28 Dec 2026 on the 29 chips and pitches and 50 holes of putts of three rounds; the reasons and the replays are in [detection-tuning.md](detection-tuning.md):
+- Putt (`isStroke`): peak 18–250 deg/s, turn ≥ 10°, 300–1200 ms, still-before ≤ 8, other ≤ 20 or 0.28 of the peak.
+- Tap-in (`isTapIn`; on the green only, always a putt): peak ≥ 12, turn ≥ 4°, ≥ 300 ms, still-before ≤ 8, other ≤ 12, back ≤ 0.4 of the peak.
+- Chip or pitch (`isChip`): peak ≥ 45, turn ≥ 16°, 150–900 ms, still-before ≤ 18.5, still-after ≤ 57, other ≤ 0.35 and back ≤ 0.4 of the peak.
 - One per 3 s: full-size before tap-in, then least back, then biggest.
-- Typing: inside the green → putt; up to 40 m off → chip; near the edge by sound (≥ 11 chip) or, with no sound, peak (≥ 50 chip). The edge band is 3 m with an outline, 6 m for a circle round a green point. After a putt on the hole, a chip-typed stroke within 15 m is a putt.
-- Left out: before the hole's last shot from more than 40 m out, within 8 s after a full swing, a chip within 10 m and 60 s of an existing shot (chips only), a practice stroke (same kind again within 3 m and 15 s: keep the last).
+- Where (`strokeAt`): inside the green → putt; up to 40 m off → chip; near the edge by sound (≥ 12 chip) or, with no sound, peak (≥ 50 chip). The edge band is 3.5 m with an outline, 6 m for a circle round a green point. After a putt on the hole, a chip-typed stroke within 15 m is a putt and one further off is a practice swing.
+- Left out: before the hole's last shot from more than 40 m out, after the hole's pin (a double press), within 8 s after a full swing, a chip within 10 m and 60 s of an existing shot (chips only; one from 5 m further on after a tracker shot counts), a practice stroke (the same putt again within 3 m and 30 s: keep the last; the same chip within 5 m and 90 s: keep the last that struck something).
+- Nearly a chip beside a green with no putt yet (`maybeChip`): a **?** pin.
 - Chip count: every shot after the first that finishes off the green within 40 m (`countChips`), so marked and ? chips count too.
 
 **Round use:** chosen per round ("Chips and putts: From the tracker (beta)" when picking Shot tracker; `round.shortGame`; remembered as `roundShortGame`). Putts fill `holes[n].putts` with `puttsAuto`; chips become tracker shots (`shortGame: 'chip'`, ids `stk-<log>-<seq>`, deletable like any tracker shot) and fill `chips` with `chipsAuto`. Only holes play has reached. Dashed outline when from the tracker; tapping the tracker's putt count confirms it; anything the player sets stays. The hole screen warns if the tracker's firmware is older than 0.7.0. "Enter them" rounds are unchanged.
@@ -56,6 +58,6 @@ About 3.7% of raw IMU samples since October had their tail words replaced by cop
 
 ## Next
 
-1. Trent: flash 0.7.1, play a round with the beta on, correct as normal; send export, CSV and backup. Tracing Virginia's greens in OSM would help typing there.
-2. Claude: check whether tap-ins now show up and tune the tap-in rule on real ones; then the putt review tray (putts on the green preview, drag/add/remove).
+1. Done 28 Dec 2026 (app 0.35.0): the rules retuned on the three rounds with raw motion ([detection-tuning.md](detection-tuning.md)). Most tap-ins still leave no record that can be told from a step, so holes with none or one felt putt stay an estimate. The putt tray was built in 0.11.0.
+2. Trent: play the next round with the beta on and send **Export all three**. Tracing Virginia's greens in OSM would help typing there.
 3. Optional: a short outdoor practice recording of tap-ins (walk up, tap in, as on the course) with a press after each.

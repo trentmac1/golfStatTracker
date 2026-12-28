@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planPlay, trackerEvidence, settle, teeScore, teeDist, playScore, holeShapes, holeFixed, heldByHand, HOLD_MS, EITHER, ADVANCE } from '../js/holeplay.js';
+import { planPlay, trackerEvidence, settle, teeScore, teeDist, playScore, holeShapes, holeFixed, entered, finishedWith, heldByHand, moveOnFrom, HOLD_MS, QUIET_MS, LOOK_MS, EITHER, ADVANCE } from '../js/holeplay.js';
 import { fromLocal, distance } from '../js/geo.js';
 
 // A made-up six-hole loop where every next tee is 15-20 m off the green
@@ -326,7 +326,12 @@ test('moving on: going back straight after the app moved on counts as the player
   assert.deepEqual(screens(run(g, { phone: true, now: true, round: peek })).filter(([k]) => k === 0), []);
 });
 
-test('moving on after a hole chosen by hand: not for a minute, then only for something new', () => {
+// planPlay's answer, as the moving-on rules read it: the events, which hole
+// each shot is on, and the likeliest hole beyond the one on screen.
+const playOf = ({ events = [], on = {}, beyond = null, order = [1, 2, 3, 4, 5, 6, 7, 8] } = {}) => ({ order, events,
+  shot: (id) => (on[id] != null ? { hole: on[id] } : null), beyond: () => beyond });
+
+test('moving on after a hole chosen by hand: not for a minute, then only for something new further on', () => {
   // 26 Dec at Wantima: standing on the 6th tee after putting out on 5, the
   // screen moved on to 6 and Trent went back to 5 five times in half a minute.
   const t = Date.parse('2026-12-26T05:21:19Z');
@@ -334,19 +339,89 @@ test('moving on after a hole chosen by hand: not for a minute, then only for som
   const round = { holeLog: log };
   const tee6 = { kind: 'tee', base: 6, t: t - 21000, end: t + 50000 };
   const events = [{ kind: 'putt', base: 5, t: t - 180000, end: t - 90000 }, { kind: 'done', k: 4, t: t - 16000 }, tee6];
-  assert.equal(heldByHand({ holeLog: [] }, events, t), false);
-  assert.equal(heldByHand({ holeLog: log.slice(0, 2) }, events, t), false);   // chosen by hand long ago: something new since
+  const held = (r, more, at) => heldByHand(r, playOf({ events: [...events, ...more], on: { s5: 5, s6: 6 } }), 5, at);
+  assert.equal(held({ holeLog: [] }, [], t), false);
+  assert.equal(held({ holeLog: log.slice(0, 2) }, [], t), false);   // chosen by hand long ago: something new since
   // Within a minute of going back, nothing moves it on, not even a shot.
-  assert.equal(heldByHand(round, [...events, { kind: 'shot', t: t + 20000 }], t + 30000), true);
+  assert.equal(held(round, [{ kind: 'shot', id: 's6', t: t + 20000 }], t + 30000), true);
   assert.equal(HOLD_MS, 60000);
   // After that: still on the same tee (its visit started over after a gap) isn't new.
-  assert.equal(heldByHand(round, [...events, { kind: 'tee', base: 6, t: t + 40000, end: t + 90000 }], t + 90000), true);
-  // A shot since is; so is time on another tee or green, or putts entered.
-  assert.equal(heldByHand(round, [...events, { kind: 'shot', t: t + 70000 }], t + 90000), false);
-  assert.equal(heldByHand(round, [...events, { kind: 'tee', base: 7, t: t + 40000, end: t + 90000 }], t + 90000), false);
-  assert.equal(heldByHand(round, [...events, { kind: 'done', k: 4, t: t + 50000 }], t + 90000), false);
+  assert.equal(held(round, [{ kind: 'tee', base: 6, t: t + 40000, end: t + 90000 }], t + 90000), true);
+  // Nor is anything on the hole on screen: it's still being played (0.35.0).
+  assert.equal(held(round, [{ kind: 'shot', id: 's5', t: t + 70000 }], t + 90000), true);
+  for (const kind of ['putt', 'dwell', 'pin', 'chip', 'tee']) assert.equal(held(round, [{ kind, base: 5, t: t + 70000 }], t + 90000), true, kind);
+  assert.equal(held(round, [{ kind: 'dwell', base: 4, t: t + 70000 }], t + 90000), true);   // or walking back past the 4th green
+  // A shot on the next hole is; so is time on another tee or green, or putts entered.
+  assert.equal(held(round, [{ kind: 'shot', id: 's6', t: t + 70000 }], t + 90000), false);
+  assert.equal(held(round, [{ kind: 'shot', id: 'fixed', fixed: 5, t: t + 70000 }], t + 90000), false);   // one put on hole 6 by hand
+  assert.equal(held(round, [{ kind: 'tee', base: 7, t: t + 40000, end: t + 90000 }], t + 90000), false);
+  assert.equal(held(round, [{ kind: 'done', k: 4, t: t + 50000 }], t + 90000), false);
   // The screen's own moves don't count as the player's.
-  assert.equal(heldByHand({ holeLog: [...log, { hole: 6, at: t + 5000, by: 'auto' }] }, events, t + 90000), true);
+  assert.equal(held({ holeLog: [...log, { hole: 6, at: t + 5000, by: 'auto' }] }, [], t + 90000), true);
+});
+
+test('moving on by itself waits for the putts, and for the screen to be left alone', () => {
+  // 28 Dec, hole 5: on the 6th tee in the cart, the phone comes out to put the
+  // putts in. The screen moved to 6 as it opened, eight times that round.
+  const t = Date.parse('2026-12-28T00:11:16Z'), order = [1, 2, 3, 4, 5, 6, 7, 8];
+  const hs = (o = {}) => ({ putts: null, score: null, ...o });
+  const shot = (hole, o = {}) => ({ id: `s${hole}`, hole, time: t - 400000, ...o });
+  const go = ({ holes = {}, shots = [shot(5)], to = 6, lead = 4, log = [{ hole: 5, at: t - 900000, by: 'hand' }], n = 5, events = [{ kind: 'tee', base: 6, t: t - 30000, end: t }], ...o } = {}) =>
+    moveOnFrom({ round: { holes, holeLog: log }, play: playOf({ events, beyond: to == null ? null : { hole: to, lead } }), n, shots, touchedAt: 0, openedAt: t, now: t, ...o });
+  // Putts not in (the tracker's own count doesn't count): it stays, however sure.
+  assert.equal(go(), null);
+  assert.equal(go({ now: t + 600000 }), null);
+  assert.equal(go({ holes: { 5: hs({ putts: 2, puttsAuto: true }) }, now: t + 600000 }), null);
+  assert.ok(entered(hs({ putts: 2 })) && entered(hs({ score: 5 })) && !entered(hs({ putts: 2, puttsAuto: true })) && !entered(undefined));
+  // Put in 12 s later: once the screen's been left alone for a while.
+  const holes = { 5: hs({ putts: 2, doneAt: t + 12000 }) };
+  assert.deepEqual(go({ holes, touchedAt: t + 14000, now: t + 20000 }), { wait: QUIET_MS - 6000 });
+  assert.deepEqual(go({ holes, touchedAt: t + 14000, now: t + 14000 + QUIET_MS }), { hole: 6 });
+  // Not sure enough, or not past this hole: it stays.
+  assert.equal(go({ holes, lead: ADVANCE - 0.1, now: t + 600000 }), null);
+  assert.equal(go({ holes, to: null, now: t + 600000 }), null);
+  // The phone put away, and out again on the next tee: straight on.
+  assert.deepEqual(go({ holes, touchedAt: t + 14000, openedAt: t + 90000, now: t + 90500 }), { hole: 6 });
+  // A shot saved on the next hole says this one's over, putts in or not; but
+  // the phone may be out for the putts, so there's time to start.
+  const next = [shot(5), shot(6)];
+  assert.deepEqual(go({ shots: next, now: t + 2000 }), { wait: LOOK_MS - 2000 });
+  assert.deepEqual(go({ shots: next, now: t + LOOK_MS }), { hole: 6 });
+  assert.equal(go({ shots: [shot(5), shot(6, { maybeHole: 5 })], now: t + LOOK_MS }), null);     // it could be this hole's
+  assert.deepEqual([finishedWith({ holes: {} }, order, 5, next), finishedWith({ holes: {} }, order, 6, next), finishedWith({ holes }, order, 5, [])], [true, false, true]);
+});
+
+test('moving on by itself: to the first hole not filled in yet, and not while looking back', () => {
+  const t = Date.parse('2026-12-28T02:37:11Z');
+  const done = { putts: 2, doneAt: t - 830000 };
+  const shots = [3, 4, 5].map((hole) => ({ id: `s${hole}`, hole, time: t - 600000 }));
+  const go = (o) => moveOnFrom({ play: playOf({ events: [{ kind: 'shot', id: 's5', fixed: 4, t: t - 5000 }], beyond: { hole: 5, lead: 6 } }), shots, touchedAt: t - 830000, openedAt: t, now: t + 500, ...o });
+  // 28 Dec: 13 on screen from before 14 was played. On 15's tee the phone comes
+  // out: 14 first, for its putts, then on once they're in or left alone.
+  const log = [{ hole: 3, at: t - 1900000, by: 'hand' }];
+  assert.deepEqual(go({ round: { holes: { 3: done }, holeLog: log }, n: 3 }), { hole: 4 });
+  assert.deepEqual(go({ round: { holes: { 3: done, 4: done }, holeLog: log }, n: 3 }), { hole: 5 });
+  assert.deepEqual(go({ round: { holes: {}, holeLog: log }, n: 3, now: t + LOOK_MS }), { hole: 5 });   // putts never put in: where play is
+  const at4 = [...log, { hole: 4, at: t + 500, by: 'auto' }];
+  assert.deepEqual(go({ round: { holes: { 3: done }, holeLog: at4 }, n: 4, now: t + 1500 }), { wait: LOOK_MS - 1000 });
+  // Back from 5 to look at 3: it stays while the app is in front, whatever
+  // happens on 5; put away and opened again, it goes to where play is.
+  const back = [...log, { hole: 5, at: t - 400000, by: 'hand' }, { hole: 4, at: t - 200001, by: 'hand' }, { hole: 3, at: t - 200000, by: 'hand' }];
+  const looking = { round: { holes: { 3: done, 4: done }, holeLog: back }, n: 3, touchedAt: t - 200000 };
+  assert.equal(go({ ...looking, openedAt: t - 900000 }), null);
+  assert.deepEqual(go(looking), { hole: 5 });
+});
+
+test('a practice swing by a green already putted is no chip: the hole is over', () => {
+  // 28 Dec, holes 4 and 12: swings on the way to the next tee, near the green
+  // just putted, said the old hole was still being played.
+  const c = (ms, y, o) => ({ time: (T0 + ms) / 1000, pos: at(0, y), hdop: 1, peak: 170, area: 55, durMs: 420, pre: 12, post: 35, other: 40, neg: 25, high: 14, ...o });
+  const chip = c(500000, 318), late = c(700000, 370);
+  const putts = [c(560000, 338, { peak: 40, area: 20, durMs: 600, pre: 3, other: 5, neg: 4, high: 4 }), c(590000, 341, { peak: 35, area: 18, durMs: 600, pre: 3, other: 5, neg: 4, high: 4 })];
+  const kinds = (strokes, presses = []) => trackerEvidence(course, { strokes, presses }).events.map((e) => [e.kind, e.t - T0]);
+  assert.deepEqual(kinds([chip, ...putts, late]), [['putt', 560000], ['chip', 500000]]);
+  assert.deepEqual(kinds([chip, late], [{ double: true, time: (T0 + 600000) / 1000, pos: at(0, 340) }]), [['chip', 500000], ['pin', 600000]]);
+  assert.deepEqual(kinds([chip, late]), [['chip', 500000], ['chip', 700000]]);
 });
 
 test('holeAt: the hole being played at a time', () => {
@@ -475,13 +550,14 @@ test('the app: the hole rules are cached, and the screens use them', async () =>
   // The hole screen moves on by itself (with the way back) and shows a shot
   // that could be either hole on both.
   const hole = read('../js/views/hole.js');
-  assert.match(hole, /beyond\(n\)/);
+  assert.match(hole, /moveOnFrom\(\{ round, play: rules\(\), n, shots, touchedAt, openedAt \}\)/);
   assert.match(hole, /data-a="advback"/);
   assert.match(hole, /data-a="either"/);
   assert.match(hole, /round\.autoAdvance !== false/);
-  // Held after a hole chosen by hand, from the round's own log (0.34.0).
-  assert.match(hole, /heldByHand\(round, play\.events\)/);
+  // Held after a hole chosen by hand, from the round's own log (0.34.0), and
+  // a tap on › just as it moves on doesn't go two holes (0.35.0).
   assert.doesNotMatch(hole, /let hold\b/);
+  assert.match(hole, /arrived\?\.by === 'auto' && Date\.now\(\) - shownAt < DOUBLE_MS/);
   // Mark ball puts the shot on the hole on screen, and nothing moves it
   // (Trent, 26 Dec): no asking the rules, no holeAuto, no moving on after.
   const mark = hole.slice(hole.indexOf('async function markBall()'), hole.indexOf('function openShot('));
@@ -496,6 +572,7 @@ test('the app: the hole rules are cached, and the screens use them', async () =>
   const card = read('../js/views/card.js');
   assert.match(card, /eitherNote\(round, shots\)/);
   assert.match(card, /data-a="recheck"/);
+  assert.match(card, /reconcileTrackerShots\(round, course, \{ settled: true \}\)/);   // it only moves shots between holes
   // The session keeps the phone's trail for the rules.
   assert.match(read('../js/roundsession.js'), /phone: trail\(/);
 });

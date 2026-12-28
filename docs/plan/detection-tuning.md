@@ -1,4 +1,4 @@
-# Detection tuned on three rounds: full shots, chips, putts and ? pins (app 0.35.0)
+# Detection tuned on three rounds: full shots, chips, putts and ? pins (app 0.35.0, PR #33)
 
 Every shot of three tracker rounds was timed from the raw motion and compared with what the app found. The rules below come from that. All in the app: the tracker doesn't need a reflash.
 

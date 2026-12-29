@@ -25,6 +25,8 @@ import { bloom } from './roundsart.js';
 import { ICON } from './pagebits.js';
 import { cardStageHtml, setWeather, CARD_SCENES } from './cardart.js';
 import { mountCardFx, cardOpening } from '../cardfx.js';
+import { hasGame, scoreGame } from '../games.js';
+import { cardGameHtml, cardGameRows } from './gameui.js';
 
 const signedOne = (v) => { const t = Math.abs(v).toFixed(1); return t === '0.0' ? '0.0' : `${v > 0 ? '+' : '−'}${t}`; };
 const VERDICT = { better: 'better', worse: 'worse', same: 'same' };
@@ -188,6 +190,9 @@ export async function cardView(root, { roundId }) {
   // The Wind fills itself in from the round's live readings (also for rounds
   // played before it did), unless you've chosen it.
   if (autoWind(round)) await db.put('rounds', round);
+  // The game and the other players (0.37.0), scored apart from your own score.
+  const game = hasGame(round) ? round.game : null;
+  const g = game ? scoreGame(game, course, r.holes.map((d) => d.hole), Object.fromEntries(r.holes.map((d) => [d.hole, d.complete ? d.score : null]))) : null;
 
   // One table per nine (or one for a 9-hole round). Each score is written in
   // and ringed in turn as the card arrives (--i: its place on the card).
@@ -205,6 +210,7 @@ export async function cardView(root, { roundId }) {
         <tbody>
           <tr class="par"><th>Par</th>${hs.map((h) => `<td>${h.par}</td>`).join('')}<td class="tot">${par}</td></tr>
           <tr class="sc"><th>Score</th>${hs.map((h) => `<td><span class="sc-mark ${h.complete ? scoreClass(h.toPar) : ''}" style="--i:${cell++}">${h.complete ? h.score : h.started ? '·' : ''}</span></td>`).join('')}<td class="tot">${sc || ''}</td></tr>
+          ${game ? cardGameRows(game, g, hs) : ''}
           <tr class="row-putts"><th>Putts</th>${hs.map((h) => `<td>${h.putts ?? ''}</td>`).join('')}<td class="tot">${pt || ''}</td></tr>
           <tr class="row-fw"><th>FW</th>${hs.map((h) => `<td>${h.par < 4 ? '' : { hit: '●', left: '←', right: '→', short: '↓' }[h.fairway] ?? ''}</td>`).join('')}<td></td></tr>
           <tr class="row-gir"><th>GIR</th>${hs.map((h) => `<td>${h.gir ? '●' : h.gir === false ? '○' : ''}</td>`).join('')}<td></td></tr>
@@ -280,6 +286,7 @@ export async function cardView(root, { roundId }) {
         </header>
         <div class="cd-gap" aria-hidden="true"></div>
         ${scoreCard(r, round, active, nines)}
+        ${game ? cardGameHtml(game, g) : ''}
         <div class="cd-cond" data-fx-id="cond">
           <h2 class="cd-cap">Conditions</h2>
           <div class="conditions">${conditionsPicker(round)}</div>

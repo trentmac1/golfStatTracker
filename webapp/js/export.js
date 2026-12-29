@@ -2,6 +2,7 @@
 // backup, the CSV and the tracker's training data). Backup and restore of the
 // database itself live in db.js.
 import { deriveRound, holeLabel } from './stats.js';
+import { hasGame, gameRows, GAME_COLS, formatOf } from './games.js';
 
 const cell = (v) => {
   if (v == null) return '';
@@ -32,7 +33,19 @@ function roundRows(course, round, shots) {
 // One file with two tables, which Numbers and Excel both open fine.
 export function roundCsv(course, round, shots) {
   const { holes, shotRows } = roundRows(course, round, shots);
-  return [row(HOLE_COLS), ...holes, '', row(SHOT_COLS), ...shotRows].join('\n');
+  return [row(HOLE_COLS), ...holes, '', row(SHOT_COLS), ...shotRows, ...gameTable(course, round, shots)].join('\n');
+}
+
+// A round's game and the other players (0.37.0) as a third table: one row per
+// player (or Ambrose team) per hole. game_value is Stableford points, the Par
+// result (1, 0, -1), the team's score in Ambrose, else the net score.
+function gameTable(course, round, shots) {
+  if (!hasGame(round)) return [];
+  const r = deriveRound(course, round, shots);
+  const mine = Object.fromEntries(r.holes.map((d) => [d.hole, d.complete ? d.score : null]));
+  const rows = gameRows(round.game, course, r.holes.map((d) => d.hole), mine);
+  return ['', row([`game: ${formatOf(round.game.format).long}${round.game.pairs ? ' (pairs)' : ''}`]), row(GAME_COLS),
+    ...rows.map(([n, ...rest]) => row([holeLabel(n), ...rest]))];
 }
 
 export function allCsv(items) {

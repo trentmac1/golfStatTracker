@@ -22,6 +22,8 @@ import { clubModel, clubShots, planTo, autoPlan, fullSpot, recordAim, surfaces, 
 import { heightOf, needsTerrain, backfillTerrain } from '../terrain.js';
 import { autoWind } from '../conditions.js';
 import { windForRound, needsRefresh, fetchWind, logWind, compass, kmh, REFRESH_MS } from '../wind.js';
+import { hasGame, scoreGame, ME } from '../games.js';
+import { holeGameHtml, stepScore } from './gameui.js';
 import { tweenNumber, rollHoleNumber, progress, riseIn, flip, pop, sparkle, mountHoleChrome } from '../holefx.js';
 
 const FAIRWAY = [['hit', 'Hit'], ['left', 'Left'], ['right', 'Right'], ['short', 'Short']];
@@ -151,6 +153,7 @@ export async function holeView(root, { roundId, hole }) {
       </div>
       <ol class="shot-list" id="shots"></ol>
       <div class="hole-stats" id="hstats"></div>
+      ${hasGame(round) ? '<div class="gm-wrap" id="hgame" aria-live="polite"></div>' : ''}
       <div class="hole-foot">
         <a class="btn ghost" href="#/round/${roundId}/card">Scorecard</a>
         ${pos === order.length - 1 && round.status !== 'done' ? '<button class="btn primary" data-a="finish">Finish round</button>' : `<button class="btn primary" data-a="next">${pos === order.length - 1 ? 'Scorecard' : `Hole ${holeLabel(order[pos + 1])}`}</button>`}
@@ -930,7 +933,61 @@ export async function holeView(root, { roundId, hole }) {
 
   async function drawRoundScore() {
     const r = deriveRound(course, round, shots);
-    $('#roundScore', root).textContent = r.holesPlayed ? `${signed(r.toPar)} thru ${r.holesPlayed}` : '';
+    const g = hasGame(round) ? gameNow(r) : null;
+    $('#roundScore', root).textContent = [r.holesPlayed ? `${signed(r.toPar)} thru ${r.holesPlayed}` : '', g?.short ?? ''].filter(Boolean).join(' · ');
+    drawGame(g);
+  }
+
+  // ---------- the game and the other players (0.37.0) ----------
+  // Your score comes from your card; the others' are typed in here. A hole
+  // before this one with a score missing gets a button to fill it in.
+  function gameNow(r = deriveRound(course, round, shots)) {
+    const mine = Object.fromEntries(r.holes.map((d) => [d.hole, d.complete ? d.score : null]));
+    return scoreGame(round.game, course, order, mine);
+  }
+  const holeMissing = (g, k) => {
+    const h = g.holes.find((x) => x.n === k);
+    if (!h) return false;
+    if (round.game.format === 'ambrose') return g.teams.some((t) => round.game.team?.[k]?.[t.id] == null);
+    return round.game.players.some((p) => p.id !== ME && h.players[p.id].gross == null);
+  };
+  let gameSheetHole = null, gameSheetEl = null;
+  function drawGame(g) {
+    const box = $('#hgame', root);
+    if (!box || !g) return;
+    const behind = order.slice(0, pos).filter((k) => holeMissing(g, k)).slice(-1)[0];
+    box.innerHTML = `${holeGameHtml(round.game, g, n)}${behind != null ? `<button type="button" class="gm-behind" data-a="gamehole" data-h="${behind}"><span>Scores missing on hole <b>${holeLabel(behind)}</b></span><i class="chev" aria-hidden="true"></i></button>` : ''}`;
+    if (gameSheetEl && gameSheetHole != null) gameSheetEl.querySelector('.gm-sbody').innerHTML = holeGameHtml(round.game, g, gameSheetHole);
+  }
+  function openGameHole(k) {
+    gameSheetHole = k;
+    sheet(`<h3 class="sheet-title">Hole ${holeLabel(k)}</h3><div class="gm-sbody gm-wrap"></div>
+      <div class="sheet-row"><button class="btn primary gm-done" data-gs="done">Done</button></div>`, (el, close) => {
+      gameSheetEl = el;
+      el.classList.add('fx-sheet', 'gm-sheet');
+      el.querySelector('.gm-sbody').innerHTML = holeGameHtml(round.game, gameNow(), k);
+      el.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-gs="done"]')) { close(); return; }
+        const b = e.target.closest('[data-a="ginc"], [data-a="gdec"]');
+        if (b) { e.stopPropagation(); await stepGame(k, b); }
+      });
+      el.addEventListener('close', () => { gameSheetEl = null; gameSheetHole = null; drawRoundScore(); });
+    });
+  }
+  async function stepGame(k, b) {
+    const [kind, id] = b.dataset.k.split(':');
+    const store = kind === 't' ? (round.game.team ??= {}) : (round.game.scores ??= {});
+    const cur = store[k]?.[id] ?? null;
+    const next = stepScore(cur == null ? null : Number(cur), holeFor(course, k)?.par ?? 4, b.dataset.a === 'ginc' ? 1 : -1);
+    store[k] ??= {};
+    if (next == null) delete store[k][id]; else store[k][id] = next;
+    vibrate();
+    await db.put('rounds', round);
+    drawRoundScore();
+    const num = b.parentElement?.querySelector('.gm-num');
+    // The number on screen after the redraw.
+    const fresh = (gameSheetEl && gameSheetHole === k ? gameSheetEl : root).querySelector(`[data-k="${b.dataset.k}"]`)?.parentElement?.querySelector('.gm-num');
+    if (fresh) pop(fresh); else if (num) pop(num);
   }
 
   function render() { drawMap(); drawShots(); drawStats(); drawYardage(); drawMeasure(); drawRoundScore(); drawMarkChip(); drawAim(); }
@@ -1235,6 +1292,8 @@ export async function holeView(root, { roundId, hole }) {
     if (a === 'markdone') { stopMarking(); return; }
     if (a === 'mk') { await placeMark(b.dataset.p, b.dataset.at); return; }
     if (a === 'advback') { location.hash = `#/round/${roundId}/hole/${b.dataset.h}`; return; }
+    if (a === 'ginc' || a === 'gdec') { await stepGame(n, b); return; }
+    if (a === 'gamehole') { openGameHole(Number(b.dataset.h)); return; }
     if (a === 'mark') markBall();
     else if (a === 'either') openEither(b.dataset.id);
     else if (a === 'prev') go(-1);

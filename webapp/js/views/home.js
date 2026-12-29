@@ -14,13 +14,15 @@ import { holePreview } from './holeart.js';
 import { holeThumb } from './review.js';
 import { scoreClass } from '../ui.js';
 import * as gps from '../gps.js';
-import { esc, signed, one, fmtDate, confirmSheet, sheet, titled } from '../ui.js';
+import { esc, signed, one, fmtDate, confirmSheet, sheet, titled, toast } from '../ui.js';
+import { gameStart, gameSetupHtml, gameSetupClick, saveGameChoice } from './gameui.js';
+import { setupProblem, cleanGame } from '../games.js';
 import { mountHomeFx, homeOpening } from '../homefx.js';
 import { roundsSinceBackup } from '../export.js';
 import { reducedMotion } from '../motion.js';
 import { homeStageHtml, HOME_SCENES, holeFrame } from './homeart.js';
 
-export async function startRound(courseId, holeList, useTracker = false, shortGame = false, autoAdvance = true) {
+export async function startRound(courseId, holeList, useTracker = false, shortGame = false, autoAdvance = true, game = null) {
   const round = {
     id: db.uid(), courseId, date: new Date().toISOString(), status: 'active', holes: {}, holeList, currentHole: holeList[0],
     // Which hole is on screen when (0.32.0: every round, for the hole rules), and
@@ -28,13 +30,17 @@ export async function startRound(courseId, holeList, useTracker = false, shortGa
     holeLog: [{ hole: holeList[0], at: Date.now(), by: 'start' }], autoAdvance,
     ...(useTracker ? { tracker: true, trackerLogs: [], trackerDismissed: [] } : {}),
     ...(useTracker && shortGame ? { shortGame: true } : {}),
+    // The game and the other players (0.37.0, games.js), apart from your own score.
+    ...(game ? { game } : {}),
   };
   await db.put('rounds', round);
   location.hash = `#/round/${round.id}/hole/${holeList[0]}`;
 }
 
 // Pick 18 or 9 holes and which nines. Remembers the last choice per course.
-export function chooseLayout(course, trackerDefault = false, shortGameDefault = false, autoDefault = true) {
+export async function chooseLayout(course, trackerDefault = false, shortGameDefault = false, autoDefault = true) {
+  // The game and players (0.37.0): last game remembered, players added each round.
+  const gst = await gameStart();
   return new Promise((resolve) => {
     let useTracker = trackerDefault;
     let shortGame = shortGameDefault;   // chips and putts from the tracker (beta, firmware 0.7.0+)
@@ -59,6 +65,7 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
         <div class="seg lay-nine">${seg('first', first)}</div>
         ${len === 18 ? `<p class="sheet-label">Second nine</p><div class="seg lay-nine">${seg('second', second)}</div>` : ''}` : ''}
         <p class="sheet-note">${esc(summary())}</p>
+        <div class="gm-setup">${gameSetupHtml(gst)}</div>
         ${titled('p', 'Shots', 'lay-shots', !useTracker ? 'Tap Mark ball at your ball before each shot.'
           : shortGame ? 'Full shots come from the tracker and appear on the map. Chips are added as shots and putts are counted from the tracker (tracker firmware 0.7.0 or later). It\'s a beta: check each hole and correct anything wrong. Connect it in Bluefy on the first hole.'
           : 'Full shots come from the tracker and appear on the map. Enter chips and putts after each hole. Connect it in Bluefy on the first hole.', 'class="sheet-label"')}
@@ -90,6 +97,11 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('button');
         if (!b) return;
+        if (b.dataset.g) {
+          // Keep the sheet where it is while the players' part grows or shrinks.
+          if (await gameSetupClick(b, gst)) { const y = el.scrollTop; draw(el); el.scrollTop = y; }
+          return;
+        }
         if (b.dataset.trk) useTracker = b.dataset.trk === 'true';
         else if (b.dataset.next) autoAdvance = b.dataset.next === 'true';
         else if (b.dataset.sg) shortGame = b.dataset.sg === 'true';
@@ -103,10 +115,14 @@ export function chooseLayout(course, trackerDefault = false, shortGameDefault = 
         else if (b.dataset.second) second = Number(b.dataset.second);
         else if (b.dataset.l === 'cancel') { close(); return; }
         else if (b.dataset.l === 'go') {
+          const problem = setupProblem(gst);
+          if (problem) { toast(problem); el.querySelector('.gm-warn')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
           picked = true;
+          await saveGameChoice(gst);
+          const game = gst.format === 'stroke' && gst.players.length === 1 ? null : cleanGame(gst);
           course.lastLayout = { len, first, second };
           await db.put('courses', course);
-          resolve({ holes: order(), useTracker, shortGame: useTracker && shortGame, autoAdvance }); close(); return;
+          resolve({ holes: order(), useTracker, shortGame: useTracker && shortGame, autoAdvance, game }); close(); return;
         }
         draw(el);
       });
@@ -435,7 +451,7 @@ export async function homeView(root) {
     await db.setSetting('roundTracker', picked.useTracker);
     if (picked.useTracker) await db.setSetting('roundShortGame', picked.shortGame);
     await db.setSetting('autoAdvance', picked.autoAdvance);
-    startRound(course.id, picked.holes, picked.useTracker, picked.shortGame, picked.autoAdvance);
+    startRound(course.id, picked.holes, picked.useTracker, picked.shortGame, picked.autoAdvance, picked.game);
   }
 
   // Every other course, nearest first when the phone's position is known.

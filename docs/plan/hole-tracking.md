@@ -68,7 +68,7 @@ Worked examples (tests in `tests/holeplay.test.mjs`):
 ## On the scorecard
 
 - **A shot could be either hole**: dashed glass under the title, a row per shot (*Hole 5 or 6 · 12:42*) that opens the hole it counts on.
-- **Check shots are on the right holes** (finished tracker rounds): runs the rules over the round's shots (the tracker's records too while they're on the phone; without them, the shots, putts and scores). It lists each shot it moved (*Hole 6 › 5 · 12:42*), says how many could be either hole, and offers **Put them back**, which returns them and marks them as chosen by hand. From 0.35.0 it never adds or removes a shot, however the rules for finding them have changed since the round, and counts putts and chips again only on holes that gained or lost a shot.
+- **Check shots are on the right holes** (finished tracker rounds): runs the rules over the round's shots (the tracker's records too while they're on the phone; without them, the shots, putts and scores). It lists each shot it moved (*Hole 6 › 5 · 12:42*), says how many could be either hole, and offers **Put them back**, which returns them and marks them as chosen by hand. From 0.35.0 it never adds or removes a shot, however the rules for finding them have changed since the round, and counts putts and chips again only on holes that gained or lost a shot. From 0.36.0 it also marks the pin on greens you haven't edited, where you bent down for the ball ([pin-finding.md](pin-finding.md)).
 
 ## Settings and records
 

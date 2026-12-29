@@ -9,13 +9,15 @@
 //   the extra putts spread towards the pin). An estimate can have no
 //   position (lat/lon null): it's drawn near the pin.
 // - pin null: the tracker's pin mark (hs.pinMark: a double press of the
-//   button when taking the ball out, app 0.12.2), else the default
-//   (defaultPin), worked out when drawn. pinSource says where a saved pin came
-//   from: 'player' (dragged), 'tracker' (the press) or 'default' (the default,
-//   fixed when the tray was edited). Trays saved before 0.12.2 have none:
-//   taken as the player's.
+//   button when taking the ball out, app 0.12.2), else where it felt the
+//   player bend for the ball (hs.pinFound, app 0.36.0, pinfind.js), else the
+//   default (defaultPin), worked out when drawn. pinSource says where a saved
+//   pin came from: 'player' (dragged), 'tracker' (the press), 'bend' (the
+//   bend) or 'default' (the default, fixed when the tray was edited). Trays
+//   saved before 0.12.2 have none: taken as the player's.
 // - edited: the player changed the tray. From then on the hole's putts and
-//   firstPutt are theirs and sync never touches the tray.
+//   firstPutt are theirs and sync never touches the tray, except that a pin
+//   left as the guess still takes a press or a bend.
 // Holes without a saved tray (rounds without the beta, or before any putt was
 // felt) get one built from the ball on the green and the putt count (trayFor).
 import { distance, toLocal, fromLocal, miss } from './geo.js';
@@ -71,15 +73,16 @@ export function fitPutts(putts, count) {
 // ball, the rest spread along the line to the green centre.
 export function trayFor(hs, courseHole) {
   const line = hs?.puttLine;
-  const mark = placed(hs?.pinMark) ? ll(hs.pinMark) : null;
+  // The tracker's pin: a press, else where the player bent for the ball.
+  const [mark, by] = placed(hs?.pinMark) ? [ll(hs.pinMark), 'tracker'] : placed(hs?.pinFound) ? [ll(hs.pinFound), 'bend'] : [null, 'default'];
   if (line) {
     const putts = (line.putts ?? []).map((p) => ({ ...p }));
-    const [pin, pinSource] = line.pin ? [ll(line.pin), line.pinSource ?? 'player'] : mark ? [mark, 'tracker'] : [defaultPin(putts, courseHole), 'default'];
+    const [pin, pinSource] = line.pin ? [ll(line.pin), line.pinSource ?? 'player'] : [mark ?? defaultPin(putts, courseHole), by];
     return { pin, pinSource, putts, edited: !!line.edited, saved: true };
   }
   const n = hs?.putts ?? 0;
   const pin = mark ?? greenCentre(courseHole);
-  const pinSource = mark ? 'tracker' : 'default';
+  const pinSource = by;
   const putts = [];
   if (n > 0 && placed(hs.greenPos) && pin) {
     putts.push({ ...ll(hs.greenPos), source: 'player' });
@@ -290,6 +293,32 @@ export function applyPinMark(hs, mark) {
       setFigures(hs, { pin: line.pin, putts: line.putts });
       changed = true;
     }
+  }
+  return changed;
+}
+
+// Where the player bent for the ball onto a hole (sync, beta): pin = { lat,
+// lon, time, logId } (pinfind.js foundPins), or null when there's none any
+// more. Kept as hs.pinFound beside any press, which goes before it. An edited
+// tray takes it in place of a guess or an earlier find, unless tray is false
+// (a round already put right); a pin the player dragged or pressed stays, and
+// so does its pin when the find goes. Returns true if anything changed.
+export function applyFoundPin(hs, pin, { tray = true } = {}) {
+  if (!placed(pin)) {
+    if (!hs.pinFound) return false;
+    delete hs.pinFound;
+    return true;
+  }
+  const next = { lat: pin.lat, lon: pin.lon, ...(pin.time != null ? { time: pin.time } : {}), ...(pin.logId != null ? { logId: pin.logId } : {}) };
+  let changed = false;
+  if (JSON.stringify(next) !== JSON.stringify(hs.pinFound ?? null)) { hs.pinFound = next; changed = true; }
+  const line = hs.puttLine;
+  if (tray && line?.edited && !placed(hs.pinMark) && (line.pinSource === 'default' || line.pinSource === 'bend')
+    && (line.pinSource !== 'bend' || line.pin?.lat !== next.lat || line.pin?.lon !== next.lon)) {
+    line.pin = ll(next);
+    line.pinSource = 'bend';
+    setFigures(hs, { pin: line.pin, putts: line.putts });
+    changed = true;
   }
   return changed;
 }

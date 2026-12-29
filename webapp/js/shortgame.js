@@ -43,12 +43,14 @@ export const STROKE = {
   shotM: 10, shotMs: 60000,                            // a shot already there (marked or tracker) is this stroke
   againM: 5,                                           // ...unless it was played after a tracker shot, from this far on
   afterFullMs: 8000,                                   // nothing straight after a full swing (its follow-through)
-  // Bending down to take the ball out of the hole: a sharp turn back and still
-  // moving after it. Most bends twist too much to be a stroke (maxOther), not
-  // all. 18 and 26 Dec: the bend 4-8 s before four of the five double presses
-  // turned back 110-155 deg/s and kept moving (still_after 55-64); on 26 Dec
-  // one of them, and another on hole 5, were counted as putts. Every other
-  // putt felt on those rounds turned back 50 or less.
+  // Going to take the ball out of the hole: a sharp turn back and still moving
+  // after it. Most twist too much to be a stroke (maxOther), not all. 18 and
+  // 26 Dec: the one 4-8 s before four of the five double presses turned back
+  // 110-155 deg/s and kept moving (still_after 55-64); on 26 Dec one of them,
+  // and another on hole 5, were counted as putts. Every other putt felt on
+  // those rounds turned back 50 or less. (29 Dec: on three rounds 21 of 27
+  // came 1-5 s after the putt, so it's mostly stepping off towards the hole.
+  // The bend itself shows in the posture: pinfind.js.)
   pickBack: 60, pickPost: 50,
 };
 
@@ -92,7 +94,7 @@ export function isTapIn(c, R = STROKE) {
     && (c.other ?? 0) <= R.tapOther && (c.neg ?? 0) <= R.tapBack * c.peak;
 }
 
-// Picking the ball out of the hole (pickBack, pickPost): never a putt.
+// Off to take the ball out of the hole (pickBack, pickPost): never a putt.
 export function isPickUp(c, R = STROKE) {
   return (c.neg ?? 0) > R.pickBack && (c.post ?? 0) >= R.pickPost;
 }

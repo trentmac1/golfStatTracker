@@ -548,11 +548,13 @@ function metres(a, b) {
 export const CART = { seated: 45, clear: 3, clearStill: 20, agree: 30, minMs: 6000, gapMs: 3000, rideM: 15, rideSpeed: 2.5, fixMs: 4000, beforeMs: 4000, afterMs: 8000 };
 
 // Degrees between gravity g and the axis `up` (either way along it: the
-// tracker can be upside down in the pocket), or null.
+// tracker can be upside down in the pocket), or null. Neither has to be
+// exactly 1 long: a record's gravity is 0.98-1.02 g, and that alone would read
+// as 11 degrees.
 export function tiltDeg(g, up) {
-  const n = unit(g);
-  if (!n || !up) return null;
-  return (Math.acos(Math.min(1, Math.abs(dot(n, up)))) * 180) / Math.PI;
+  const n = unit(g), u = unit(up);
+  if (!n || !u) return null;
+  return (Math.acos(Math.min(1, Math.abs(dot(n, u)))) * 180) / Math.PI;
 }
 
 // A clear golf swing: a downswing turn after standing still at address.

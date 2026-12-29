@@ -11,8 +11,9 @@ import { applyAutoLie } from './holemap.js';
 import { playOrder, holeFor as roundHole, sortShots } from './stats.js';
 import { pointInPolygon } from './greens.js';
 import { STROKE, planShortGame, countChips, puttEstimate, strokeId, greenPlace, lateMarks } from './shortgame.js';
-import { syncPuttLine, applyPinMark } from './puttline.js';
+import { syncPuttLine, applyPinMark, applyFoundPin } from './puttline.js';
 import { planPlay, trackerEvidence, settle, holeFixed } from './holeplay.js';
+import { bendFinder, foundPins } from './pinfind.js';
 
 export const ROUND_TRIGGER = 250, ROUND_GATE = 1000;   // as the Training data screen's Round mode
 // Firmware 0.8.0 checks the erase against the next seq the phone saw (M5).
@@ -285,7 +286,8 @@ export function metresFromGreen(course, p) {
 // records (firmware 0.4.0) as `rejects`: both can be shown as possible
 // shots. The button's own jolt is left out altogether, and so are rejects
 // and chip or putt candidates around a cart ride, and candidates made
-// sitting down (capturelog.js, 0.34.0).
+// sitting down (capturelog.js, 0.34.0). `bends` gives the times the player
+// bent down after one of the strokes (pinfind.js, 0.36.0).
 export function roundWindow(round, now = Date.now()) {
   return {
     from: Date.parse(round.date) - 2 * 60000,
@@ -300,11 +302,12 @@ export function roundTrackerData(round, rows, now = Date.now()) {
     if (!byLog.has(r.logId)) byLog.set(r.logId, []);
     byLog.get(r.logId).push(r);
   }
-  const swings = [], presses = [], hidden = [], rejects = [], strokes = [], tracks = [];
+  const swings = [], presses = [], hidden = [], rejects = [], strokes = [], tracks = [], played = [];
   const inRound = (r) => r.time && r.time * 1000 >= from && r.time * 1000 <= to;
   for (const [logId, list] of byLog) {
     if (!list.some(inRound)) continue;
     for (const s of sessions(list)) {
+      played.push(s);
       const quiet = (s.rejects ?? []).filter((j) => inRound(j) && quietSwing(j));
       const mine = [...s.swings.filter((w) => inRound(w) && !s.pressSeqs.has(w.seq)), ...quiet];
       const not = notShots(mine, s.labelledSeqs, { up: s.up, rides: s.rides });
@@ -325,7 +328,7 @@ export function roundTrackerData(round, rows, now = Date.now()) {
   }
   const byTime = (a, b) => a.time - b.time || a.seq - b.seq;
   return { swings: swings.sort(byTime), presses: presses.sort(byTime), hidden: hidden.sort(byTime), rejects: rejects.sort(byTime), strokes: strokes.sort(byTime),
-    tracks: tracks.sort((a, b) => a.time - b.time) };
+    tracks: tracks.sort((a, b) => a.time - b.time), bends: bendFinder(played) };
 }
 
 // A reject worth showing as a possible shot: a real-sized swing that failed
@@ -400,7 +403,7 @@ export function teeLies(course, shots, holes) {
 // already there, one per spot (the loudest).
 // Returns { add: [shot], remove: [id], update: [shot] (changed in place:
 // hole, maybeHole, lie), moved: n, moves: [{ id, from, to, time }], presses: {hole: n},
-// possible: [{ id, hole, lat, lon, time, why, ... }], pins, play, evidence }.
+// possible: [{ id, hole, lat, lon, time, why, ... }], pins, found, play, evidence }.
 //
 // With round.shortGame (beta), stroke candidates become chips (tracker shots
 // with shortGame: 'chip', ids from strokeId) and putts per hole:
@@ -414,7 +417,7 @@ export function teeLies(course, shots, holes) {
 // changed since it was played. A round reopened after it was finished is
 // settled up to then (round.settledTo, ms). A shot they'd add there is a ?
 // pin instead.
-export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], phone = [], present = null, settled = false }) {
+export function planTrackerShots({ round, course, shots, swings, presses, hidden = [], rejects = [], strokes = [], tracks = [], bends = () => [], phone = [], present = null, settled = false }) {
   const dismissed = new Set(round.trackerDismissed ?? []);
   const isChip = (s) => s.shortGame === 'chip';
   const have = new Set(shots.map((s) => s.id));
@@ -490,12 +493,15 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
   // Double presses: holed out, the pin.
   const pins = pinMarks(course, round, presses, play.holeAt);
 
-  // Chips and putts (beta).
-  let shortGame = null, unsure = [];
+  // Chips and putts (beta), and the pin where the player bent for the ball
+  // after them. A find is only a likely spot, so nothing else goes by it: it
+  // doesn't say a hole is over, as a double press does.
+  let shortGame = null, unsure = [], found = {};
   if (round.shortGame) {
     const fullNow = [...kept, ...add].filter((s) => !isChip(s));
     const sg = planShortGame({ round, course, strokes, shots: fullNow, holeAt: (p, t) => play.holeAt(t), pins, onMap: have, spoken });
     unsure = sg.unsure;
+    found = foundPins(course, sg, bends);
     const wantChip = new Map(sg.chips.map((c) => [c.id, c]));
     for (const s of shots) if (isChip(s) && !wantChip.has(s.id) && !touched(s) && !settledAt(s.time)) remove.push(s.id);
     // A chip the player has changed that the rules now take for a practice
@@ -572,7 +578,7 @@ export function planTrackerShots({ round, course, shots, swings, presses, hidden
     pressHoles[h] = (pressHoles[h] ?? 0) + 1;
   }
   return { add, remove, update: [...update], moved: moved.size, moves, presses: pressHoles, possible, shortGame,
-    pins, play, evidence };
+    pins, found, play, evidence };
 }
 
 // A double press of the button when taking the ball out of the hole marks the
@@ -608,6 +614,23 @@ export function applyPins(round, pins) {
   for (const [h, mark] of Object.entries(pins ?? {})) {
     const hs = (round.holes[h] ??= { putts: null, chips: 0, bunker: 0, penalties: 0, fairway: null, score: null, greenPos: null });
     if (applyPinMark(hs, mark)) changed = true;
+  }
+  return changed;
+}
+
+// The pins found where the player bent for the ball (foundPins), onto the
+// round's holes: { hole: { lat, lon, time, logId } }. All of them each time,
+// so one no longer found goes, unless its log isn't on the phone any more
+// (present: the logs that are). A tray edited in a round already finished
+// (settled, or up to round.settledTo) keeps its pin. Returns how many holes
+// changed.
+export function applyFound(round, found, { present = null, settled = false } = {}) {
+  let changed = 0;
+  for (const h of new Set([...Object.keys(found ?? {}), ...Object.keys(round.holes)])) {
+    const pin = found?.[h] ?? null, was = round.holes[h]?.pinFound;
+    if (!pin && (!was || (present && was.logId != null && !present.has(was.logId)))) continue;
+    const hs = (round.holes[h] ??= { putts: null, chips: 0, bunker: 0, penalties: 0, fairway: null, score: null, greenPos: null });
+    if (applyFoundPin(hs, pin, { tray: !settled && !(pin?.time <= round.settledTo) })) changed++;
   }
   return changed;
 }
@@ -686,6 +709,7 @@ export async function reconcileTrackerShots(round, course, { phone = [], settled
     holesChanged = applyShortGame(round, plan.shortGame, recount, finished);
   }
   if (applyPins(round, plan.pins)) holesChanged = true;
+  if (plan.shortGame && applyFound(round, plan.found, { present, settled })) holesChanged = true;
   if (holesChanged) await db.put('rounds', round);
   const all = [...shots.filter((s) => !plan.remove.includes(s.id)), ...plan.add];
   return { added: plan.add.length, removed: plan.remove.length, moved: plan.moved, moves: plan.moves, changed: plan.update.length, presses: plan.presses, possible: plan.possible,

@@ -39,6 +39,17 @@ export function trayView(ch, shots = []) {
 const fmt = (l) => (l ? `${l.approx ? '~' : ''}${l.m < 10 ? l.m.toFixed(1) : Math.round(l.m)} m` : '–');
 const SOURCE = { tracker: 'from the tracker', player: 'yours', estimate: 'estimate' };
 
+// Where the pin came from, under the drawing.
+export function pinNote(tray, round) {
+  if (tray.pinSource === 'tracker') return '<b>Pin</b> from your double press of the tracker\'s button. Drag it if it\'s off.';
+  if (tray.pinSource === 'bend') return '<b>Pin</b> where the tracker felt you bend down for the ball. Drag it if it\'s off.';
+  if (tray.pinSource !== 'default') return '<b>Pin</b> placed by you.';
+  const how = !round.tracker ? '' : round.shortGame
+    ? ' On most holes the tracker marks it when you bend down for the ball. A double press of its button as you do makes sure.'
+    : ' Next time, double press the tracker\'s button as you take the ball out and it\'s marked for you.';
+  return `<b>Pin</b> is a guess: drag it to the hole.${how}`;
+}
+
 // A one-line summary for the hole screen: "2 putts · first 6.2 m".
 export function traySummary(hs, ch) {
   const t = trayFor(hs, ch);
@@ -120,7 +131,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       out += `<text class="pt-len" x="${f(mx + ox)}" y="${f(my + oy + FS * 0.35)}" font-size="${f(FS)}" stroke-width="${f(FS * 0.28)}">${fmt(lens[i])}</text>`;
     });
     if (pin) {
-      out += `<g class="pt-pin${live.pinSource === 'tracker' ? ' trk' : live.pinSource === 'default' ? ' guess' : ''}${drag?.kind === 'pin' ? ' drag' : ''}"><path d="M${f(pin[0])},${f(pin[1])}V${f(pin[1] - R * 2.6)}" class="pt-pole"/><path d="M${f(pin[0])},${f(pin[1] - R * 2.6)}l${f(R * 1.5)},${f(R * 0.55)}l${f(-R * 1.5)},${f(R * 0.55)}Z" class="pt-flag"/><circle cx="${f(pin[0])}" cy="${f(pin[1])}" r="${f(R * 0.45)}" class="pt-hole"/></g>`;
+      out += `<g class="pt-pin${live.pinSource === 'tracker' || live.pinSource === 'bend' ? ' trk' : live.pinSource === 'default' ? ' guess' : ''}${drag?.kind === 'pin' ? ' drag' : ''}"><path d="M${f(pin[0])},${f(pin[1])}V${f(pin[1] - R * 2.6)}" class="pt-pole"/><path d="M${f(pin[0])},${f(pin[1] - R * 2.6)}l${f(R * 1.5)},${f(R * 0.55)}l${f(-R * 1.5)},${f(R * 0.55)}Z" class="pt-flag"/><circle cx="${f(pin[0])}" cy="${f(pin[1])}" r="${f(R * 0.45)}" class="pt-hole"/></g>`;
     }
     // Putts on top, numbered, the first last so it's never hidden.
     for (let i = xy.length - 1; i >= 0; i--) {
@@ -148,11 +159,7 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
       return `<li><b>${i + 1}</b> ${fmt(out)} out <small>${src}</small></li>`;
     }).join('');
     el.querySelector('[data-pt="undo"]').disabled = !undo.length;
-    el.querySelector('.pt-pinnote').innerHTML = tray.pinSource === 'tracker'
-      ? '<b>Pin</b> from your double press of the tracker\'s button. Drag it if it\'s off.'
-      : tray.pinSource === 'default'
-        ? `<b>Pin</b> is a guess: drag it to the hole.${round.tracker ? ' Next time, double press the tracker\'s button as you take the ball out and it\'s marked for you.' : ''}`
-        : '<b>Pin</b> placed by you.';
+    el.querySelector('.pt-pinnote').innerHTML = pinNote(tray, round);
   }
 
   async function commit(next) {
@@ -319,5 +326,15 @@ export function mountPuttTray(el, { round, hole, ch, shots = [], save }) {
   });
 
   draw(); drawText();
-  return { destroy() { drag = null; } };
+  return {
+    // The round has changed since the tray was opened (a sync brought putts
+    // or the pin): show it, unless a finger is on the green.
+    refresh() {
+      const next = trayFor(hs(), ch);
+      if (drag || fingers.size || JSON.stringify(next) === JSON.stringify(tray)) return;
+      tray = next;
+      draw(); drawText();
+    },
+    destroy() { drag = null; },
+  };
 }

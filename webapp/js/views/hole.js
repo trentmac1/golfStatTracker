@@ -868,10 +868,11 @@ export async function holeView(root, { roundId, hole }) {
     const trkInfo = round.tracker && info('hole-tracker', `${round.shortGame
       ? '<p>A value with a dashed outline came from the tracker: tap it to confirm, or tap the right one. It can\'t feel short tap-ins, so once you\'ve left a green it allows for one (one putt felt counts as two). A wrong chip on the map can be deleted.</p>'
       : '<p>Enter chips and putts here after the hole.</p>'}
-      <p>Double press the tracker's button as you take the ball out of the hole to mark the pin.</p>`, 'trk-hint');
+      <p>${round.shortGame ? 'The pin is marked where you bend down to take the ball out of the hole. It can miss a hole: double press the tracker\'s button as you take the ball out to make sure.'
+        : 'Double press the tracker\'s button as you take the ball out of the hole to mark the pin.'}</p>`, 'trk-hint');
     $('#hstats', root).innerHTML = `
       ${round.tracker ? `<p class="trk-hint">${round.shortGame ? 'Chips and putts from the tracker <b>(beta)</b>.'
-        : pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole.` : 'Enter chips and putts after the hole.'}${h.pinMark ? ' <b>Pin marked.</b>' : ''}${trkInfo.btn}</p>${trkInfo.body}` : ''}
+        : pressN ? `The tracker counted <b>${pressN}</b> button press${pressN === 1 ? '' : 'es'} on this hole.` : 'Enter chips and putts after the hole.'}${h.pinMark ? ' <b>Pin marked.</b>' : h.pinFound ? ' <b>Pin found.</b>' : ''}${trkInfo.btn}</p>${trkInfo.body}` : ''}
       <div class="stat-block">
         <span class="sb-label">Putts</span>
         <div class="seg putts" role="group" aria-label="Putts">
@@ -917,12 +918,13 @@ export async function holeView(root, { roundId, hole }) {
 
   // ---------- putt tray ----------
   // Always on the hole screen, so putts can be set as you finish the hole.
+  let openedTray = null;
   function openTray() {
     let t = null;
     sheet('<div class="putt-tray" id="ptsheet"></div><div class="sheet-row"><button class="btn primary" data-g="close">Done</button></div>', (el, close) => {
-      t = mountPuttTray(el.querySelector('#ptsheet'), { round, hole: n, ch: ch(), shots: derived().shots, save: () => save() });
+      t = openedTray = mountPuttTray(el.querySelector('#ptsheet'), { round, hole: n, ch: ch(), shots: derived().shots, save: () => save() });
       el.addEventListener('click', (e) => { if (e.target.closest('[data-g="close"]')) close(); });
-      el.addEventListener('close', () => t?.destroy());
+      el.addEventListener('close', () => { t?.destroy(); openedTray = null; });
     });
   }
 
@@ -1325,6 +1327,7 @@ export async function holeView(root, { roundId, hole }) {
         await db.reload('rounds', round);
         shots = await db.shotsForRound(roundId);
         render();
+        openedTray?.refresh();
       } else { drawMap(); drawShots(); drawStats(); }
       checkAdvance();
     }

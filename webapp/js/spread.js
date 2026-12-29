@@ -4,10 +4,11 @@
 //
 // - The line a shot was hit along: the aim circle that was up when it was
 //   hit (saved on the hole as `aims`, aim.js), a target tapped on the map,
-//   the flag for a shot at the green (the putt tray's pin when it was placed
-//   or pressed on the tracker, else the green's middle), otherwise the hole's
-//   line of play the shot's distance on from where it was hit (tee shots on
-//   par 4s and 5s, and layups), as the aim circle's own miss sizes do.
+//   the flag for a shot at the green (the putt tray's pin when it was placed,
+//   pressed on the tracker or found where the player bent for the ball, else
+//   the green's middle), otherwise the hole's line of play the shot's distance
+//   on from where it was hit (tee shots on par 4s and 5s, and layups), as the
+//   aim circle's own miss sizes do.
 // - Left and right (x): metres right of that line where the ball finished
 //   (negative: left).
 // - Long and short (y): past or short of the target when the shot was meant
@@ -64,7 +65,7 @@ export function shotTarget(s, { courseHole = null, holeStat = {}, green = null, 
   if (s.targetKind === 'tapped' && s.target) return { spot: s.target, kind: 'tapped', depth: true };
   if (s.targetKind === 'green') {
     const t = tray?.();
-    if (t?.pin && (t.pinSource === 'player' || t.pinSource === 'tracker')) return { spot: t.pin, kind: 'flag', depth: true };
+    if (t?.pin && t.pinSource !== 'default') return { spot: t.pin, kind: 'flag', depth: true };
     const g = s.target ?? green;
     return g ? { spot: g, kind: 'green', depth: true } : null;
   }

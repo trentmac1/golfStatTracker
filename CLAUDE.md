@@ -15,6 +15,7 @@ Trent's Arccos-style golf stat system: a pocket shot tracker (Seeed XIAO nRF5284
   - [hole-tracking.md](docs/plan/hole-tracking.md): which hole each shot is on (the whole-round rules in `js/holeplay.js`), shots that could be either hole, and moving on to the next hole by itself
   - [cart-rounds.md](docs/plan/cart-rounds.md): rounds in a cart (sitting and getting in or out aren't shots, from the tracker's posture and the motion track), the better swing from one spot, the ball coming out of the hole isn't a putt, double presses, and the hole screen's hold after a hole chosen by hand
   - [detection-tuning.md](docs/plan/detection-tuning.md): the rules that find full shots, chips, putts and ? pins, tuned on every shot of three rounds (28 Dec 2026), how well they do, marks made later, and when the hole screen moves on by itself
+  - [pin-finding.md](docs/plan/pin-finding.md): the pin marked where Trent bends for the ball after his last putt (no double press needed), what overrules it, and how close it gets
   - [stats-motion.md](docs/plan/stats-motion.md): the Stats page's moving scenes, glass tiles and scroll motion
   - [home-motion.md](docs/plan/home-motion.md): the home page's scenes and glass, the shared scroll engine, and the Light and Dark themes
   - [rounds-page.md](docs/plan/rounds-page.md): the Rounds page's sorting, filters, seasons scene and glass, and Add a past round

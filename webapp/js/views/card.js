@@ -9,7 +9,7 @@
 // you compare with your average). Motion is cardfx.js; Reduce Motion leaves
 // the finished page.
 import * as db from '../db.js';
-import { deriveRound, layoutLabel, holeLabel } from '../stats.js';
+import { deriveRound, layoutLabel, holeLabel, holeFor } from '../stats.js';
 import { roundCsv } from '../export.js';
 import { sgSummary, CATEGORIES } from '../sg.js';
 import { holeGrid } from './review.js';
@@ -18,6 +18,7 @@ import { COMPARE_RANGES, baselineItems, compareRound } from '../compare.js';
 import { esc, m, one, signed, pctText, toast, confirmSheet, saveFile, scoreClass, info, titled, sheet } from '../ui.js';
 import { finishRound } from '../roundend.js';
 import { reconcileTrackerShots } from '../trackerround.js';
+import { trayFor } from '../puttline.js';
 import { seasonOf, courseLat, SEASON_NAMES } from '../roundlist.js';
 import { reducedMotion } from '../motion.js';
 import { bloom } from './roundsart.js';
@@ -127,13 +128,16 @@ function eitherNote(round, shots) {
 // round points to. Shots put on a hole by hand stay, and none are added or
 // taken away (0.35.0): you've already put the round right. What moved is
 // listed, with a way to put it all back (those shots then stay where they were).
+// Pins on trays you haven't edited go where you bent for the ball (0.36.0).
 async function recheck(round, course) {
-  if (!(await confirmSheet('Check that each tracker shot in this round is on the right hole? Shots you put on a hole yourself stay where they are, and none are added or taken away.', 'Check shots', false))) return;
+  if (!(await confirmSheet(`Check that each tracker shot in this round is on the right hole? Shots you put on a hole yourself stay where they are, and none are added or taken away.${round.shortGame ? ' On greens you haven\'t edited, the pin is marked where you bent down for the ball.' : ''}`, 'Check shots', false))) return;
+  const bends = () => Object.entries(round.holes ?? {}).filter(([n, hs]) => trayFor(hs, holeFor(course, Number(n))).pinSource === 'bend').length;
+  const hadPins = bends();
   const before = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, { hole: s.hole, lie: s.lie ?? null }]));
   const res = await reconcileTrackerShots(round, course, { settled: true });
   const moves = res.moves ?? [];
   const now = new Map((await db.shotsForRound(round.id)).map((s) => [s.id, s]));
-  const either = res.either ?? 0;
+  const either = res.either ?? 0, pins = bends() - hadPins;
   const at = (t) => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
   const head = moves.length ? `${moves.length} shot${moves.length === 1 ? '' : 's'} moved to another hole.` : 'Every shot was already on the right hole.';
   const eitherText = either ? `<p class="sheet-sub">${either === 1 ? 'One shot' : `${either} shots`} could be either hole. ${either === 1 ? 'It counts' : 'Each counts'} once, on the likelier hole, and ${either === 1 ? 'is' : 'they\'re'} listed at the top of the round to choose.</p>` : '';
@@ -144,6 +148,7 @@ async function recheck(round, course) {
       <p class="sheet-msg">${head}</p>
       ${moves.length ? `<ul class="moved-list">${moves.sort((a, b) => a.time - b.time).map((x) => `<li><b>Hole ${holeLabel(x.from)}</b><i class="chev" aria-hidden="true"></i><b>${holeLabel(x.to)}</b><small>${esc(at(x.time))}${now.get(x.id)?.maybeHole != null ? ' · could be either' : ''}</small></li>`).join('')}</ul>` : ''}
       ${eitherText}
+      ${pins > 0 ? `<p class="sheet-sub">The pin is now marked on ${pins === 1 ? 'a hole' : `${pins} holes`}, where you bent down for the ball.</p>` : ''}
       <div class="sheet-row">${moves.length ? '<button class="btn ghost" data-a="undo">Put them back</button>' : ''}<button class="btn primary" data-a="ok">Done</button></div>`,
     (el, close) => {
       el.addEventListener('click', async (e) => {

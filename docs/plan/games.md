@@ -27,6 +27,7 @@ Trent asked (29 Dec 2026): "I want to add tracking for more game modes (e.g. amb
 - 29 Dec 2026: read as six common games (the two Trent named plus Par, Stroke, Match play and Skins, the ones Australian clubs and social groups play), up to four players (a group), handicaps as daily handicaps typed in. Players aren't kept as their own records: the round holds its players, and the start sheet remembers recent names and handicaps.
 - Your normal score, stats, handicap estimate and personal bests ignore the game and the other players.
 - The finish ceremony and the share picture don't show the game yet.
+- 29 Dec 2026 (app 0.37.1): after trying it with a test player, Trent asked for "a x to each player to remove them from this list so they dont show up anymore". Each remembered player on the start sheet has an ×; it takes them off the list at once (setting `recentPlayers`), even if you cancel the sheet. Adding them again by hand puts them back.
 
 ## Files
 

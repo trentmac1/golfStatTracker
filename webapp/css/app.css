@@ -4295,7 +4295,11 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
 .gm-adds { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .gm-add, .gm-recent { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 14px 0 10px; border-radius: 21px; cursor: pointer; font: 700 16px/1 var(--num); color: var(--ink);
   border: 1.5px dashed color-mix(in srgb, var(--ink) 24%, transparent); background: transparent; }
-.gm-recent { border-style: solid; border-color: var(--gm-edge); background: var(--gm-card); }
+.gm-rc { display: inline-flex; align-items: center; border-radius: 21px; border: 1.5px solid var(--gm-edge); background: var(--gm-card); }
+.gm-rc .gm-recent { border: 0; background: none; padding-right: 4px; }
+.gm-forget { flex: none; display: grid; place-items: center; width: 36px; height: 42px; margin-left: -2px; padding: 0 8px 0 0; border: 0; background: none; cursor: pointer;
+  color: var(--muted); font: 600 20px/1 var(--body); }
+.gm-forget:active { color: var(--red); }
 .gm-recent small { font-weight: 600; color: var(--muted); }
 .gm-add span, .gm-recent span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--turf); color: var(--on-turf); font: 700 17px/1 var(--body); }
 .gm-pairs { margin-top: 2px; }

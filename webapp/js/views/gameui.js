@@ -81,7 +81,7 @@ export function gameSetupHtml(st) {
     <p class="sheet-label">Players <small>${st.players.length} of ${MAX_PLAYERS}</small></p>
     <ul class="gm-pls">${st.players.map(row).join('')}</ul>
     ${st.players.length < MAX_PLAYERS ? `<div class="gm-adds">
-      ${recent.map((r, i) => `<button type="button" class="gm-recent" data-g="recent" data-i="${st.recent.indexOf(r)}"><span>+</span>${esc(r.name)} <small>${hcpText(r.hcp)}</small></button>`).join('')}
+      ${recent.map((r) => { const i = st.recent.indexOf(r); return `<span class="gm-rc"><button type="button" class="gm-recent" data-g="recent" data-i="${i}"><span>+</span>${esc(r.name)} <small>${hcpText(r.hcp)}</small></button><button type="button" class="gm-forget" data-g="forget" data-i="${i}" aria-label="Take ${esc(r.name)} off this list">×</button></span>`; }).join('')}
       <button type="button" class="gm-add" data-g="add"><span>+</span>Add player</button>
     </div>` : ''}
     ${pairsHtml}
@@ -109,6 +109,10 @@ export async function gameSetupClick(b, st) {
     const r = st.recent[Number(b.dataset.i)];
     if (r && st.players.length < MAX_PLAYERS) { st.fresh = playerId(); st.players.push({ id: st.fresh, name: r.name, hcp: r.hcp, hue: freeHue(st.players) }); }
     autoPairs(st);
+  } else if (g === 'forget') {
+    // Off the list of people you've played with, for good (until you add them again).
+    st.recent = st.recent.filter((_, i) => i !== Number(b.dataset.i));
+    await db.setSetting('recentPlayers', st.recent);
   } else if (g === 'add' || g === 'edit') {
     const p = g === 'edit' ? st.players.find((x) => x.id === b.dataset.p) : null;
     const got = await playerSheet(p);

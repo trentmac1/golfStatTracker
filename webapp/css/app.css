@@ -4257,6 +4257,178 @@ html.rv-lock, html.rv-lock body { overflow: hidden; }
   .fx .rv-page :is(.rv-st, .rv-card, .rv-up, .rv-btn, .rv-pill, .rv-nav, .rv-round, .rv-sc) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
+/* ---------- games and playing partners (0.37.0) ---------- */
+/* The start sheet's Game and Players (gm-), the hole screen's group scores
+   (gm-) and the scorecard's game card and rows (cg-). js/views/gameui.js;
+   design in docs/plan/games.md. */
+.gm-setup { --gm-card: color-mix(in srgb, var(--card) 72%, transparent); --gm-edge: color-mix(in srgb, var(--ink) 9%, transparent); }
+.gm-setup .sheet-label small { margin-left: 6px; font-weight: 500; opacity: .75; }
+/* The six games: glass tiles, three across, the chosen one lit and ringed. */
+.gm-fmts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gm-fmt { position: relative; display: grid; justify-items: center; gap: 6px; min-height: 78px; padding: 12px 4px 10px; border: 1px solid var(--gm-edge); border-radius: 18px; cursor: pointer;
+  color: var(--ink); background: var(--gm-card); box-shadow: inset 0 1px 0 var(--gl-hi, rgba(255, 255, 255, .6)), 0 6px 14px -12px rgba(8, 28, 16, .5);
+  transition: transform .18s cubic-bezier(.2, .9, .3, 1.3), background-color .25s, color .25s, box-shadow .25s; }
+.gm-fmt:active { transform: scale(.95); }
+.gm-fmt b { font: 700 17px/1 var(--num); letter-spacing: .2px; }
+.gm-ic, .cg-ic { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.gm-ic .gi-fill, .cg-ic .gi-fill { fill: currentColor; }
+.gm-fmt .gm-ic { color: var(--turf); transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); }
+.gm-fmt.on { color: var(--on-sel); background: linear-gradient(180deg, color-mix(in srgb, #fff 12%, var(--sel)), var(--sel)); border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 10px 22px -12px color-mix(in srgb, var(--sel) 90%, transparent); }
+.gm-fmt.on .gm-ic { color: var(--flag); transform: scale(1.12) rotate(-6deg); }
+.gm-line { margin: 9px 4px 0; font-size: 14px; color: var(--muted); }
+/* The players: an initial in their colour, the name and handicap, a remove. */
+.gm-pls { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.gm-pl { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 6px 6px 6px 10px; border: 1px solid var(--gm-edge); border-radius: 18px; background: var(--gm-card);
+  box-shadow: inset 0 1px 0 var(--gl-hi, rgba(255, 255, 255, .6)); }
+.gm-pl.new { animation: gm-in .45s cubic-bezier(.2, .8, .25, 1) both; }
+.gm-pl.new .gm-av { animation: gm-pop .55s .08s cubic-bezier(.3, 1.6, .5, 1) both; }
+@keyframes gm-pop { from { transform: scale(.3); } }
+@keyframes gm-in { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.97); } }
+.gm-av, .cg-av { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font: 700 18px/1 var(--num); font-style: normal; color: #fff;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, #fff 28%, var(--pc)), var(--pc) 70%); box-shadow: inset 0 -2px 4px rgba(0, 0, 0, .18), 0 3px 8px -4px var(--pc); }
+.gm-pl-edit { flex: 1; display: grid; gap: 3px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.gm-pl-edit b { font: 700 19px/1.05 var(--num); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-pl-edit small { font-size: 13px; color: var(--muted); font-weight: 600; }
+.gm-pl.me .gm-pl-edit small { color: var(--turf-deep); }
+.gm-x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); font: 600 24px/1 var(--body); cursor: pointer; }
+.gm-adds { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.gm-add, .gm-recent { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 14px 0 10px; border-radius: 21px; cursor: pointer; font: 700 16px/1 var(--num); color: var(--ink);
+  border: 1.5px dashed color-mix(in srgb, var(--ink) 24%, transparent); background: transparent; }
+.gm-recent { border-style: solid; border-color: var(--gm-edge); background: var(--gm-card); }
+.gm-recent small { font-weight: 600; color: var(--muted); }
+.gm-add span, .gm-recent span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--turf); color: var(--on-turf); font: 700 17px/1 var(--body); }
+.gm-pairs { margin-top: 2px; }
+.gm-pairs button { min-height: 44px; font-size: 17px; }
+.fx-sheet .gm-pairs { padding: 3px; border: 0; border-radius: 15px; overflow: visible; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.fx-sheet .gm-pairs button { border-radius: 12px; }
+.fx-sheet .gm-pairs button + button { border-left: 0; }
+/* You and your partner against the other two. */
+.gm-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin-top: 9px; padding: 12px 10px 10px; border-radius: 18px;
+  border: 1px solid var(--gm-edge); background: var(--gm-card); }
+.gm-vs > span { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.gm-vs-avs { display: flex; justify-content: center; }
+.gm-vs .gm-av { width: 32px; height: 32px; font-size: 16px; margin: 0 -4px; box-shadow: 0 0 0 2.5px var(--card); }
+.gm-vs > span b { display: block; font: 700 16px/1.1 var(--num); }
+.gm-vs > i { font: italic 700 18px/1 var(--num); color: var(--muted); }
+.gm-swap { grid-column: 1 / -1; justify-self: center; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; cursor: pointer;
+  font: 700 15px/1 var(--num); color: var(--turf-deep); background: color-mix(in srgb, var(--turf) 12%, transparent); }
+.gm-warn { margin: 10px 0 0; }
+.gm-name input.gm-need { border-color: var(--red); }
+.gm-hcp-in { width: 120px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--ink); text-align: center; font: 700 72px/1 var(--num); font-variant-numeric: tabular-nums; }
+.gm-hcp-in:focus { outline: none; background: color-mix(in srgb, var(--turf) 10%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--turf) 40%, transparent); }
+
+/* The hole screen: the group's scores, a glass card under the hole's stats. */
+.gm-wrap { padding: 0 12px 4px; }
+.gm-hole { padding: 12px 12px 10px; border-radius: 20px; border: 1px solid var(--hx-edge, var(--line)); background: var(--hx-card, var(--card));
+  box-shadow: inset 0 1px 0 var(--hx-hi, transparent), var(--hx-shadow, none); }
+.gm-top { display: flex; align-items: center; gap: 8px; margin: 0 2px 9px; font: 700 13px/1 var(--num); letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+.gm-top .gm-ic { width: 20px; height: 20px; color: var(--turf); }
+.gm-top > span { white-space: nowrap; }
+.gm-state { margin-left: auto; padding: 5px 10px; border-radius: 11px; font: 700 15px/1 var(--num); letter-spacing: .2px; text-transform: none; text-align: right;
+  color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.gm-state.s-up, .gm-state.s-won { color: var(--better); background: color-mix(in srgb, var(--better) 13%, transparent); }
+.gm-state.s-down, .gm-state.s-lost { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.gm-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gm-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 4px 4px 4px 6px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.gm-row.me { background: color-mix(in srgb, var(--turf) 8%, transparent); }
+.gm-row .gm-av { width: 34px; height: 34px; font-size: 17px; }
+.gm-avs { display: flex; flex: none; }
+.gm-avs .gm-av { width: 28px; height: 28px; font-size: 14px; margin-right: -7px; box-shadow: 0 0 0 2px var(--card); }
+.gm-avs .gm-av:last-child { margin-right: 0; }
+.gm-who { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; }
+.gm-who b { font: 700 19px/1.05 var(--num); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.gm-row.team .gm-who { display: grid; gap: 3px; }
+.gm-who small { font-size: 13px; font-weight: 600; color: var(--muted); }
+/* A dot for each handicap stroke on the hole, as on a club's card. */
+.gm-dots { display: inline-flex; gap: 3px; }
+.gm-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); opacity: .55; }
+.gm-dots.plus i { background: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.gm-val { padding: 3px 7px; border-radius: 8px; font: 700 14px/1 var(--num); font-style: normal; letter-spacing: .2px; color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.gm-val.hi { color: var(--better); background: color-mix(in srgb, var(--better) 14%, transparent); }
+.gm-val.lo { color: var(--red); background: color-mix(in srgb, var(--red) 11%, transparent); }
+.gm-step { flex: none; display: grid; grid-template-columns: 44px 44px 44px; align-items: center; border-radius: 14px; background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), 0 3px 8px -6px rgba(0, 0, 0, .4); }
+.gm-step button { height: 46px; border: 0; background: none; color: var(--ink); font: 600 28px/1 var(--num); cursor: pointer; }
+.gm-step button:active { background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 12px; }
+.gm-num { display: inline-block; text-align: center; font: 700 28px/1 var(--num); font-variant-numeric: tabular-nums; color: var(--ink); }
+.gm-num.none { color: var(--muted); opacity: .6; }
+.gm-mine { flex: none; display: grid; justify-items: center; gap: 2px; width: 132px; }
+.gm-mine small { font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.gm-res { margin: 9px 4px 0; font: 700 16px/1.2 var(--num); color: var(--muted); }
+.gm-res.good { color: var(--better); }
+.gm-res.bad { color: var(--red); }
+.gm-foot { margin: 8px 4px 0; font-size: 12px; color: var(--muted); }
+.gm-behind { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: 16px; cursor: pointer;
+  font: 600 15px/1 var(--body); color: var(--warn-ink); background: var(--warn-bg); }
+.gm-behind b { font: 700 18px/1 var(--num); }
+.gm-behind .chev { flex: none; width: 9px; height: 9px; border: solid currentColor; border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+.gm-sheet .gm-sbody { padding: 0; margin-top: 12px; }
+.gm-sheet .gm-hole { background: color-mix(in srgb, var(--card) 70%, transparent); border-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+/* The scorecard: the game's own glass card under the score. */
+.cd-game { position: relative; margin-top: 12px; padding: 14px 14px 12px; border-radius: 22px; }
+.fx .card-page .cd-game {
+  --gl-bg: linear-gradient(155deg, color-mix(in srgb, var(--card) var(--gl-a), transparent), color-mix(in srgb, var(--card) var(--gl-b), transparent));
+  background: linear-gradient(112deg, transparent 32%, var(--gl-sheen) 45%, transparent 57%) 0 calc(var(--sheen, .5) * 100%) / 100% 260% no-repeat, var(--gl-bg);
+  -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur); border: 1px solid color-mix(in srgb, var(--card) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-hi), inset 0 0 0 .5px var(--gl-rim), var(--gl-shadow); }
+.cg-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; }
+.cg-head .cg-ic { flex: none; width: 42px; height: 42px; padding: 9px; border-radius: 14px; color: var(--flag); background: var(--bar); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 6px 14px -8px rgba(0, 0, 0, .5); }
+.cg-cap { margin: 0 0 5px; }
+.cg-headline { margin: 0; font: 700 24px/1.05 var(--num); color: var(--ink); }
+.cg-board { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.cg-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 12px 8px 8px; border-radius: 16px; background: color-mix(in srgb, var(--card) 50%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent); }
+.cg-row.lead { background: linear-gradient(100deg, color-mix(in srgb, var(--flag) 22%, transparent), color-mix(in srgb, var(--card) 50%, transparent) 60%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--flag) 45%, transparent); }
+.cg-pos { flex: none; width: 18px; text-align: center; font: 700 18px/1 var(--num); color: var(--muted); }
+.cg-row.lead .cg-pos { color: color-mix(in srgb, var(--flag) 60%, var(--ink)); }
+.cg-avs { display: flex; flex: none; }
+.cg-avs .cg-av { margin-right: -8px; box-shadow: 0 0 0 2px var(--card), inset 0 -2px 4px rgba(0, 0, 0, .18); }
+.cg-avs .cg-av:last-child { margin-right: 0; }
+.cg-who { flex: 1; display: grid; gap: 3px; min-width: 0; }
+.cg-who b { font: 700 20px/1.05 var(--num); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-who small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.cg-bar { display: block; height: 5px; width: var(--w); margin-top: 3px; border-radius: 3px; transform-origin: 0 50%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--turf) 55%, transparent), var(--turf)); }
+.cg-row.lead .cg-bar { background: linear-gradient(90deg, color-mix(in srgb, var(--flag) 60%, transparent), var(--flag)); }
+.cg-tot { flex: none; display: grid; justify-items: end; font: 700 34px/.9 var(--num); letter-spacing: -.4px; color: var(--ink); }
+.cg-tot small { font: 700 11px/1 var(--num); letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
+/* Match play: the two sides and the score between them, and the holes as a strip. */
+.cg-match { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 6px 0 2px; }
+.cg-side { display: grid; justify-items: center; gap: 7px; text-align: center; }
+.cg-side > .cg-av { display: inline-grid; }
+.cg-side b { font: 700 18px/1.1 var(--num); }
+.cg-side.a .cg-av ~ .cg-av, .cg-side.b .cg-av ~ .cg-av { margin-top: -4px; }
+.cg-score { display: grid; justify-items: center; gap: 5px; min-width: 104px; padding: 12px 12px 10px; border-radius: 18px; background: var(--bar); color: var(--bar-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 10px 22px -12px rgba(0, 0, 0, .55); }
+.cg-score b { font: 700 34px/.9 var(--num); letter-spacing: -.3px; white-space: nowrap; }
+.cg-score small { font: 700 11px/1 var(--num); letter-spacing: 1.3px; text-transform: uppercase; color: var(--bar-muted); }
+.cg-match.s-up .cg-score b, .cg-match.s-won .cg-score b { color: var(--flag); }
+.cg-strip { display: flex; gap: 3px; margin-top: 14px; }
+.cg-m { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.cg-m.a { background: var(--better); }
+.cg-m.b { background: var(--red); }
+.cg-m.h { background: color-mix(in srgb, var(--ink) 35%, transparent); }
+.cg-note { margin: 10px 4px 0; font-size: 13px; color: var(--muted); }
+/* The scorecard's rows for the game. */
+.card-table .cg-th { white-space: nowrap; text-align: left; font-size: 13px; }
+.cg-dot { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; vertical-align: 1px; background: var(--pc); font-size: 0; color: transparent; font-style: normal; }
+.card-table tr.cg-r td { position: relative; color: var(--ink); }
+.cg-v { font: 600 17px/1 var(--num); }
+.cg-v.u { color: var(--red); }
+.cg-v.o { color: var(--blue); }
+.cg-sub { position: relative; top: .35em; margin-left: 1px; font: 700 10px/1 var(--num); color: var(--turf-deep); }
+.cg-pts { font: 700 16px/1 var(--num); color: var(--turf-deep); }
+.card-table tr.cg-me td { background: color-mix(in srgb, var(--turf) 7%, transparent); }
+.cg-up { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 6px; font: 700 13px/1 var(--num); color: var(--muted); }
+.cg-up.a { color: #fff; background: var(--better); }
+.cg-up.b { color: #fff; background: var(--red); }
+.cg-carry { color: var(--muted); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .gm-pl.new, .gm-pl.new .gm-av { animation: none; } .gm-fmt, .gm-fmt .gm-ic { transition: none; } }
+@media (prefers-reduced-transparency: reduce) { .fx .card-page .cd-game { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
 /* ---------- the round's finish: the card signed and stamped (0.29.0) ---------- */
 /* What Finish round opens (js/views/finish.js; drawings js/views/finishart.js;
    motion js/finishfx.js): the round's paper card over its day, totalled,
@@ -4613,3 +4785,4 @@ dialog.shr:focus { outline: none; }
   .shr-btn, .shr-seg { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .cd-share { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+

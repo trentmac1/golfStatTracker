@@ -12,14 +12,14 @@ import { reducedMotion } from './motion.js';
 
 // Things that rise in as they come on screen.
 const REVEAL = [
-  '.cd-score', '.cd-cond', '.cd-card', '.card-page .grp-hero', '.card-page .ht',
+  '.cd-score', '.cd-game', '.cd-cond', '.cd-card', '.card-page .grp-hero', '.card-page .ht',
   '.card-page .cd-h', '.card-page .cmp-seg', '.card-page .tiles > .tile', '.card-page .cd-h3',
   '#roundStats > p', '.cd-notes', '.cd-actions > .btn',
 ].join(', ');
 // Glass that catches the light as it moves.
-const SHEEN = '.cd-score, .cd-cond, .cd-card, .card-page .tile, .cd-notes';
+const SHEEN = '.cd-score, .cd-game, .cd-cond, .cd-card, .card-page .tile, .cd-notes';
 // Numbers that count up when they arrive.
-const COUNT = '.cs-num, .cs-meta .cnt, .cs-mix b, .card-table .tot, .card-page .tile > b';
+const COUNT = '.cs-num, .cs-meta .cnt, .cs-mix b, .card-table .tot:not(.cg-t), .card-page .tile > b';
 
 // Inside a block as it arrives.
 function inner(el, delay, { d0, grow, OUT }) {
@@ -31,6 +31,20 @@ function inner(el, delay, { d0, grow, OUT }) {
     ));
     grow(el.querySelectorAll('.cs-side .tp'), 'translate3d(0, 8px, 0) scale(.6)', null, 0, 800);
     grow(el.querySelectorAll('.cs-mix > span'), 'translate3d(0, 10px, 0) scale(.88)', null, 70, 700);
+  }
+  // The game: the players come in one after another and their bars run out;
+  // a match's holes light up along the strip.
+  if (el.matches('.cd-game')) {
+    grow(el.querySelectorAll('.cg-row'), 'translate3d(0, 12px, 0)', null, 90, 700);
+    el.querySelectorAll('.cg-bar').forEach((b, j) => b.animate(
+      [{ transform: 'scaleX(0)' }, { transform: 'none' }],
+      { duration: 900, delay: d0 + 260 + j * 90, easing: OUT, fill: 'backwards' },
+    ));
+    grow(el.querySelectorAll('.cg-score'), 'scale(.7)', null, 0, 800);
+    el.querySelectorAll('.cg-m').forEach((m, j) => m.animate(
+      [{ opacity: 0, transform: 'scaleY(.2)' }, { opacity: 1, transform: 'none' }],
+      { duration: 400, delay: d0 + 300 + j * 30, easing: OUT, fill: 'backwards' },
+    ));
   }
   // The scorecard: scores written in one by one, then ringed (the CSS, keyed
   // to each score's place); the rows below fade in after them.

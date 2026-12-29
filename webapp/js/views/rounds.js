@@ -6,6 +6,7 @@
 // putts) and the filters (course, year, season, how it was recorded); the
 // choice is kept for next time. Sorting and filtering glides each card to
 // its new place; the summary's numbers move to the new values.
+import { gameTag } from '../games.js';
 import * as db from '../db.js';
 import { deriveRound, layoutLabel } from '../stats.js';
 import { conditionParts } from '../conditions.js';
@@ -48,6 +49,7 @@ function cardHtml(x, sort) {
   const meta = [own ? layoutLabel(course, round) : `${x.holes} holes`, round.tee?.name ? `${round.tee.name} tees` : null].filter(Boolean).join(' · ');
   const tags = [
     x.kind === 'tracker' ? 'Tracker' : x.kind === 'card' ? 'Scorecard' : null,
+    gameTag(round, course, x.r),
     ...conditionParts(round),
     round.noHandicap ? 'Not in handicap' : null,
     round.syncPending ? 'Shots still on tracker' : null,
